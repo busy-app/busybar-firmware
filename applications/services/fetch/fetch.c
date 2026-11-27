@@ -775,7 +775,7 @@ FetchStatus fetch_join(FetchHandle* handle, uint32_t timeout) {
     FetchStatus job_status = job->status;
 
     furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
-    furi_check(job->state = FetchJobStateDone);
+    furi_check(job->state == FetchJobStateDone);
     job->state = FetchJobStateGarbage;
     furi_mutex_release(instance->jobs_mutex);
 

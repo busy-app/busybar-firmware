@@ -5,6 +5,10 @@
 #pragma once
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct MemoryPool MemoryPool;
 
 /**
@@ -38,3 +42,7 @@ void* memory_pool_alloc_object(MemoryPool* instance);
  * @param object object to be freed
  */
 void memory_pool_free_object(MemoryPool* instance, void* object);
+
+#ifdef __cplusplus
+}
+#endif

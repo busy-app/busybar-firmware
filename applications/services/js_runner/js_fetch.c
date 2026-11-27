@@ -378,12 +378,12 @@ static void process_fetch_done(JsFetch* instance) {
     JsRunnerApp* app = instance->app;
     js_runner_del_fetch_op(app, instance);
 
+    instance->fetch.status = ChildStatusDone;
     if(instance->promise.status == ChildStatusRunning) {
-        // Thread exit before headers
+        // Fetch completed before headers
         process_error(instance, furi_string_alloc_set("Connection closed unexpectedly"));
         return;
     }
-    instance->fetch.status = ChildStatusDone;
 
     free_if_not_running(instance);
 }
@@ -449,7 +449,7 @@ bool js_fetch_cancel(JsFetch* instance) {
         return false;
     }
     instance->sink.status = ChildStatusDone;
-    if(instance->fetch.status == ChildStatusRunning) {
+    if(instance->fetch.status == ChildStatusRunning && instance->fetch.handle) {
         fetch_stop(instance->fetch.handle);
     }
     free_if_not_running(instance);
@@ -458,7 +458,7 @@ bool js_fetch_cancel(JsFetch* instance) {
 
 void js_fetch_abort(JsFetch* instance) {
     JS_TRACE("Abort fetch %p", instance);
-    if(instance->fetch.status == ChildStatusRunning) {
+    if(instance->fetch.status == ChildStatusRunning && instance->fetch.handle) {
         fetch_stop(instance->fetch.handle);
     }
 }
