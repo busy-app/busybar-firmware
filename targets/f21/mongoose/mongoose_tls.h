@@ -26,6 +26,37 @@ extern "C" {
  */
 bool mongoose_tls_init(struct mg_connection* conn, const char* url, const TlsConfig* tls_config);
 
+/**
+ * @brief Offer a cached TLS 1.3 ticket for a verified fetch without a client certificate.
+ *
+ * Call after @ref mongoose_tls_init and before the handshake starts.
+ * An offered ticket is removed from the cache.
+ *
+ * @param[in,out] conn the initialised Mongoose connection
+ * @param[in] url the remote server URL
+ * @param[in] tls_config the connection's TLS configuration
+ * @param[in] scope application ID, borrowed for the duration of the call
+ */
+void mongoose_tls_resume_fetch_session(
+    struct mg_connection* conn,
+    const char* url,
+    const TlsConfig* tls_config,
+    const char* scope);
+
+/**
+ * @brief Cache an available ticket from a verified TLS 1.3 fetch.
+ *
+ * @param[in] conn closing Mongoose connection with its TLS context still allocated
+ * @param[in] url the remote server URL
+ * @param[in] tls_config the connection's TLS configuration
+ * @param[in] scope application ID, borrowed for the duration of the call
+ */
+void mongoose_tls_store_fetch_session(
+    const struct mg_connection* conn,
+    const char* url,
+    const TlsConfig* tls_config,
+    const char* scope);
+
 #ifdef __cplusplus
 }
 #endif

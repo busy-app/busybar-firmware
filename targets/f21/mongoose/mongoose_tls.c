@@ -10,7 +10,11 @@
 
 #include <tls_crypto/tls_crypto.h>
 
-#define TLS_DEBUG_LEVEL 0
+#define TLS_DEBUG_LEVEL              0
+#define TLS_FETCH_SESSION_HOST_MAX   (253)
+#define TLS_FETCH_SESSION_SCOPE_MAX  (32)
+#define TLS_FETCH_SESSION_MAX_AGE_MS (60 * 1000)
+#define TLS_FETCH_SESSION_MAX_SIZE   (4096)
 
 // Intermediate cert slot (signing-ca.der)
 #define TLS_KEY_SLOT_SIGN   TlsCryptoKeyIdIntermediate
@@ -18,6 +22,17 @@
 #define TLS_KEY_SLOT_DEVICE TlsCryptoKeyIdDevice
 
 #define TAG "MongooseTls"
+
+typedef struct {
+    char host[TLS_FETCH_SESSION_HOST_MAX];
+    char scope[TLS_FETCH_SESSION_SCOPE_MAX + 1];
+    size_t host_length;
+    uint16_t port;
+    mbedtls_ms_time_t saved_at;
+    mbedtls_ssl_session session;
+} MongooseTlsFetchSession;
+
+static MongooseTlsFetchSession mongoose_tls_fetch_session;
 
 typedef bool (*MongooseTlsParseCallback)(void* out, const uint8_t* data, size_t data_len);
 
@@ -400,6 +415,7 @@ bool mongoose_tls_init(struct mg_connection* conn, const char* url, const TlsCon
         }
 
         mbedtls_ssl_conf_rng(&tls->conf, mongoose_tls_random, conn);
+        mbedtls_ssl_conf_session_tickets(&tls->conf, MBEDTLS_SSL_SESSION_TICKETS_DISABLED);
 
         mbedtls_ssl_conf_min_tls_version(&tls->conf, MBEDTLS_SSL_VERSION_TLS1_2);
         mbedtls_ssl_conf_max_tls_version(&tls->conf, MBEDTLS_SSL_VERSION_TLS1_3);
@@ -440,4 +456,113 @@ bool mongoose_tls_init(struct mg_connection* conn, const char* url, const TlsCon
     }
 
     return success;
+}
+
+static bool mongoose_tls_fetch_can_resume(
+    const struct mg_connection* conn,
+    const TlsConfig* config,
+    struct mg_str host,
+    size_t scope_len) {
+    return conn->is_client && conn->tls && !config->is_server_cert_ignored &&
+           config->client_cert_info.type == TlsClientCertTypeNone && host.len &&
+           host.len <= TLS_FETCH_SESSION_HOST_MAX && scope_len &&
+           scope_len <= TLS_FETCH_SESSION_SCOPE_MAX;
+}
+
+void mongoose_tls_resume_fetch_session(
+    struct mg_connection* conn,
+    const char* url,
+    const TlsConfig* config,
+    const char* scope) {
+    furi_check(conn);
+    furi_check(url);
+    furi_check(config);
+    furi_check(scope);
+
+    do {
+        const struct mg_str host = mg_url_host(url);
+        const size_t scope_len = strnlen(scope, TLS_FETCH_SESSION_SCOPE_MAX + 1);
+        if(!mongoose_tls_fetch_can_resume(conn, config, host, scope_len)) {
+            break;
+        }
+
+        struct mg_tls* tls = conn->tls;
+        mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets(
+            &tls->conf, MBEDTLS_SSL_TLS1_3_SIGNAL_NEW_SESSION_TICKETS_ENABLED);
+
+        const uint16_t port = mg_url_port(url);
+        const mbedtls_ms_time_t now = mbedtls_ms_time();
+        mbedtls_ssl_session session;
+        mbedtls_ssl_session_init(&session);
+
+        FURI_CRITICAL_ENTER();
+        MongooseTlsFetchSession* cached = &mongoose_tls_fetch_session;
+        const bool expired = now < cached->saved_at ||
+                             now - cached->saved_at >= TLS_FETCH_SESSION_MAX_AGE_MS;
+        const bool has_session =
+            !expired && cached->port == port && cached->host_length == host.len &&
+            memcmp(cached->host, host.buf, host.len) == 0 && strcmp(cached->scope, scope) == 0;
+        if(cached->host_length && (expired || has_session)) {
+            session = cached->session;
+            mbedtls_ssl_session_init(&cached->session);
+            cached->host_length = 0;
+        }
+        FURI_CRITICAL_EXIT();
+
+        if(has_session && mbedtls_ssl_set_session(&tls->ssl, &session) != 0) {
+            FURI_LOG_D(TAG, "Could not resume the cached fetch TLS session");
+        }
+        mbedtls_ssl_session_free(&session);
+    } while(false);
+}
+
+void mongoose_tls_store_fetch_session(
+    const struct mg_connection* conn,
+    const char* url,
+    const TlsConfig* config,
+    const char* scope) {
+    furi_check(conn);
+    furi_check(url);
+    furi_check(config);
+    furi_check(scope);
+
+    do {
+        const struct mg_str host = mg_url_host(url);
+        const size_t scope_len = strnlen(scope, TLS_FETCH_SESSION_SCOPE_MAX + 1);
+        if(!mongoose_tls_fetch_can_resume(conn, config, host, scope_len)) {
+            break;
+        }
+
+        const struct mg_tls* tls = conn->tls;
+        if(conn->is_tls_hs ||
+           mbedtls_ssl_get_version_number(&tls->ssl) != MBEDTLS_SSL_VERSION_TLS1_3 ||
+           mbedtls_ssl_get_verify_result(&tls->ssl) != 0) {
+            break;
+        }
+
+        mbedtls_ssl_session session;
+        mbedtls_ssl_session_init(&session);
+        if(mbedtls_ssl_get_session(&tls->ssl, &session) == 0) {
+            size_t size = 0;
+            const int status = mbedtls_ssl_session_save(&session, NULL, 0, &size);
+            if(status == MBEDTLS_ERR_SSL_BUFFER_TOO_SMALL && size <= TLS_FETCH_SESSION_MAX_SIZE) {
+                const uint16_t port = mg_url_port(url);
+                const mbedtls_ms_time_t now = mbedtls_ms_time();
+
+                FURI_CRITICAL_ENTER();
+                MongooseTlsFetchSession* cached = &mongoose_tls_fetch_session;
+                const mbedtls_ssl_session previous = cached->session;
+                cached->session = session;
+                cached->saved_at = now;
+                cached->port = port;
+                cached->host_length = host.len;
+                memcpy(cached->host, host.buf, host.len);
+                memcpy(cached->scope, scope, scope_len + 1);
+                FURI_CRITICAL_EXIT();
+
+                session = previous;
+            }
+        }
+        mbedtls_ssl_session_free(&session);
+    } while(false);
 }

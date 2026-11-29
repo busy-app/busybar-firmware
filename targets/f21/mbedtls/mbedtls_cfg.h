@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stddef.h>
+
 /**
 * A subset of the mbedTLS configuration options that are relevant to the
 * Busy Bar firmware and apps. They are built to "mbedtls" library you can
@@ -11,6 +13,20 @@
 **/
 
 #define MBEDTLS_HAVE_ASM
+#define MBEDTLS_HAVE_TIME
+#define MBEDTLS_PLATFORM_C
+#define MBEDTLS_PLATFORM_MS_TIME_ALT
+#define MBEDTLS_PLATFORM_MEMORY
+#define MBEDTLS_PLATFORM_CALLOC_MACRO mbedtls_furi_calloc
+#define MBEDTLS_PLATFORM_FREE_MACRO   free
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+void* mbedtls_furi_calloc(size_t count, size_t size);
+#ifdef __cplusplus
+}
+#endif
 
 #define MBEDTLS_NO_UDBL_DIVISION
 #define MBEDTLS_NO_64BIT_MULTIPLICATION
@@ -81,6 +97,10 @@
 
 #define MBEDTLS_SSL_TLS_C
 #define MBEDTLS_SSL_CLI_C
+// Mongoose also builds server ticket callbacks under MBEDTLS_SSL_SESSION_TICKETS.
+#define MBEDTLS_SSL_SRV_C
+#define MBEDTLS_SSL_SESSION_TICKETS
+#define MBEDTLS_SSL_TICKET_C
 #define MBEDTLS_SSL_PROTO_TLS1_2
 #define MBEDTLS_SSL_PROTO_TLS1_3
 
@@ -99,6 +119,7 @@
 
 #define MBEDTLS_SSL_TLS1_3_COMPATIBILITY_MODE
 #define MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL_ENABLED
+#define MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_PSK_EPHEMERAL_ENABLED
 
 #define MBEDTLS_SSL_DTLS_CONNECTION_ID
 // #define MBEDTLS_SSL_DTLS_CONNECTION_ID_COMPAT 0
