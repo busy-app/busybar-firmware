@@ -542,7 +542,8 @@ void mongoose_tls_store_fetch_session(
 
         mbedtls_ssl_session session;
         mbedtls_ssl_session_init(&session);
-        if(mbedtls_ssl_get_session(&tls->ssl, &session) == 0) {
+        if(mbedtls_ssl_get_session(&tls->ssl, &session) == 0 &&
+           session.MBEDTLS_PRIVATE(ticket) != NULL) {
             size_t size = 0;
             const int status = mbedtls_ssl_session_save(&session, NULL, 0, &size);
             if(status == MBEDTLS_ERR_SSL_BUFFER_TOO_SMALL && size <= TLS_FETCH_SESSION_MAX_SIZE) {
