@@ -199,12 +199,15 @@ def connect_to_test_network_or_fail(
             response.status_code == 400 and "already connected" in response.text.lower()
         )
         assert response.status_code == 200 or already_connected, (
-            f"POST /api/wifi/connect to {network.ssid!r} returned HTTP {response.status_code}"
+            f"POST /api/wifi/connect to {network.ssid!r} returned HTTP {response.status_code}: "
+            f"{response.text.strip() or '(empty body)'}"
         )
 
-    return wait_for_wifi_link_stable(
-        wifi_api, timeout=deadline - time.monotonic(), network=network,
+    remaining = deadline - time.monotonic()
+    assert remaining > 0, (
+        f"The {timeout:.1f}s Wi-Fi connect budget expired before validating the link to {network.ssid!r}"
     )
+    return wait_for_wifi_link_stable(wifi_api, timeout=remaining, network=network)
 
 
 def wifi_external_url(status: WifiStatusResponse, web_base_url: str) -> str:

@@ -79,9 +79,10 @@ removes the AP by its exact ownership comment.
 | `BSB_WIFI_RADIO` | Enabled parent radio, defaults to `wifi2` on the lab hAP ax³ |
 | `BSB_WIFI_BRIDGE` | Test bridge, defaults to the existing `bsb-lab` bridge |
 
-Set the matching GitHub Actions variables and store `BSB_WIFI_REST_PASSWORD`
-as a repository secret. Locally, Wi-Fi scenarios skip when REST settings are
-missing. In GitHub Actions they fail with the missing variable names.
+Set these variables on each BusyBar runner host. The runner passes its local
+configuration into the test container. Store the password in the runner's
+restricted environment file. Locally, put the settings in `tests/config/.env`.
+Missing REST settings skip local Wi-Fi scenarios and fail them in CI.
 
 Set `WEB_BASE_URL` to the BusyBar's USB address. The test bridge needs DHCP,
 runner-to-DUT routing for HTTP authentication tests, and DNS and internet

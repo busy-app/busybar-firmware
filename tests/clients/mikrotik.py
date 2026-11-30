@@ -7,6 +7,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from ssl import SSLContext
+from time import sleep
 from uuid import uuid4
 
 import httpx
@@ -121,9 +122,25 @@ class MikroTik:
         try:
             record = self.create(menu, {**fields, 'comment': owner})
             yield record['.id']
-        finally:
-            # Search by ownership even if a write completed without a reply.
-            self.remove_owned(menu, owner)
+        except BaseException as error:
+            # Keep the original failure visible if cleanup fails as well.
+            try:
+                self._remove_owned_with_retry(menu, owner)
+            except httpx.HTTPError as cleanup_error:
+                error.add_note(f'Cleanup of {owner} failed: {type(cleanup_error).__name__}')
+            raise
+        else:
+            self._remove_owned_with_retry(menu, owner)
+
+    def _remove_owned_with_retry(self, menu: str, owner: str, attempts: int = 3) -> None:
+        # Search by ownership even if a write completed without a reply.
+        for attempt in range(1, attempts + 1):
+            try:
+                return self.remove_owned(menu, owner)
+            except httpx.HTTPError:
+                if attempt == attempts:
+                    raise
+                sleep(attempt)
 
     def remove_owned(self, menu: str, owner: str) -> None:
         records = self.get(menu, params={'comment': owner, '.proplist': '.id,comment'})

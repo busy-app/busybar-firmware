@@ -48,7 +48,7 @@ def ha(matter_module_api_factory, request) -> HAMatterClient:
         pytest.skip("HA_URL / HA_TOKEN are not set")
 
     network = request.getfixturevalue("test_wifi_network")
-    connect_to_test_network_or_fail(matter_module_api_factory(WifiAPI), network)
+    connect_to_test_network_or_fail(matter_module_api_factory(WifiAPI), network, timeout=90)
 
     client = HAMatterClient(HA_URL, HA_TOKEN)
     yield client
