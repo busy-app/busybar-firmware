@@ -65,8 +65,9 @@ static void fetch_rx_data_callback(const void* data, size_t data_size, void* ctx
     }
 }
 
-static void fetch_done_callback(FetchHandle* handle, void* ctx) {
+static void fetch_done_callback(FetchHandle* handle, FetchStatus status, void* ctx) {
     UNUSED(handle);
+    UNUSED(status);
     JsFetch* context = ctx;
 
     enqueue_fetch_event(context, JsFetchEventTypeFetchDone);

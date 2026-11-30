@@ -90,11 +90,10 @@ static void fetch_error_callback(const char* error, void* context) {
     instance->is_error_occurred = true;
 }
 
-static void fetch_done_callback(FetchHandle* handle, void* context) {
+static void fetch_done_callback(FetchHandle* handle, FetchStatus status, void* context) {
+    UNUSED(handle);
     FetchLoader* instance = context;
 
-    FetchStatus status = fetch_join(handle, FuriWaitForever);
-    instance->handle = NULL;
     fetch_loader_finalize(instance);
     if(instance->is_stop_requested) {
         status = FetchStatusAborted;

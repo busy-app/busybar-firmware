@@ -61,9 +61,10 @@ typedef void (*FetchErrorCallback)(const char* error, void* context);
  * @brief Fetch done callback function type.
  *
  * @param[in] handle handle of the fetch process
+ * @param[in] status operation status
  * @param[in] context pointer to a user-specific object (may be @c NULL)
  */
-typedef void (*FetchDoneCallback)(FetchHandle* handle, void* context);
+typedef void (*FetchDoneCallback)(FetchHandle* handle, FetchStatus status, void* context);
 
 /**
  * @brief Callbacks description
