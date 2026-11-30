@@ -31,11 +31,29 @@
           />
           <span class="truncate">{{ finishedLabel }}</span>
         </p>
-        <TabAppQueueTruncatedText
+        <p
           v-else
-          :text="meta"
-          :class="['text-sm', isCompatible ? 'text-muted' : 'text-warning']"
-        />
+          :class="['flex min-w-0 items-center gap-1 text-sm', isCompatible ? 'text-muted' : 'text-warning']"
+        >
+          <span class="shrink-0">{{ authorLabel }}</span>
+          <UTooltip
+            v-if="app.is_official"
+            text="Official app"
+          >
+            <span class="flex shrink-0">
+              <UIcon
+                name="i-bi-verified-fill"
+                class="relative top-px size-4 text-primary"
+                aria-label="Official app"
+              />
+            </span>
+          </UTooltip>
+          <TabAppQueueTruncatedText
+            tag="span"
+            :text="`\u2022 ${meta}`"
+            class="min-w-0"
+          />
+        </p>
       </div>
     </div>
 
@@ -185,11 +203,13 @@ const installedVersion = computed(() => {
 
 const hasUpdate = computed(() => isNewerVersion(catalogVersion.value, installedVersion.value));
 
+const authorLabel = computed(() => (props.app.author ? `@${props.app.author}` : 'Unknown author'));
+
 const meta = computed(() => {
   const version = hasUpdate.value
     ? `v${installedVersion.value} \u2192 v${catalogVersion.value}`
     : `v${installedVersion.value ?? catalogVersion.value}`;
-  const parts = [props.app.is_official ? 'Official' : props.app.author || 'Unknown', version];
+  const parts = [version];
 
   if (props.app.downloads) {
     parts.push(formatInstallCount(props.app.downloads));
