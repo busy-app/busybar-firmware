@@ -50,8 +50,12 @@ typedef enum FetchJobState {
     FetchJobStateScheduled,
     FetchJobStateRunning,
     FetchJobStateDone,
-    FetchJobStateGarbage,
 } FetchJobState;
+
+typedef enum FetchJobRef {
+    FetchJobRefUser = 1 << 0,
+    FetchJobRefService = 1 << 1,
+} FetchJobRef;
 
 typedef struct FetchJobSlot FetchJobSlot;
 
@@ -86,6 +90,7 @@ typedef struct FetchJob {
     bool is_running;
     bool is_error_occurred;
     _Atomic bool is_stop_requested;
+    FetchJobRef refs;
 
     FetchStatus status;
 } FetchJob;
@@ -132,6 +137,7 @@ static FetchJobSlot* fetch_alloc_job(Fetch* instance) {
         memset(job, 0, sizeof(FetchJob));
         job->state = FetchJobStateFree;
         job->event_flag_done = furi_event_flag_alloc();
+        job->refs = FetchJobRefService | FetchJobRefUser;
 
         FetchJobSlot* prev = instance->jobs_tail;
         slot->next = NULL;
@@ -673,6 +679,16 @@ static void fetch_process_job(FetchJob* job) {
     job->status = fetch_get_status(job);
 }
 
+static void fetch_job_deref(FetchJobSlot* slot, FetchJobRef ref) {
+    Fetch* instance = slot->handle.instance;
+    furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
+    slot->job.refs &= ~ref;
+    if(slot->job.refs == 0) {
+        fetch_free_job(instance, slot);
+    }
+    furi_mutex_release(instance->jobs_mutex);
+}
+
 static void fetch_loop(Fetch* instance) {
     while(true) {
         FetchJobSlot* slot = fetch_take_job(instance);
@@ -690,20 +706,8 @@ static void fetch_loop(Fetch* instance) {
         if(job->callbacks.done_callback) {
             job->callbacks.done_callback(&slot->handle, job->callbacks.callback_context);
         }
+        fetch_job_deref(slot, FetchJobRefService);
     }
-}
-
-static void fetch_gc(Fetch* instance) {
-    furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
-    FetchJobSlot* slot = instance->jobs_head;
-    while(slot) {
-        FetchJobSlot* next = slot->next;
-        if(slot->job.state == FetchJobStateGarbage) {
-            fetch_free_job(instance, slot);
-        }
-        slot = next;
-    }
-    furi_mutex_release(instance->jobs_mutex);
 }
 
 // ==========
@@ -719,8 +723,6 @@ FetchHandle*
     furi_check(request->headers.count <= FETCH_HEADERS_COUNT_MAX);
 
     FETCH_LOG_D(TAG, "run %s", request->url);
-
-    fetch_gc(instance);
 
     FetchJobSlot* job_slot = fetch_alloc_job(instance);
 
@@ -776,8 +778,8 @@ FetchStatus fetch_join(FetchHandle* handle, uint32_t timeout) {
 
     furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
     furi_check(job->state == FetchJobStateDone);
-    job->state = FetchJobStateGarbage;
     furi_mutex_release(instance->jobs_mutex);
+    fetch_job_deref(handle->job_slot, FetchJobRefUser);
 
     return job_status;
 }
