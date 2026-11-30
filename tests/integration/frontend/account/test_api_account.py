@@ -170,7 +170,7 @@ class TestAccountLinkAPI:
     @allure.title("POST /api/account/link")
     @pytest.mark.api
     @pytest.mark.frontend
-    def test_api_account_link_post(self, account_api: AccountAPI):
+    def test_api_account_link_post(self, account_api: AccountAPI, request):
         """Test POST /api/account/link endpoint"""
         with allure.step("Check account info before linking"):
             info = account_api.get_info()
@@ -178,6 +178,8 @@ class TestAccountLinkAPI:
 
             if info.linked:
                 pytest.skip("Account is already linked")
+
+        request.getfixturevalue("connected_test_wifi")
 
         with allure.step("Check MQTT status before linking"):
             response = account_api.get_status()

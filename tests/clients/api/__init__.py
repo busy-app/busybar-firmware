@@ -38,9 +38,6 @@ from .system import (
 
 # WiFi API
 from .wifi import (
-    WIFI_PASSWORD,
-    WIFI_SECURITY,
-    WIFI_SSID,
     WifiAPI,
     WifiConnectRequest,
     WifiNetwork,
@@ -182,9 +179,6 @@ __all__ = [
     "WifiNetworksResponse",
     "WifiResultResponse",
     "WifiConnectRequest",
-    "WIFI_SSID",
-    "WIFI_PASSWORD",
-    "WIFI_SECURITY",
     "StorageAPI",
     "StorageStatusResponse",
     "StorageItem",

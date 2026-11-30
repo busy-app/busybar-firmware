@@ -8,7 +8,7 @@ over WiFi only, IPv6 — see README.md).
 Env:
     HA_URL     e.g. http://10.46.21.151     (unset → suite skips)
     HA_TOKEN   long-lived access token      (unset → suite skips)
-    WIFI_SSID / WIFI_PASSWORD / WIFI_SECURITY  device test WiFi network
+    BSB_WIFI_BRIDGE  RouterOS bridge shared with the Matter controller
 """
 
 from __future__ import annotations
@@ -42,12 +42,13 @@ def matter_smart_home_api(matter_module_api_factory) -> SmartHomeAPI:
 
 
 @pytest.fixture(scope="module")
-def ha(matter_module_api_factory) -> HAMatterClient:
+def ha(matter_module_api_factory, request) -> HAMatterClient:
     """Connected Home Assistant client; ensures device WiFi is up first."""
     if not (HA_URL and HA_TOKEN):
         pytest.skip("HA_URL / HA_TOKEN are not set")
 
-    _ensure_wifi_connected(matter_module_api_factory(WifiAPI))
+    network = request.getfixturevalue("test_wifi_network")
+    connect_to_test_network_or_fail(matter_module_api_factory(WifiAPI), network)
 
     client = HAMatterClient(HA_URL, HA_TOKEN)
     yield client
@@ -145,11 +146,3 @@ def _wait_for_fabric_count(
         timeout=timeout,
         interval=0.5,
     )
-
-
-def _ensure_wifi_connected(wifi_api: WifiAPI) -> None:
-    if wifi_api.get_status().state == "connected":
-        return
-    if not os.getenv("WIFI_SSID"):
-        pytest.skip("device WiFi is down and WIFI_SSID is not set")
-    connect_to_test_network_or_fail(wifi_api, timeout=90)

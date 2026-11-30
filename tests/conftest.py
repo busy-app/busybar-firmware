@@ -3,6 +3,7 @@ import logging
 import os
 import tempfile
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Iterator, Optional
 
@@ -22,7 +23,14 @@ from utils.crash_detector import (
     request_forced_trace_for_node,
 )
 from utils.device_flasher import DeviceFlasher
+from utils.lab_wifi import (
+    REST_ENV,
+    open_wifi_router,
+    preserve_wifi_profile,
+    temporary_wifi_network,
+)
 from utils.testops_metadata import case_labels, case_metadata
+from utils.wifi_helpers import connect_to_test_network_or_fail, wifi_external_url
 
 # API client imports
 from clients.api import (
@@ -172,9 +180,9 @@ def web_base_url() -> str:
     return os.getenv("WEB_BASE_URL", "http://10.0.4.20")
 
 
-@pytest.fixture
-def web_session() -> Iterator[requests.Session]:
-    """HTTP session for web frontend tests"""
+@contextmanager
+def _open_web_session() -> Iterator[requests.Session]:
+    """HTTP session with the usual device-test logging and timeouts."""
     logger = get_web_logger()
     logger.info("Creating web session")
 
@@ -234,6 +242,12 @@ def web_session() -> Iterator[requests.Session]:
     finally:
         logger.info("Closing web session")
         session.close()
+
+
+@pytest.fixture
+def web_session() -> Iterator[requests.Session]:
+    with _open_web_session() as session:
+        yield session
 
 
 @pytest.fixture
@@ -732,6 +746,33 @@ def system_api(api_factory):
 @pytest.fixture
 def wifi_api(api_factory):
     return api_factory(WifiAPI)
+
+
+@pytest.fixture(scope="session")
+def test_wifi_network(web_base_url):
+    """Allocate one test AP for this BusyBar session and restore its saved profile."""
+    missing = [name for name in REST_ENV if not os.getenv(name)]
+    if missing:
+        message = "MikroTik Wi-Fi configuration is missing: " + ", ".join(missing)
+        if os.getenv("GITHUB_ACTIONS") == "true":
+            pytest.fail(message)
+        pytest.skip(message)
+
+    with open_wifi_router() as router, _open_web_session() as session:
+        wifi_api = WifiAPI(session, web_base_url)
+        with temporary_wifi_network(router) as network, preserve_wifi_profile(wifi_api):
+            yield network
+
+
+@pytest.fixture
+def connected_test_wifi(wifi_api, test_wifi_network):
+    with allure.step("Connect BusyBar to the MikroTik test AP"):
+        return connect_to_test_network_or_fail(wifi_api, test_wifi_network)
+
+
+@pytest.fixture
+def wifi_external_base_url(connected_test_wifi, web_base_url):
+    return wifi_external_url(connected_test_wifi, web_base_url)
 
 
 @pytest.fixture

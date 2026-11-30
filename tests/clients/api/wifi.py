@@ -10,9 +10,10 @@ Endpoints:
 
 from __future__ import annotations
 
-import os
 from typing import Literal
 
+import allure
+import requests
 from pydantic import BaseModel, field_validator
 
 from .base import BaseAPI
@@ -30,14 +31,6 @@ WifiSecurityMethod = Literal[
     "WPA2/WPA3",
     "Unsupported",
 ]
-
-
-# === Test Network Configuration ===
-# Can be overridden via environment variables
-
-WIFI_SSID = os.environ.get("WIFI_SSID", "")
-WIFI_PASSWORD = os.environ.get("WIFI_PASSWORD", "")
-WIFI_SECURITY = os.environ.get("WIFI_SECURITY", "WPA2")
 
 
 # === Response Models ===
@@ -150,10 +143,10 @@ class WifiAPI(BaseAPI):
         self,
         ssid: str,
         password: str,
-        security: str = "WPA2",
+        security: WifiSecurityMethod = "WPA2",
         ip_method: str = "dhcp",
-        timeout: int = 30,
-    ):
+        timeout: float = 30,
+    ) -> requests.Response:
         """
         Connect to a WiFi network.
 
@@ -173,28 +166,16 @@ class WifiAPI(BaseAPI):
             security=security,
             ip_config=WifiIpConfig(ip_method=ip_method),
         )
-        return self.post_raw(
-            "/api/wifi/connect",
-            json=req.model_dump(exclude_none=True),
-            timeout=timeout,
-        )
+        # The generic raw API client attaches the request body to Allure.
+        with allure.step("POST /api/wifi/connect"):
+            response = self.session.post(
+                f"{self.base_url}/api/wifi/connect",
+                json=req.model_dump(exclude_none=True),
+                timeout=timeout,
+            )
+            self._attach_response(response)
+            return response
 
     def disconnect(self) -> WifiResultResponse:
         """Disconnect from WiFi."""
         return self.post("/api/wifi/disconnect", WifiResultResponse, data=b"")
-
-    def connect_to_test_network(self, timeout: int = 30):
-        """
-        Connect to the test WiFi network.
-
-        Uses WIFI_SSID, WIFI_PASSWORD, WIFI_SECURITY env vars.
-
-        Returns:
-            Raw response from connect API
-        """
-        return self.connect(
-            ssid=WIFI_SSID,
-            password=WIFI_PASSWORD,
-            security=WIFI_SECURITY,
-            timeout=timeout,
-        )

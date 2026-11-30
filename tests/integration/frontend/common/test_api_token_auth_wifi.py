@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 import allure
 import pytest
 import requests
 
-from clients.api import WIFI_SSID, MintedAccessToken, SettingsAPI, WifiAPI
-from utils.wifi_helpers import connect_to_test_network_or_fail
+from clients.api import MintedAccessToken, SettingsAPI
 
 
 pytestmark = [
@@ -35,40 +33,6 @@ _JS_FETCH_HEADER_VALUE_IDS = ["exact", "prefix", "empty", "suffix", "uppercase"]
 
 def _headers(token: str) -> dict[str, str]:
     return {_TOKEN_HEADER: token}
-
-
-@pytest.fixture
-def wifi_external_base_url(
-    wifi_api: WifiAPI,
-    web_base_url: str,
-) -> str:
-    """Return the device's external WiFi URL, connecting if configured."""
-    with allure.step("Resolve the device WiFi address"):
-        status = wifi_api.get_status()
-        if status.state != "connected":
-            if not WIFI_SSID:
-                pytest.skip(
-                    "WiFi authentication tests require an existing connection or "
-                    "the WIFI_SSID test configuration"
-                )
-            status = connect_to_test_network_or_fail(wifi_api)
-
-        ip_config = status.ip_config
-        assert ip_config is not None and ip_config.address, (
-            "WiFi is connected without an IP address: "
-            f"state={status.state!r}, ip_config={ip_config!r}"
-        )
-        address = ip_config.address.split("/", 1)[0]
-        assert (
-            address and address != "0.0.0.0"
-        ), f"WiFi reported an unusable address: {ip_config.address!r}"
-
-        local_host = urlsplit(web_base_url).hostname
-        assert address != local_host and not address.startswith("127."), (
-            "Expected an external WiFi address, got "
-            f"address={address!r}, WEB_BASE_URL={web_base_url!r}"
-        )
-    return f"http://{address}"
 
 
 @pytest.fixture

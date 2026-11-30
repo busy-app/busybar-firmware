@@ -39,7 +39,6 @@ before running real tests.
 | `DAPLINK_U5_ID` / `DAPLINK_917_ID` | DAPLink serial numbers for reflash/reset |
 | `PROJECT_WORKSPACE` | Workspace path passed to the device flasher |
 | `CLOUD_BASE_URL` / `CLOUD_EMAIL` / `CLOUD_PASSWORD` | Cloud-linking tests |
-| `WIFI_SSID` / `WIFI_PASSWORD` / `WIFI_SECURITY` | Wi-Fi join tests |
 | `BLE_DEVICE_NAME` | BLE advertising name for `uses_ble` tests |
 | `SESSION_LOG_DIR` | Where crash detector & 503-incident logs are written |
 | `LOG_LEVEL` / `LOG_TO_FILE` | Optional logging overrides |
@@ -61,6 +60,37 @@ print('BUSYBAR_IP        =', Config.BUSYBAR_IP)
 print('DAPLINK_U5_ID     =', Config.DAPLINK_U5_ID or '<unset>')
 "
 ```
+
+## Managed Wi-Fi tests
+
+Wi-Fi scenarios create one temporary WPA2 AP per pytest session through the
+[RouterOS REST client](clients/mikrotik.py) copied from Flipper One System
+Testing. The BusyBar joins over its USB HTTP management connection and the
+tests check the AP's SSID, BSSID and assigned IPv4 address. On teardown the
+fixture restores the BusyBar's saved Wi-Fi settings for its next boot and
+removes the AP by its exact ownership comment.
+
+| Variable | Purpose |
+| --- | --- |
+| `BSB_WIFI_REST_URL` | HTTPS origin of the test MikroTik, with optional `/rest` suffix |
+| `BSB_WIFI_REST_USER` | Dedicated test account with `read,write,api,rest-api` policies |
+| `BSB_WIFI_REST_PASSWORD` | Password for the RouterOS test account |
+| `BSB_WIFI_REST_CA_B64` | Base64-encoded PEM CA for a private router certificate |
+| `BSB_WIFI_RADIO` | Enabled parent radio, defaults to `wifi2` on the lab hAP ax³ |
+| `BSB_WIFI_BRIDGE` | Test bridge, defaults to the existing `bsb-lab` bridge |
+
+Set the matching GitHub Actions variables and store `BSB_WIFI_REST_PASSWORD`
+as a repository secret. Locally, Wi-Fi scenarios skip when REST settings are
+missing. In GitHub Actions they fail with the missing variable names.
+
+Set `WEB_BASE_URL` to the BusyBar's USB address. The test bridge needs DHCP,
+runner-to-DUT routing for HTTP authentication tests, and DNS and internet
+egress for cloud and Fetch cases. For Matter, the bridge must also share L2
+with the Home Assistant Matter Server and carry IPv6 multicast.
+
+If pytest is killed before teardown, check for `bsb-wifi-rest-*` interfaces
+with a `busybar-firmware/rest/` ownership comment. Remove an interface only
+after confirming its owning test session has ended.
 
 ## Running tests
 

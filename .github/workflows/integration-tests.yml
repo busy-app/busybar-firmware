@@ -262,6 +262,12 @@ jobs:
           CLI_HOST: ${{ secrets.CLI_HOST || '10.0.4.20' }}
           CLI_PORT: ${{ secrets.CLI_PORT || '23' }}
           WEB_BASE_URL: ${{ secrets.WEB_BASE_URL || 'http://10.0.4.20' }}
+          BSB_WIFI_REST_URL: ${{ vars.BSB_WIFI_REST_URL }}
+          BSB_WIFI_REST_USER: ${{ vars.BSB_WIFI_REST_USER }}
+          BSB_WIFI_REST_PASSWORD: ${{ secrets.BSB_WIFI_REST_PASSWORD }}
+          BSB_WIFI_REST_CA_B64: ${{ vars.BSB_WIFI_REST_CA_B64 }}
+          BSB_WIFI_RADIO: ${{ vars.BSB_WIFI_RADIO }}
+          BSB_WIFI_BRIDGE: ${{ vars.BSB_WIFI_BRIDGE }}
           LOG_LEVEL: INFO
           LOG_TO_FILE: true
         run: |
