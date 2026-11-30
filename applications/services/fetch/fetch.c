@@ -704,7 +704,8 @@ static void fetch_loop(Fetch* instance) {
         furi_event_flag_set(job->event_flag_done, FETCH_JOB_EVENT_FLAG_DONE);
         furi_mutex_release(instance->jobs_mutex);
         if(job->callbacks.done_callback) {
-            job->callbacks.done_callback(&slot->handle, job->callbacks.callback_context);
+            job->callbacks.done_callback(
+                &slot->handle, job->status, job->callbacks.callback_context);
         }
         fetch_job_deref(slot, FetchJobRefService);
     }

@@ -15,6 +15,7 @@
 #define INSTALL_FROM_URL_THREAD_STACK_SIZE (2 * 1024)
 
 #define UPDATE_START_MIN_BATTERY_CHARGE 40
+#define UPDATER_DOWNLOAD_QUEUE_SIZE     2
 
 typedef struct {
     bool is_abort_request;
@@ -206,13 +207,15 @@ static void download_done_callback(FetchStatus done_status, void* context) {
         break;
     }
 
-    furi_message_queue_put(
-        instance->download_queue,
-        &(const DownloadQueueMessage){
-            .is_abort_request = false,
-            .status = update_status,
-        },
-        FuriWaitForever);
+    // failure here means that we have more than one abort message in the queue
+    furi_check(
+        furi_message_queue_put(
+            instance->download_queue,
+            &(const DownloadQueueMessage){
+                .is_abort_request = false,
+                .status = update_status,
+            },
+            0) == FuriStatusOk);
 }
 
 UpdaterStatus updater_internal_do_download(Updater* instance, UpdaterMessage* message) {
@@ -625,7 +628,8 @@ void updater_internal_settings_change_build_specific(
 
 void updater_internal_setup_build_specific(Updater* instance) {
     instance->download_loader = NULL;
-    instance->download_queue = furi_message_queue_alloc(1, sizeof(DownloadQueueMessage));
+    instance->download_queue =
+        furi_message_queue_alloc(UPDATER_DOWNLOAD_QUEUE_SIZE, sizeof(DownloadQueueMessage));
 
     instance->update_checker = update_checker_alloc();
     instance->check_state = furi_state_alloc(sizeof(UpdaterCheckState));
