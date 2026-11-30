@@ -23,6 +23,7 @@ extern const Scene system_settings_scene_off_behavior_info;
 
 // `charging` directory
 extern const Scene system_settings_scene_charging_menu;
+extern const Scene system_settings_scene_charging_info;
 
 const Scene* const system_settings_scenes[SceneIdsCount] = {
     [SceneIdMain] = &system_settings_scene_main,
@@ -44,4 +45,5 @@ const Scene* const system_settings_scenes[SceneIdsCount] = {
     [SceneIdOffBehaviorInformation] = &system_settings_scene_off_behavior_info,
 
     [SceneIdChargingMenu] = &system_settings_scene_charging_menu,
+    [SceneIdChargingInformation] = &system_settings_scene_charging_info,
 };

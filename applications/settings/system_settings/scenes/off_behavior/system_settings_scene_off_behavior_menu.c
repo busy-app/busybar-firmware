@@ -180,6 +180,7 @@ static bool system_settings_scene_off_behavior_menu_on_event(
 
         case SceneEventLearnMore:
             scene_manager_next_scene(instance->scene_manager, SceneIdOffBehaviorInformation);
+            consumed = true;
             break;
 
         default:
