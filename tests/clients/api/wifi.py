@@ -33,6 +33,10 @@ WifiSecurityMethod = Literal[
 ]
 
 
+# A disconnect can wait behind the firmware's 30-second DHCP attempt.
+WIFI_DISCONNECT_TIMEOUT_SECONDS = 40
+
+
 # === Response Models ===
 
 
@@ -176,6 +180,6 @@ class WifiAPI(BaseAPI):
             self._attach_response(response)
             return response
 
-    def disconnect(self) -> WifiResultResponse:
-        """Disconnect from WiFi."""
-        return self.post("/api/wifi/disconnect", WifiResultResponse, data=b"")
+    def disconnect(self, timeout: float = WIFI_DISCONNECT_TIMEOUT_SECONDS) -> WifiResultResponse:
+        """Disconnect from Wi-Fi and wait for the firmware reply."""
+        return self.post("/api/wifi/disconnect", WifiResultResponse, data=b"", timeout=timeout)

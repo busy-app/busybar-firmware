@@ -71,7 +71,7 @@ def preserve_wifi_profile(wifi_api: WifiAPI) -> Iterator[None]:
             with allure.step("Restore the BusyBar saved Wi-Fi profile"):
                 storage_api = StorageAPI(wifi_api.session, wifi_api.base_url)
                 try:
-                    ensure_disconnected(wifi_api, timeout=40)
+                    ensure_disconnected(wifi_api)
                 finally:
                     if original is not None:
                         storage_api.write(_PROFILE_PATH, original).raise_for_status()

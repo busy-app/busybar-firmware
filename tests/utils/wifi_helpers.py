@@ -12,14 +12,17 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import allure
+from requests.exceptions import ReadTimeout
 
 from clients.api import APIError, WifiAPI, WifiStatusResponse
+from clients.api.wifi import WIFI_DISCONNECT_TIMEOUT_SECONDS
 from clients.cli import SimpleCLIConnection
 from utils.wait import wait_for, wait_for_stable
 
 
 WIFI_LINK_STABLE_SAMPLES = 3
 WIFI_LINK_POLL_INTERVAL_SECONDS = 0.5
+WIFI_DISCONNECT_ACK_TIMEOUT_SECONDS = 5
 FETCH_NETWORK_ATTEMPTS = 2
 FETCH_RECOVERY_TIMEOUT_SECONDS = 100.0
 FETCH_ATTEMPT_TIMEOUT_SECONDS = 25.0
@@ -139,7 +142,7 @@ def wait_for_wifi_link_stable(
 
 def ensure_disconnected(
     wifi_api: WifiAPI,
-    timeout: float = 20,
+    timeout: float = WIFI_DISCONNECT_TIMEOUT_SECONDS,
     *,
     initial_status: WifiStatusResponse | None = None,
 ) -> None:
@@ -148,32 +151,31 @@ def ensure_disconnected(
     if status.state == "disconnected":
         return
 
-    disconnect_error: APIError | None = None
+    assert timeout > 0, "Wi-Fi disconnect budget expired before sending the request"
+    disconnect_error = None
     try:
-        wifi_api.disconnect()
-    except APIError as error:
-        disconnect_error = error
-        logger.warning(
-            "Wi-Fi disconnect returned HTTP %s; waiting for state convergence",
-            error.status_code,
+        # A timed-out POST may still be in progress. Poll instead of sending it again.
+        wifi_api.disconnect(timeout=min(WIFI_DISCONNECT_ACK_TIMEOUT_SECONDS, timeout))
+    except (APIError, ReadTimeout) as error:
+        disconnect_error = (
+            f"HTTP {error.status_code}: {error.response.text.strip() or '(empty body)'}"
+            if isinstance(error, APIError)
+            else str(error)
         )
+        logger.warning("Wi-Fi disconnect returned %s; waiting for state convergence", disconnect_error)
 
     try:
         wait_for_wifi_state(wifi_api, ["disconnected"], timeout=timeout)
     except AssertionError as error:
         if disconnect_error is None:
             raise
-        body = disconnect_error.response.text.strip() or "(empty body)"
-        raise AssertionError(
-            f"{error}; disconnect request failed with HTTP "
-            f"{disconnect_error.status_code}: {body}"
-        ) from error
+        raise AssertionError(f"{error}; disconnect request returned {disconnect_error}") from error
 
 
 def connect_to_test_network_or_fail(
     wifi_api: WifiAPI,
     network: LabWifiNetwork,
-    timeout: float = 45,
+    timeout: float = 75,
 ) -> WifiStatusResponse:
     """Join the managed AP and confirm its identity and DHCP link."""
     deadline = time.monotonic() + timeout
@@ -186,7 +188,9 @@ def connect_to_test_network_or_fail(
     )
     if not network.matches(status):
         ensure_disconnected(
-            wifi_api, timeout=min(30, deadline - time.monotonic()), initial_status=status,
+            wifi_api,
+            timeout=min(WIFI_DISCONNECT_TIMEOUT_SECONDS, deadline - time.monotonic()),
+            initial_status=status,
         )
         remaining = deadline - time.monotonic()
         assert remaining > 0, f"Wi-Fi connect budget expired before joining {network.ssid!r}"
