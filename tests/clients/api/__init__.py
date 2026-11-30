@@ -19,7 +19,7 @@ Usage:
 from .base import APIError, BaseAPI
 
 # Power API
-from .power import PowerAPI, SleepSettings
+from .power import ChargingSettings, PowerAPI, SleepSettings
 
 # System API
 from .system import (
@@ -172,6 +172,7 @@ __all__ = [
     "APIError",
     "PowerAPI",
     "SleepSettings",
+    "ChargingSettings",
     "SystemAPI",
     "VersionResponse",
     "StatusResponse",

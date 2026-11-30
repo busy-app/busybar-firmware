@@ -1,4 +1,4 @@
-"""Power settings API client and response model."""
+"""Power settings API client and request/response models."""
 
 from typing import Literal
 
@@ -21,8 +21,14 @@ class SleepSettings(BaseModel):
         return self
 
 
+class ChargingSettings(BaseModel):
+    """Battery charge limit in percent, from 60 to 100 inclusive."""
+
+    charge_limit: int = Field(strict=True, ge=60, le=100)
+
+
 class PowerAPI(BaseAPI):
-    """Read and update the OFF-mode sleep policy."""
+    """Read and update sleep and charging settings."""
 
     def get_sleep(self) -> SleepSettings:
         return self.get("/api/power/sleep", SleepSettings)
@@ -32,4 +38,14 @@ class PowerAPI(BaseAPI):
             "/api/power/sleep",
             ResultResponse,
             json=settings.model_dump(exclude_none=True),
+        )
+
+    def get_charging(self) -> ChargingSettings:
+        return self.get("/api/power/charging", ChargingSettings)
+
+    def set_charging(self, settings: ChargingSettings) -> ResultResponse:
+        return self.post(
+            "/api/power/charging",
+            ResultResponse,
+            json=settings.model_dump(),
         )
