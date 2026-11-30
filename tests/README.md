@@ -88,6 +88,15 @@ runner-to-DUT routing for HTTP authentication tests, and DNS and internet
 egress for cloud and Fetch cases. For Matter, the bridge must also share L2
 with the Home Assistant Matter Server and carry IPv6 multicast.
 
+Use the fixture that matches the scenario.
+
+- `test_wifi_network` provides the temporary AP for scan and link-transition
+  cases. Pass it to `connect_to_test_network_or_fail(wifi_api, test_wifi_network)`
+  at the step where the DUT should join.
+- `connected_test_wifi` connects the DUT before a test needs Wi-Fi egress.
+- `wifi_external_base_url` provides the DUT's Wi-Fi address and confirms
+  `GET /api/transport` reports Wi-Fi before a test sends external HTTP requests.
+
 If pytest is killed before teardown, check for `bsb-wifi-rest-*` interfaces
 with a `busybar-firmware/rest/` ownership comment. Remove an interface only
 after confirming its owning test session has ended.

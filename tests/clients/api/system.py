@@ -3,6 +3,7 @@ System API client and Pydantic models.
 
 Endpoints:
 - GET /api/version
+- GET /api/transport
 - GET /api/status
 - GET /api/status/device
 - GET /api/status/firmware
@@ -47,6 +48,12 @@ class VersionResponse(BaseModel):
         except ValueError as e:
             raise ValueError(f"Invalid semver format: {v}") from e
         return v
+
+
+class NetworkInterfaceInfo(BaseModel):
+    """Response from GET /api/transport for the current HTTP connection."""
+
+    type: Literal["usb", "wifi"]
 
 
 class DeviceInfo(BaseModel):
@@ -197,6 +204,10 @@ class SystemAPI(BaseAPI):
     def get_version(self) -> VersionResponse:
         """Get API version."""
         return self.get("/api/version", VersionResponse)
+
+    def get_transport(self) -> NetworkInterfaceInfo:
+        """Get the transport serving this HTTP connection."""
+        return self.get("/api/transport", NetworkInterfaceInfo)
 
     def get_status(self) -> StatusResponse:
         """Get full system status (system + power)."""

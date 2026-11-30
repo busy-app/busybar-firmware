@@ -771,8 +771,12 @@ def connected_test_wifi(wifi_api, test_wifi_network):
 
 
 @pytest.fixture
-def wifi_external_base_url(connected_test_wifi, web_base_url):
-    return wifi_external_url(connected_test_wifi, web_base_url)
+def wifi_external_base_url(connected_test_wifi, web_base_url, api_session):
+    url = wifi_external_url(connected_test_wifi, web_base_url)
+    with allure.step("Verify that the external HTTP connection uses Wi-Fi"):
+        transport = SystemAPI(api_session, url).get_transport().type
+        assert transport == "wifi", f"Expected Wi-Fi transport at {url}, got {transport!r}"
+    return url
 
 
 @pytest.fixture

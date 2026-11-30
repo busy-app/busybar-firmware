@@ -149,11 +149,6 @@ class TestWifiAPI:
                 assert verify.mode == "key"
                 assert verify.key_valid is True
 
-            with allure.step("Verify request path is Wi-Fi"):
-                transport = wifi_get(web_session, wifi_external_base_url, "/api/transport")
-                assert transport.status_code == 200
-                assert transport.json()["type"] == "wifi"
-
             with allure.step("Reject protected API without or with wrong key"):
                 assert (
                     wifi_get(web_session, wifi_external_base_url, "/api/status").status_code
@@ -262,13 +257,17 @@ class TestWifiFetch:
 
     @allure.title("GET /api/wifi/status reports connected state with IP")
     @pytest.mark.frontend
-    def test_wifi_status_after_connect(self, connected_test_wifi):
-        with allure.step("Verify the stable Wi-Fi connection and IP address"):
-            status = connected_test_wifi
-            assert status.state == "connected", f"Wi-Fi status={status!r}"
-            assert (
-                status.ip_config and status.ip_config.address
-            ), f"Wi-Fi has no usable IP configuration: status={status!r}"
+    def test_wifi_status_after_connect(self, wifi_api, test_wifi_network, connected_test_wifi):
+        with allure.step("Read Wi-Fi status after connecting to the managed AP"):
+            status = wifi_api.get_status()
+            assert test_wifi_network.matches(status), (
+                f"Expected a connected link to {test_wifi_network.ssid!r} "
+                f"({test_wifi_network.bssid}), got {status!r}"
+            )
+            assert status.ip_config == connected_test_wifi.ip_config, (
+                f"Expected Wi-Fi address to stay at {connected_test_wifi.ip_config!r}, "
+                f"got {status.ip_config!r}"
+            )
 
     @allure.title("CLI. fetch completes over HTTPS with bounded Wi-Fi recovery")
     @pytest.mark.cli

@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import allure
 
-from clients.api import StorageAPI, WifiAPI
+from clients.api import StorageAPI, SystemAPI, WifiAPI
 from clients.mikrotik import MikroTik
 from utils.wifi_helpers import LabWifiNetwork, ensure_disconnected
 
@@ -59,9 +59,9 @@ def _read_wifi_profile(wifi_api: WifiAPI) -> bytes | None:
 @contextmanager
 def preserve_wifi_profile(wifi_api: WifiAPI) -> Iterator[None]:
     """Keep the saved boot-time profile while tests change the live connection."""
-    response = wifi_api.get_raw("/api/transport")
-    assert response.ok and response.json().get("type") == "usb", (
-        "Managed Wi-Fi needs WEB_BASE_URL on the BusyBar USB interface"
+    transport = SystemAPI(wifi_api.session, wifi_api.base_url).get_transport().type
+    assert transport == "usb", (
+        f"Expected USB for BusyBar management at {wifi_api.base_url}, got {transport!r}"
     )
     original = _read_wifi_profile(wifi_api)
     try:
