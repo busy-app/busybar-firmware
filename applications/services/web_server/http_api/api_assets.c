@@ -5,7 +5,7 @@
 #define ASSETS_UPLOAD_DIR EXT_PATH("user_assets")
 
 #define APP_NAME_LEN_MIN 1
-#define APP_NAME_LEN_MAX 32
+#define APP_NAME_LEN_MAX 63
 
 #define FILE_NAME_LEN_MIN 1
 #define FILE_NAME_LEN_MAX 64
@@ -74,7 +74,7 @@ static bool api_assets_get_app_directory_path(const struct mg_str* params, FuriS
         const int app_name_len =
             mg_http_get_var(params, APP_NAME_PARAM_KEY, app_name, sizeof(app_name));
 
-        if((app_name_len < APP_NAME_LEN_MIN) || (app_name_len >= APP_NAME_LEN_MAX)) {
+        if((app_name_len < APP_NAME_LEN_MIN) || (app_name_len > APP_NAME_LEN_MAX)) {
             break;
         }
 
