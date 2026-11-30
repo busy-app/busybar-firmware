@@ -63,44 +63,33 @@ print('DAPLINK_U5_ID     =', Config.DAPLINK_U5_ID or '<unset>')
 
 ## Managed Wi-Fi tests
 
-Wi-Fi scenarios create one temporary WPA2 AP per pytest session through the
-[RouterOS REST client](clients/mikrotik.py) copied from Flipper One System
-Testing. The BusyBar joins over its USB HTTP management connection and the
-tests check the AP's SSID, BSSID and assigned IPv4 address. On teardown the
-fixture restores the BusyBar's saved Wi-Fi settings for its next boot and
-removes the AP by its exact ownership comment.
+Pytest creates one temporary WPA2 AP per session on MikroTik. Connection tests
+verify the BusyBar's SSID, BSSID and IPv4 address. Teardown restores the Wi-Fi
+profile and removes the AP.
+
+Set these variables on the runner host or in `tests/config/.env` for local
+runs. Keep the password in the runner's restricted environment file. Missing
+REST settings skip managed tests locally and fail them in CI.
 
 | Variable | Purpose |
 | --- | --- |
-| `BSB_WIFI_REST_URL` | HTTPS origin of the test MikroTik, with optional `/rest` suffix |
-| `BSB_WIFI_REST_USER` | Dedicated test account with `read,write,api,rest-api` policies |
-| `BSB_WIFI_REST_PASSWORD` | Password for the RouterOS test account |
-| `BSB_WIFI_REST_CA_B64` | Base64-encoded PEM CA for a private router certificate |
-| `BSB_WIFI_RADIO` | Enabled parent radio, defaults to `wifi2` on the lab hAP ax³ |
-| `BSB_WIFI_BRIDGE` | Test bridge, defaults to the existing `bsb-lab` bridge |
+| `BSB_WIFI_REST_URL` | MikroTik HTTPS URL, optionally ending in `/rest` |
+| `BSB_WIFI_REST_USER` / `BSB_WIFI_REST_PASSWORD` | RouterOS account with `read,write,api,rest-api` policies |
+| `BSB_WIFI_REST_CA_B64` | Base64-encoded PEM CA for a private certificate |
+| `BSB_WIFI_RADIO` | Parent radio, defaults to `wifi2` |
+| `BSB_WIFI_BRIDGE` | Test bridge, defaults to `bsb-lab` |
 
-Set these variables on each BusyBar runner host. The runner passes its local
-configuration into the test container. Store the password in the runner's
-restricted environment file. Locally, put the settings in `tests/config/.env`.
-Missing REST settings skip local Wi-Fi scenarios and fail them in CI.
+Set `WEB_BASE_URL` to the BusyBar's USB address. The bridge needs DHCP. Cloud
+and Fetch tests need DNS and internet access, and Wi-Fi HTTP tests need a route
+from the runner to the BusyBar. See the
+[Matter network requirements](integration/matter/README.md).
 
-Set `WEB_BASE_URL` to the BusyBar's USB address. The test bridge needs DHCP,
-runner-to-DUT routing for HTTP authentication tests, and DNS and internet
-egress for cloud and Fetch cases. For Matter, the bridge must also share L2
-with the Home Assistant Matter Server and carry IPv6 multicast.
+Use `test_wifi_network` to control when the BusyBar connects,
+`connected_test_wifi` for a ready connection, and `wifi_external_base_url` for
+HTTP requests over Wi-Fi.
 
-Use the fixture that matches the scenario.
-
-- `test_wifi_network` provides the temporary AP for scan and link-transition
-  cases. Pass it to `connect_to_test_network_or_fail(wifi_api, test_wifi_network)`
-  at the step where the DUT should join.
-- `connected_test_wifi` connects the DUT before a test needs Wi-Fi egress.
-- `wifi_external_base_url` provides the DUT's Wi-Fi address and confirms
-  `GET /api/transport` reports Wi-Fi before a test sends external HTTP requests.
-
-If pytest is killed before teardown, check for `bsb-wifi-rest-*` interfaces
-with a `busybar-firmware/rest/` ownership comment. Remove an interface only
-after confirming its owning test session has ended.
+After an interrupted run, check for `bsb-wifi-rest-*` APs with a
+`busybar-firmware/rest/` comment. Remove only APs from sessions that ended.
 
 ## Running tests
 
