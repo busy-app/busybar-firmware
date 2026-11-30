@@ -32,15 +32,16 @@
 
     <template #raw-body>
       <div class="flex flex-col gap-4">
-        <UAlert
+        <TabAppQueueNotice
           v-if="appQueueStore.catalogError"
           data-id="app-queue-section-catalog-error"
+          icon="i-bi-alert"
+          icon-class="text-muted"
           title="Catalog is unavailable"
           description="Couldn't load the apps catalog. Check your internet connection and try again."
-          icon="i-bi-alert"
-          color="neutral"
-          variant="subtle"
-          :actions="[{ label: 'Retry', color: 'neutral', variant: 'outline', onClick: () => appQueueStore.fetchCatalog() }]"
+          action-label="Retry"
+          action-icon="i-bi-refresh"
+          @action="appQueueStore.fetchCatalog()"
         />
 
         <template v-else>

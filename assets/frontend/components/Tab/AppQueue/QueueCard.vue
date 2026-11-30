@@ -45,25 +45,27 @@
         {{ announcement }}
       </p>
 
-      <UAlert
+      <TabAppQueueNotice
         v-if="appQueueStore.isQueueSupported === false"
         data-id="app-queue-section-queue-unsupported"
+        icon="i-bi-firmware"
+        icon-class="text-warning"
         title="Update firmware to use the app queue"
         description="This BUSY Bar firmware can't install apps from the catalog yet."
-        icon="i-bi-firmware"
-        color="warning"
-        variant="subtle"
-        :actions="[{ label: 'Go to Firmware', color: 'neutral', variant: 'outline', onClick: openFirmwareTab }]"
+        action-label="Go to Firmware"
+        @action="openFirmwareTab"
       />
 
-      <UAlert
+      <TabAppQueueNotice
         v-else-if="appQueueStore.queueError"
         data-id="app-queue-section-queue-error"
+        icon="i-bi-error-fill"
+        icon-class="text-error"
+        title="Couldn't load the queue"
         :description="appQueueStore.queueError"
-        icon="i-bi-alert"
-        color="error"
-        variant="subtle"
-        :actions="[{ label: 'Retry', color: 'neutral', variant: 'outline', onClick: () => appQueueStore.refreshQueue() }]"
+        action-label="Retry"
+        action-icon="i-bi-refresh"
+        @action="appQueueStore.refreshQueue()"
       />
 
       <template v-else>
