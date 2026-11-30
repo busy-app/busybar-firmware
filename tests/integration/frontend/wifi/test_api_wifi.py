@@ -70,7 +70,6 @@ def wifi_get(
 @allure.epic("BusyBar & Local Control")
 @allure.feature("Wi-Fi")
 @allure.story("Connection lifecycle")
-@pytest.mark.regression
 class TestWifiAPI:
     """Test cases for WiFi API endpoints"""
 
@@ -96,6 +95,7 @@ class TestWifiAPI:
     @allure.title("GET /api/wifi/networks")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_api_wifi_networks(self, wifi_api: WifiAPI, test_wifi_network):
         """Test GET /api/wifi/networks endpoint"""
         ensure_disconnected(wifi_api)
@@ -110,6 +110,7 @@ class TestWifiAPI:
     @allure.title("POST /api/wifi/connect")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_api_wifi_connect_invalid(self, wifi_api: WifiAPI, test_wifi_network):
         """Test POST /api/wifi/connect with an absent SSID."""
         ensure_disconnected(wifi_api)
@@ -126,6 +127,7 @@ class TestWifiAPI:
     @allure.title("POST /api/wifi/disconnect")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_api_wifi_disconnect(self, wifi_api: WifiAPI, connected_test_wifi):
         """Test POST /api/wifi/disconnect endpoint"""
         wifi_api.disconnect()
@@ -134,6 +136,7 @@ class TestWifiAPI:
     @allure.title("WiFi regression: access key auth works over Wi-Fi API")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_api_wifi_access_key_after_connect(
         self,
         settings_api: SettingsAPI,
@@ -191,6 +194,7 @@ class TestWifiAPI:
     @allure.title("WiFi regression: connect → disconnect → scan x3")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_api_wifi_connect_disconnect_then_repeated_scan(
         self, wifi_api: WifiAPI, test_wifi_network,
     ):
@@ -257,6 +261,7 @@ class TestWifiFetch:
 
     @allure.title("GET /api/wifi/status reports connected state with IP")
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_wifi_status_after_connect(self, wifi_api, test_wifi_network, connected_test_wifi):
         with allure.step("Read Wi-Fi status after connecting to the managed AP"):
             status = wifi_api.get_status()
@@ -273,6 +278,7 @@ class TestWifiFetch:
     @pytest.mark.cli
     @pytest.mark.frontend
     @pytest.mark.external_service
+    @pytest.mark.regression
     def test_cli_fetch_smoke(
         self, persistent_cli_connection, wifi_api, test_wifi_network, connected_test_wifi,
     ):
