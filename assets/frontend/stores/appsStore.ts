@@ -54,6 +54,7 @@ const APPS_PATH = '/ext/user_assets';
 const SETTINGS_SCHEMA_PATH = 'appmeta/settings.json';
 const ICON_EXTENSION = '.png';
 const STORAGE_READ_PATH_MAX_LENGTH = 255;
+const HTTP_STATUS_NOT_FOUND = 404;
 
 function toDataUrl (blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -178,6 +179,18 @@ export const useAppsStore = defineStore('apps', () => {
     runningAppId.value = appId;
   }
 
+  async function fetchRunningApp () {
+    try {
+      const result = await useApiStore().apiRequest<{ app_id: string }>('/api/apps/running');
+      runningAppId.value = result.app_id;
+    } catch (error) {
+      // 404 means no app is running; other errors keep the last known state until the next check.
+      if (httpErrorStatus(error) === HTTP_STATUS_NOT_FOUND) {
+        runningAppId.value = undefined;
+      }
+    }
+  }
+
   async function quitApp () {
     try {
       await useApiStore().apiRequest('/api/apps/quit', { method: 'POST' });
@@ -231,6 +244,7 @@ export const useAppsStore = defineStore('apps', () => {
     loading,
     loaded,
     runningAppId,
+    fetchRunningApp,
     settingsSavedByApp,
     fetchApps,
     readIcon,

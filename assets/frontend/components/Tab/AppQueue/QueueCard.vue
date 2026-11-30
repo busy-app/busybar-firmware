@@ -106,7 +106,7 @@ const subtitle = computed(() => {
   const count = appQueueStore.items.length;
 
   if (count === 0) {
-    return 'Runs one operation at a time';
+    return undefined;
   }
 
   return `${count} ${count === 1 ? 'operation' : 'operations'} in queue`;

@@ -53,6 +53,8 @@ interface KnownQueueItem {
 
 const FINISHED_DISPLAY_MS = 8000;
 const FINISHED_ROW_LINGER_MS = 2500;
+const INSTALLED_ROW_LINGER_MS = 6000;
+const RELEASED_ROW_LINGER_MS = 750;
 const FINISHED_IDS_MAX_COUNT = 64;
 const RECONCILE_DELAY_MS = 300;
 const APPS_REFRESH_DELAY_MS = 500;
@@ -69,6 +71,9 @@ export const useAppQueueStore = defineStore('appQueue', () => {
   let reconcileTimer: ReturnType<typeof setTimeout> | undefined;
   let appsRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshPromise: Promise<void> | undefined;
+  let releaseFinishedRowsTimer: ReturnType<typeof setTimeout> | undefined;
+  let isFinishedRowsHeld = false;
+  const expiredFinishedRowIds = new Set<AppQueueItemId>();
   let catalogRequestId = 0;
   let catalogFetchedCount = 0;
 
@@ -160,9 +165,38 @@ export const useAppQueueStore = defineStore('appQueue', () => {
   function lingerFinishedRow (entry: AppQueueFinishedEntry) {
     finishedRows.value = [...finishedRows.value, entry];
 
+    const isInstalled = entry.outcome.kind === 'success' && entry.operation.type === 'install';
+
     setTimeout(() => {
-      finishedRows.value = finishedRows.value.filter(row => row.item_id !== entry.item_id);
-    }, FINISHED_ROW_LINGER_MS);
+      if (isFinishedRowsHeld) {
+        expiredFinishedRowIds.add(entry.item_id);
+      } else {
+        removeFinishedRows([entry.item_id]);
+      }
+    }, isInstalled ? INSTALLED_ROW_LINGER_MS : FINISHED_ROW_LINGER_MS);
+  }
+
+  function removeFinishedRows (itemIds: AppQueueItemId[]) {
+    finishedRows.value = finishedRows.value.filter(row => !itemIds.includes(row.item_id));
+  }
+
+  function holdFinishedRows (isHeld: boolean) {
+    isFinishedRowsHeld = isHeld;
+
+    if (releaseFinishedRowsTimer) {
+      clearTimeout(releaseFinishedRowsTimer);
+      releaseFinishedRowsTimer = undefined;
+    }
+
+    if (isHeld || expiredFinishedRowIds.size === 0) {
+      return;
+    }
+
+    releaseFinishedRowsTimer = setTimeout(() => {
+      releaseFinishedRowsTimer = undefined;
+      removeFinishedRows([...expiredFinishedRowIds]);
+      expiredFinishedRowIds.clear();
+    }, RELEASED_ROW_LINGER_MS);
   }
 
   function scheduleAppsRefresh () {
@@ -489,6 +523,7 @@ export const useAppQueueStore = defineStore('appQueue', () => {
     items,
     recentlyFinished,
     finishedRows,
+    holdFinishedRows,
     lastFinished,
     queueLoading,
     queueLoaded,

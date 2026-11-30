@@ -41,6 +41,8 @@ export interface CatalogApplicationsResponse {
 
 export const CATALOG_PAGE_LIMIT = 16;
 export const CATALOG_INDEX_LIMIT = 500;
+// The catalog API sends no CORS headers yet, so the dev server proxies it (server/api/catalog).
+export const CATALOG_DEV_PROXY_URL = '/api/catalog/v1';
 
 export function catalogAppId (app: CatalogApplication) {
   return app.alias;
@@ -65,7 +67,7 @@ export function catalogInstallOperation (app: CatalogApplication): AppQueueReque
 }
 
 export async function fetchCatalogApplications (offset: number, query: string, limit = CATALOG_PAGE_LIMIT) {
-  const baseURL = String(useRuntimeConfig().public.appsCatalogApiUrl);
+  const baseURL = import.meta.dev ? CATALOG_DEV_PROXY_URL : String(useRuntimeConfig().public.appsCatalogApiUrl);
 
   return await $fetch<CatalogApplicationsResponse>('/applications', {
     baseURL,

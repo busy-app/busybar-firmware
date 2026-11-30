@@ -2,7 +2,6 @@
   <SectionCard
     data-id="app-queue-section-catalog"
     title="Catalog"
-    subtitle="Add apps from the BUSY apps catalog to the queue"
     icon="i-bi-apps-add"
     :ui="{ title: 'font-medium' }"
   >

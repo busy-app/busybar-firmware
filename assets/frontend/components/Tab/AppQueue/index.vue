@@ -73,14 +73,6 @@ async function runRetry (action: () => Promise<AppQueueAddResultItem[]>) {
   }
 }
 
-async function launchApp (appId: string) {
-  try {
-    await appsStore.launchApp(appId);
-  } catch (error) {
-    showError('Failed to launch the app', error);
-  }
-}
-
 function failureActions (entry: AppQueueFinishedEntry, error: AppQueueResultError) {
   if (error === 'app_running') {
     return [{ label: 'Quit app and retry', color: 'neutral' as const, variant: 'outline' as const, onClick: () => runRetry(() => appQueueStore.quitAndRetry(entry)) }];
@@ -118,8 +110,7 @@ function notifyInstalledBatch () {
       title: 'App installed',
       description: appQueueStore.appTitle(entry.app_id),
       icon: 'i-bi-checkmark-circle-fill',
-      color: 'success',
-      actions: [{ label: 'Launch', icon: 'i-bi-play-fill', color: 'neutral', variant: 'outline', onClick: () => launchApp(entry.app_id) }]
+      color: 'success'
     });
     return;
   }

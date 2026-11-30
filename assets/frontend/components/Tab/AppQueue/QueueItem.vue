@@ -1,7 +1,7 @@
 <template>
   <li
     :data-id="`app-queue-item-${item.item_id}`"
-    class="relative flex shrink-0 items-center gap-3 overflow-hidden bg-accented/25 p-3 dark:bg-elevated/75"
+    :class="['relative flex shrink-0 items-center gap-3 overflow-hidden', flat ? 'px-4 py-3' : 'bg-accented/25 p-3 dark:bg-elevated/75']"
   >
     <span class="flex size-6 shrink-0 items-center justify-center text-sm text-muted tabular-nums">
       <UIcon
@@ -14,7 +14,7 @@
 
     <TabAppQueueAppIcon
       :app-id="item.app_id"
-      class="size-8"
+      class="size-10"
     />
 
     <div class="min-w-0 flex-1">
@@ -64,6 +64,17 @@
           </span>
         </UTooltip>
       </template>
+      <UButton
+        v-else-if="state === 'success' && item.operation.type === 'install' && !launched"
+        :data-id="`app-queue-item-${item.item_id}-launch-button`"
+        label="Launch"
+        icon="i-bi-play-fill"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        :loading="launching"
+        @click="emit('launch')"
+      />
     </span>
 
     <UProgress
@@ -91,10 +102,14 @@ const props = defineProps<{
   item: AppQueueEntry | AppQueueFinishedEntry;
   position?: number;
   cancelling?: boolean;
+  launching?: boolean;
+  launched?: boolean;
+  flat?: boolean;
 }>();
 
 const emit = defineEmits<{
   cancel: [];
+  launch: [];
 }>();
 
 const INDICATORS: Partial<Record<RowState, RowIndicator>> = {

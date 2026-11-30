@@ -3,7 +3,7 @@
     ref="root"
     data-id="app-queue-mini"
     aria-label="App queue"
-    class="rounded-3xl bg-elevated/95 p-3 shadow-lg ring-1 ring-glass backdrop-blur-md"
+    class="overflow-hidden rounded-2xl bg-elevated/95 shadow-lg ring-1 ring-glass backdrop-blur-md"
     @mouseenter="handleMouseEnter"
     @mouseleave="() => { isHovered = false; }"
     @focusin="handleFocusIn"
@@ -13,13 +13,14 @@
       <TabAppQueueList
         :max-visible="EXPANDED_ROWS_MAX_COUNT"
         :show-more="false"
+        flat
       />
     </div>
 
     <Transition v-bind="FOOTER_TRANSITION">
       <div
         v-if="rowsCount > 1"
-        class="flex h-10 items-end"
+        class="flex h-10 items-center border-t border-default px-2"
       >
         <UButton
           data-id="app-queue-mini-toggle"
@@ -61,6 +62,10 @@ const toggleLabel = computed(() => {
   return expanded.value ? 'Show less' : 'Show all';
 });
 
+function releaseFinishedRows () {
+  appQueueStore.holdFinishedRows(false);
+}
+
 function handleMouseEnter () {
   if (canHover) {
     isHovered.value = true;
@@ -78,4 +83,10 @@ function handleFocusOut (event: FocusEvent) {
     isKeyboardFocused.value = false;
   }
 }
+
+watch(() => isHovered.value || isKeyboardFocused.value, isHeld => {
+  appQueueStore.holdFinishedRows(isHeld);
+});
+
+onBeforeUnmount(releaseFinishedRows);
 </script>

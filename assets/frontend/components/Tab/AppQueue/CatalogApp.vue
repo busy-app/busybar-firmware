@@ -6,7 +6,7 @@
     <div class="flex min-w-0 flex-1 items-center gap-3">
       <TabAppQueueAppIcon
         :app-id="appId"
-        class="size-8"
+        class="size-10"
       />
 
       <div class="min-w-0 flex-1">
