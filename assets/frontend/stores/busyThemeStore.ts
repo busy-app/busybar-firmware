@@ -24,13 +24,37 @@ const BUSY_THEME_CONFIG_FILE_NAME = 'theme.json';
 const BUSY_DEFAULT_THEME_NAME = 'busy';
 const BUSY_THEME_USER_ORDER = 1000;
 const BUSY_PROFILE_SLOTS: BusyProfileSlot[] = ['busy', 'custom'];
+const THEME_BACKGROUND_VERSION_SEPARATOR = '~';
+const THEME_BACKGROUND_VERSION_PATTERN = new RegExp(`${THEME_BACKGROUND_VERSION_SEPARATOR}\\d+(?=(\\.[^.]*)?$)`);
+const THEME_BACKGROUND_FILE_PATTERN = /\.(png|anim)$/i;
 
 function createThemeDirectoryPath (themeName: string) {
   return `${BUSY_THEMES_DIR}/${themeName}`;
 }
 
-function getStatusFileBaseName (fileName: string) {
-  return fileName.replace(/\.[^.]+$/, '');
+function splitStatusFileName (fileName: string) {
+  const extensionIndex = fileName.lastIndexOf('.');
+
+  if (extensionIndex <= 0) {
+    return { baseName: fileName, extension: '' };
+  }
+
+  return { baseName: fileName.slice(0, extensionIndex), extension: fileName.slice(extensionIndex) };
+}
+
+function createThemeBackgroundFileName (statusFileName: string, version: number) {
+  const { baseName, extension } = splitStatusFileName(statusFileName);
+
+  return version ? `${baseName}${THEME_BACKGROUND_VERSION_SEPARATOR}${version}${extension}` : statusFileName;
+}
+
+function getThemeBackgroundStatusFileName (fileName: string) {
+  return fileName.replace(THEME_BACKGROUND_VERSION_PATTERN, '');
+}
+
+function isOrphanThemeDirectory (fileNames: string[]) {
+  return !fileNames.includes(BUSY_THEME_CONFIG_FILE_NAME)
+    && fileNames.every(fileName => THEME_BACKGROUND_FILE_PATTERN.test(fileName));
 }
 
 export const useBusyThemeStore = defineStore('busyTheme', () => {
@@ -52,9 +76,10 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
       }
 
       fileNames
-        .filter(fileName => statusFileNames.has(fileName))
-        .forEach(fileName => {
-          nextStatusThemeNames[fileName] = themeName;
+        .map(getThemeBackgroundStatusFileName)
+        .filter(statusFileName => statusFileNames.has(statusFileName))
+        .forEach(statusFileName => {
+          nextStatusThemeNames[statusFileName] = themeName;
         });
     }
 
@@ -108,6 +133,7 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
 
     try {
       themeFileNames.value = await fetchThemeFileNames({ force: true });
+      await tryRemoveOrphanThemeDirectories();
 
       return await operation();
     } finally {
@@ -117,7 +143,7 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
 
   function getThemeNamesContainingFile (statusFileName: string) {
     return Object.entries(themeFileNames.value)
-      .filter(([, fileNames]) => fileNames.includes(statusFileName))
+      .filter(([, fileNames]) => fileNames.some(fileName => getThemeBackgroundStatusFileName(fileName) === statusFileName))
       .map(([themeName]) => themeName);
   }
 
@@ -145,11 +171,45 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
     themeFileNames.value = Object.fromEntries(fileNames ? [...otherThemeFileNames, [themeName, fileNames]] : otherThemeFileNames);
   }
 
+  async function hideThemeDirectory (themeName: string, removeError: unknown) {
+    await tryRemoveStorageFile(`${createThemeDirectoryPath(themeName)}/${BUSY_THEME_CONFIG_FILE_NAME}`);
+
+    const fileNames = await listThemeFileNames(themeName);
+
+    setCachedThemeFileNames(themeName, fileNames);
+
+    if (fileNames.includes(BUSY_THEME_CONFIG_FILE_NAME)) {
+      throw removeError;
+    }
+  }
+
   async function removeThemeDirectory (themeName: string) {
     const deviceStore = useDeviceStore();
 
-    await deviceStore.busyBar.StorageRemove({ path: createThemeDirectoryPath(themeName) }, { timeout: 0 });
-    setCachedThemeFileNames(themeName, null);
+    try {
+      await deviceStore.busyBar.StorageRemove({ path: createThemeDirectoryPath(themeName) }, { timeout: 0 });
+      setCachedThemeFileNames(themeName, null);
+    } catch (error) {
+      // Firmware can't delete the animation of a playing theme, but without theme.json the theme is gone from the list
+      console.warn(`Couldn't remove theme ${themeName}, hiding it instead`, error);
+      await hideThemeDirectory(themeName, error);
+    }
+  }
+
+  async function tryRemoveOrphanThemeDirectories () {
+    const deviceStore = useDeviceStore();
+    const orphanThemeNames = Object.entries(themeFileNames.value)
+      .filter(([, fileNames]) => isOrphanThemeDirectory(fileNames))
+      .map(([themeName]) => themeName);
+
+    for (const themeName of orphanThemeNames) {
+      try {
+        await deviceStore.busyBar.StorageRemove({ path: createThemeDirectoryPath(themeName) }, { timeout: 0 });
+        setCachedThemeFileNames(themeName, null);
+      } catch (error) {
+        console.warn(`Couldn't clean up theme folder ${themeName}`, error);
+      }
+    }
   }
 
   async function tryRemoveThemeDirectories (themeNames: string[]) {
@@ -162,11 +222,23 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
     }
   }
 
+  function createFreeThemeBackgroundFileName (statusFileName: string, takenFileNames: string[]) {
+    let version = 0;
+
+    while (takenFileNames.includes(createThemeBackgroundFileName(statusFileName, version))) {
+      version += 1;
+    }
+
+    return createThemeBackgroundFileName(statusFileName, version);
+  }
+
   async function writeThemeDirectory (themeName: string, statusFileName: string, file: Blob) {
     const deviceStore = useDeviceStore();
     const themeDirectoryPath = createThemeDirectoryPath(themeName);
-    const backgroundPath = `${themeDirectoryPath}/${statusFileName}`;
     const previousFileNames = themeFileNames.value[themeName];
+    // Never overwrite the current background: a playing theme keeps it open and firmware rejects the write
+    const backgroundFileName = createFreeThemeBackgroundFileName(statusFileName, previousFileNames ?? []);
+    const backgroundPath = `${themeDirectoryPath}/${backgroundFileName}`;
     const config: BusyThemeConfig = {
       bg_path: backgroundPath,
       order: BUSY_THEME_USER_ORDER
@@ -181,14 +253,17 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
       path: `${themeDirectoryPath}/${BUSY_THEME_CONFIG_FILE_NAME}`,
       file: new Blob([JSON.stringify(config)], { type: 'application/json' })
     });
-    setCachedThemeFileNames(themeName, [statusFileName, BUSY_THEME_CONFIG_FILE_NAME]);
 
-    const staleFileNames = (previousFileNames ?? [])
-      .filter(fileName => fileName !== statusFileName && fileName !== BUSY_THEME_CONFIG_FILE_NAME);
+    const staleFileNames = (previousFileNames ?? []).filter(fileName => fileName !== BUSY_THEME_CONFIG_FILE_NAME);
+    const keptFileNames = [backgroundFileName, BUSY_THEME_CONFIG_FILE_NAME];
 
     for (const staleFileName of staleFileNames) {
-      await tryRemoveStorageFile(`${themeDirectoryPath}/${staleFileName}`);
+      if (await tryRemoveStorageFile(`${themeDirectoryPath}/${staleFileName}`)) {
+        keptFileNames.push(staleFileName);
+      }
     }
+
+    setCachedThemeFileNames(themeName, keptFileNames);
   }
 
   async function replaceProfileTheme (slot: BusyProfileSlot, fromThemeNames: Set<string>, themeName: string) {
@@ -275,7 +350,7 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
 
   async function saveSavedStatusTheme (statusFileName: string, options?: SaveSavedStatusThemeOptions) {
     const file = await dts.readSavedStatusFile(statusFileName);
-    const statusName = statusNames.value[statusFileName] ?? getStatusFileBaseName(statusFileName);
+    const statusName = statusNames.value[statusFileName] ?? splitStatusFileName(statusFileName).baseName;
 
     return saveStatusTheme({
       statusFileName,

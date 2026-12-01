@@ -241,10 +241,31 @@ export const useDrawToolStore = defineStore('drawTool', () => {
         return path;
       }
 
-      throw error;
+      if (!await rewriteShownStatusAnimation(fileName, file)) {
+        throw error;
+      }
     }
 
     return path;
+  }
+
+  // Firmware can't overwrite an animation while the draw tool is playing it
+  async function rewriteShownStatusAnimation (fileName: string, file: File) {
+    const deviceStore = useDeviceStore();
+
+    if (getStatusFileKind(fileName) !== 'animation' || !await tryClearStatusDisplay()) {
+      return false;
+    }
+
+    await deviceStore.busyBar.StorageWrite({ path: createStatusFilePath(fileName), file }, { timeout: 0 });
+
+    try {
+      await drawStatusOnBusyBar(fileName);
+    } catch {
+      // drawStatusOnBusyBar already reports its errors
+    }
+
+    return true;
   }
 
   async function saveStatusFile (fileName: string, file: File) {
