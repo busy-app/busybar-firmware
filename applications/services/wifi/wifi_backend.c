@@ -375,8 +375,7 @@ static bool wifi_start_reconnecting(Wifi* instance) {
 }
 
 static void wifi_log_unhandled_reason_code(uint8_t state_code, uint8_t reason_code) {
-    FURI_LOG_E(
-        TAG, "BUG: Unhandled module state 0x%hhX | 0x%hhX, please report", state_code, reason_code);
+    FURI_LOG_W(TAG, "Unhandled module state 0x%hhX | 0x%hhX", state_code, reason_code);
 }
 
 static void wifi_module_stats_event_handler(Wifi* instance, const WifiModuleStatsEvent* event) {
