@@ -386,9 +386,13 @@ async function saveStatusToBusyBarTheme (statusName: string) {
 
   try {
     await bts.saveSavedStatusTheme(statusName);
-    showDrawToolSuccessToast('Saved to BUSY Bar. Find it in BUSY/CUSTOM → Setup → Theme.');
+    toast.add({
+      title: 'Saved to BUSY Bar. Find it in BUSY/CUSTOM → Setup → Theme.',
+      icon: 'i-bi-checkmark-circle-fill',
+      color: 'success'
+    });
   } catch (error) {
-    await showDrawToolErrorToast('Couldn’t save to BUSY Bar. Check the connection and try again.', error);
+    await handleHTTPError(error, 'Couldn’t save to BUSY Bar. Check the connection and try again.');
   } finally {
     setThemeStatusPending(statusName, false);
   }
@@ -412,9 +416,13 @@ async function confirmRemoveStatusTheme () {
 
   try {
     await bts.removeStatusTheme(statusName);
-    showDrawToolSuccessToast('Removed from BUSY Bar. It won’t appear in BUSY/CUSTOM setup.');
+    toast.add({
+      title: 'Removed from BUSY Bar. It won’t appear in BUSY/CUSTOM setup.',
+      icon: 'i-bi-checkmark-circle-fill',
+      color: 'success'
+    });
   } catch (error) {
-    await showDrawToolErrorToast('Couldn’t remove from BUSY Bar. Check the connection and try again.', error);
+    await handleHTTPError(error, 'Couldn’t remove from BUSY Bar. Check the connection and try again.');
   } finally {
     setThemeStatusPending(statusName, false);
     isRemovingTheme.value = false;

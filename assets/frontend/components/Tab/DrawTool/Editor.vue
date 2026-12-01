@@ -2406,7 +2406,7 @@ async function saveStatus () {
 
     return true;
   } catch (error) {
-    await showDrawToolErrorToast('Couldn’t save to the draw tool. Check the connection and try again.', error);
+    await handleHTTPError(error, 'Couldn’t save to the draw tool. Check the connection and try again.');
 
     return false;
   } finally {
@@ -2427,15 +2427,23 @@ async function saveBusyBarTheme (statusFileName: string, file: Blob) {
 
 async function updateSavedBusyBarTheme (statusFileName: string, file: Blob) {
   if (!es.savedThemeName) {
-    showDrawToolSuccessToast('Saved to the draw tool.');
+    toast.add({
+      title: 'Saved to the draw tool.',
+      icon: 'i-bi-checkmark-circle-fill',
+      color: 'success'
+    });
     return;
   }
 
   try {
     await saveBusyBarTheme(statusFileName, file);
-    showDrawToolSuccessToast('Saved to the draw tool.');
+    toast.add({
+      title: 'Saved to the draw tool.',
+      icon: 'i-bi-checkmark-circle-fill',
+      color: 'success'
+    });
   } catch (error) {
-    await showDrawToolErrorToast('Saved to the draw tool, but couldn’t update it on BUSY Bar. Check the connection and try again.', error);
+    await handleHTTPError(error, 'Saved to the draw tool, but couldn’t update it on BUSY Bar. Check the connection and try again.');
   }
 }
 
@@ -2468,7 +2476,7 @@ async function saveStatusToBusyBar () {
     isThemeLocationModalOpen.value = !bts.isThemeLocationHintHidden;
   } catch (error) {
     busyBarSaveState.value = 'idle';
-    await showDrawToolErrorToast('Couldn’t save to BUSY Bar. Check the connection and try again.', error);
+    await handleHTTPError(error, 'Couldn’t save to BUSY Bar. Check the connection and try again.');
   } finally {
     isSavingStatus.value = false;
   }

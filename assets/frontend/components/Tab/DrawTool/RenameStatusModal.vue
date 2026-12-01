@@ -96,7 +96,7 @@ async function renameStatus () {
 
     open.value = false;
   } catch (error) {
-    await showDrawToolErrorToast('Couldn’t rename the status on BUSY Bar. Check the connection and try again.', error);
+    await handleHTTPError(error, 'Couldn’t rename the status on BUSY Bar. Check the connection and try again.');
   } finally {
     isRenaming.value = false;
   }
