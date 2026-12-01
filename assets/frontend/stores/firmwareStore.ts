@@ -21,6 +21,7 @@ export const useFirmwareStore = defineStore('firmware', () => {
   const configStore = useConfigStore();
 
   const BACKGROUND_AUTO_UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
+  const UPDATE_STATUS_MAX_FAILED_REQUESTS = 10;
   const autoUpdate = ref({
     status: null as UpdateStatusCheckResult | null,
     availableVersion: null as string | null,
@@ -268,6 +269,7 @@ export const useFirmwareStore = defineStore('firmware', () => {
       return;
     }
 
+    let failedStatusRequests = 0;
     const pollingInterval = setInterval(async () => {
       await deviceStore.busyBar.UpdateStatusGet()
         .then(status => {
@@ -277,6 +279,8 @@ export const useFirmwareStore = defineStore('firmware', () => {
           if (!status.install) {
             throw new Error('Invalid update status response: missing install info');
           }
+
+          failedStatusRequests = 0;
 
           // handle session stop event
           if (status.install.event === 'session_stop') {
@@ -350,13 +354,21 @@ export const useFirmwareStore = defineStore('firmware', () => {
             stopAutoUpdateProgressPolling();
           }
         })
-        .catch(async error => {
+        .catch(error => {
           if (autoUpdate.value.progressPollingInterval !== pollingInterval) {
             return;
           }
+
+          failedStatusRequests++;
+          console.warn(`Couldn't fetch update status (${failedStatusRequests}/${UPDATE_STATUS_MAX_FAILED_REQUESTS})`, error);
+
+          if (failedStatusRequests < UPDATE_STATUS_MAX_FAILED_REQUESTS) {
+            return;
+          }
+
           stopAutoUpdateProgressPolling();
-          await handleHTTPError(error, 'Couldn\'t fetch update status');
-          autoUpdate.value.stage = UpdateStage.ERROR;
+          autoUpdate.value.stage = UpdateStage.UPDATING;
+          autoUpdate.value.progress = 0;
         });
     }, 1000);
     autoUpdate.value.progressPollingInterval = pollingInterval;
