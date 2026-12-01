@@ -139,9 +139,9 @@ static bool api_power_charging_set(
         if(!mg_json_get_num(msg->body, "$.charge_limit", &limit_double)) {
             break;
         }
+        if(limit_double > 100.0) break;
+        if(limit_double < 60.0) break;
         uint32_t limit = limit_double;
-        if(limit < 60) break;
-        if(limit > 100) break;
 
         Power* power = furi_record_open(RECORD_POWER);
         power_set_charge_limit(power, limit);
