@@ -115,15 +115,21 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
     try {
       const nextThemeFileNames = await fetchThemeFileNames(options);
 
-      if (operationCount === themeOperationCount && !isThemeOperationRunning.value) {
-        themeFileNames.value = nextThemeFileNames;
+      if (operationCount !== themeOperationCount || isThemeOperationRunning.value) {
+        return;
+      }
+
+      themeFileNames.value = nextThemeFileNames;
+
+      if (getOrphanThemeNames().length) {
+        await withThemeOperationLock(prepareThemeOperation);
       }
     } catch (error) {
       console.warn('Couldn\'t load BUSY Bar themes', error);
     }
   }
 
-  async function runThemeOperation<T> (operation: () => Promise<T>) {
+  async function withThemeOperationLock<T> (operation: () => Promise<T>) {
     if (isThemeOperationRunning.value) {
       throw new Error('Another BUSY Bar theme operation is running');
     }
@@ -132,13 +138,23 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
     themeOperationCount += 1;
 
     try {
-      themeFileNames.value = await fetchThemeFileNames({ force: true });
-      await tryRemoveOrphanThemeDirectories();
-
       return await operation();
     } finally {
       isThemeOperationRunning.value = false;
     }
+  }
+
+  async function prepareThemeOperation () {
+    themeFileNames.value = await fetchThemeFileNames({ force: true });
+    await tryRemoveOrphanThemeDirectories();
+  }
+
+  async function runThemeOperation<T> (operation: () => Promise<T>) {
+    return withThemeOperationLock(async () => {
+      await prepareThemeOperation();
+
+      return operation();
+    });
   }
 
   function getThemeNamesContainingFile (statusFileName: string) {
@@ -196,13 +212,16 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
     }
   }
 
-  async function tryRemoveOrphanThemeDirectories () {
-    const deviceStore = useDeviceStore();
-    const orphanThemeNames = Object.entries(themeFileNames.value)
+  function getOrphanThemeNames () {
+    return Object.entries(themeFileNames.value)
       .filter(([, fileNames]) => isOrphanThemeDirectory(fileNames))
       .map(([themeName]) => themeName);
+  }
 
-    for (const themeName of orphanThemeNames) {
+  async function tryRemoveOrphanThemeDirectories () {
+    const deviceStore = useDeviceStore();
+
+    for (const themeName of getOrphanThemeNames()) {
       try {
         await deviceStore.busyBar.StorageRemove({ path: createThemeDirectoryPath(themeName) }, { timeout: 0 });
         setCachedThemeFileNames(themeName, null);
