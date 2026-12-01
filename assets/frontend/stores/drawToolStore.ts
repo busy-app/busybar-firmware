@@ -80,6 +80,8 @@ export const useDrawToolStore = defineStore('drawTool', () => {
   const statusDirectoryFiles = ref<DrawToolStatusDirectoryFile[]>([]);
   const statusGalleryFiles = ref<DrawToolStatusGalleryFile[]>([]);
   const isRefreshingStatusDirectory = ref(false);
+  let statusDirectoryRefresh: Promise<void> | null = null;
+  let shouldRefreshStatusDirectoryAgain = false;
 
   function normalizeDirectoryFiles (files: StorageListElement[]) {
     return files
@@ -200,13 +202,7 @@ export const useDrawToolStore = defineStore('drawTool', () => {
     return await listStatusDirectory();
   }
 
-  async function refreshStatusDirectory (options?: { silent?: boolean }) {
-    if (isRefreshingStatusDirectory.value) {
-      return;
-    }
-
-    isRefreshingStatusDirectory.value = true;
-
+  async function loadStatusDirectory (options?: { silent?: boolean }) {
     try {
       let directoryFiles: Awaited<ReturnType<typeof listStatusDirectory>>;
 
@@ -221,8 +217,35 @@ export const useDrawToolStore = defineStore('drawTool', () => {
       if (!options?.silent) {
         await handleHTTPError(error, `Couldn't load ${DRAW_TOOL_SAVE_DIR}`, false, 10000);
       }
+    }
+  }
+
+  async function runStatusDirectoryRefreshes (options?: { silent?: boolean }) {
+    isRefreshingStatusDirectory.value = true;
+
+    try {
+      do {
+        shouldRefreshStatusDirectoryAgain = false;
+        await loadStatusDirectory(options);
+      } while (shouldRefreshStatusDirectoryAgain);
     } finally {
       isRefreshingStatusDirectory.value = false;
+    }
+  }
+
+  async function refreshStatusDirectory (options?: { silent?: boolean }) {
+    // A refresh requested mid-flight may know about newer files, so run once more instead of skipping it
+    if (statusDirectoryRefresh) {
+      shouldRefreshStatusDirectoryAgain = true;
+      return statusDirectoryRefresh;
+    }
+
+    statusDirectoryRefresh = runStatusDirectoryRefreshes(options);
+
+    try {
+      await statusDirectoryRefresh;
+    } finally {
+      statusDirectoryRefresh = null;
     }
   }
 

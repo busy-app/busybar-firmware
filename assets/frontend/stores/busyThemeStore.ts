@@ -417,16 +417,14 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
   }
 
   async function deleteStatuses (statusFileNames: string[]) {
-    const hasThemes = statusFileNames.some(statusFileName => !!statusThemeNames.value[statusFileName]);
-    let deletableFileNames = statusFileNames;
+    let deletableFileNames: string[];
 
-    if (hasThemes) {
-      try {
-        deletableFileNames = await runThemeOperation(() => removeStatusThemesBeforeDelete(statusFileNames));
-      } catch (error) {
-        await handleHTTPError(error, 'Couldn\'t remove statuses from BUSY Bar', false, 0);
-        return;
-      }
+    // Check the bar itself: the cached theme list can be stale or not loaded yet
+    try {
+      deletableFileNames = await runThemeOperation(() => removeStatusThemesBeforeDelete(statusFileNames));
+    } catch (error) {
+      await handleHTTPError(error, 'Couldn\'t remove statuses from BUSY Bar', false, 0);
+      return;
     }
 
     await dts.deleteStatusFiles(deletableFileNames);

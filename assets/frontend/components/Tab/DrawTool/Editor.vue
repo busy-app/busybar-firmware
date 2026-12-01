@@ -1123,6 +1123,7 @@ const TOOLBAR_MAX_CANVAS_GAP = 48;
 const TOOLBAR_VIEWPORT_BOTTOM_OFFSET = 24;
 const OVERFLOW_PREVIEW_OPACITY = 0.18;
 const BUSY_BAR_SAVED_STATE_DURATION_MS = 700;
+const STATUS_FILE_NAME_TIMESTAMP_STEP_MS = 1000;
 const BUSY_BAR_SAVE_LABELS: Record<BusyBarSaveState, string> = {
   idle: 'Save to BUSY Bar',
   saving: 'Saving…',
@@ -2270,10 +2271,13 @@ function getStatusExportExtension () {
 
 function createNextStatusFileName () {
   const extension = getStatusExportExtension();
-  let candidate = `${createStatusTimestamp()}${extension}`;
+  const takenFileNames = new Set([statusFileName.value, ...dts.statusDirectoryFiles.map(file => file.name)]);
+  let timestampMs = Date.now();
+  let candidate = `${createStatusTimestamp(new Date(timestampMs))}${extension}`;
 
-  if (candidate === statusFileName.value) {
-    candidate = `${createStatusTimestamp(new Date(Date.now() + 1000))}${extension}`;
+  while (takenFileNames.has(candidate)) {
+    timestampMs += STATUS_FILE_NAME_TIMESTAMP_STEP_MS;
+    candidate = `${createStatusTimestamp(new Date(timestampMs))}${extension}`;
   }
 
   return candidate;
