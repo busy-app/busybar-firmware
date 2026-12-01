@@ -54,7 +54,8 @@ sl_wifi_security_t wifi_encode_security_mode(WifiSecurityMode security_mode) {
         [WifiSecurityModeWep] = SL_WIFI_WEP,
         [WifiSecurityModeWpaWpa2Mixed] = SL_WIFI_WPA_WPA2_MIXED,
         [WifiSecurityModeWpa3] = SL_WIFI_WPA3,
-        [WifiSecurityModeWpa3Transition] = SL_WIFI_WPA3_TRANSITION,
+        // SL_WIFI_WPA3_TRANSITION reported to cause problems, fall back to WPA2
+        [WifiSecurityModeWpa3Transition] = SL_WIFI_WPA2,
     };
 
     if(security_mode < WifiSecurityModeMax) {
