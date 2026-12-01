@@ -1,8 +1,8 @@
 App(
-    appid="matter_settings",
-    name="Matter settings",
+    appid="smart_home_settings",
+    name="Smart home settings",
     apptype=FlipperAppType.SETTINGS,
-    entry_point="matter_settings_entry",
+    entry_point="smart_home_settings_entry",
     requires=["gui", "front_display", "back_display", "wifi_settings"],
     stack_size=4 * 1024,
     order=20,

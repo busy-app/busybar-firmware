@@ -21,7 +21,7 @@
 #include <gui/modules/flex_layout.h>
 #include <settings_helpers/gui_params.h>
 
-#include "scenes/matter_scenes.h"
+#include "scenes/smart_home_scenes.h"
 
 #include "../wifi_settings/wifi_settings.h"
 
@@ -29,13 +29,13 @@
 extern "C" {
 #endif
 
-#define RECORD_MATTER_SETTINGS_STATUS_ACK "matter_settings_status_ack"
+#define RECORD_smart_home_settings_STATUS_ACK "smart_home_settings_status_ack"
 
 typedef struct {
     time_t user_knowledge_timestamp;
 } MatterStatusAck;
 
-void matter_settings_acknowledge_status(MatterStatusAck* status_ack);
+void smart_home_settings_acknowledge_status(MatterStatusAck* status_ack);
 
 typedef enum {
     AppEventAboutToExit,
@@ -76,13 +76,13 @@ typedef struct {
     FlexLayout* back_container;
     NavBar* back_nav_bar;
     Widget* back_scene_window;
-} MatterSettings;
+} SmartHomeSettings;
 
-void matter_settings_send_custom_event(MatterSettings* instance, uint32_t event);
+void smart_home_settings_send_custom_event(SmartHomeSettings* instance, uint32_t event);
 
-bool matter_settings_check_wifi_connectivity(MatterSettings* instance);
+bool smart_home_settings_check_wifi_connectivity(SmartHomeSettings* instance);
 
-bool matter_settings_exit_if_last(MatterSettings* instance);
+bool smart_home_settings_exit_if_last(SmartHomeSettings* instance);
 
 #ifdef __cplusplus
 }

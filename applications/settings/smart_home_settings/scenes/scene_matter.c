@@ -1,4 +1,4 @@
-#include "../matter_settings_i.h"
+#include "../smart_home_settings_i.h"
 
 #include <gui/modules/submenu.h>
 #include <gui/modules/status_view.h>
@@ -17,22 +17,22 @@ typedef struct {
 
     bool ui_initialized;
     _Atomic size_t menu_idx;
-} MatterScene;
+} SmartHomeSceneMatter;
 
-static void matter_scene_submenu_item_callback(uint32_t index, void* context) {
+static void smart_home_scene_matter_submenu_item_callback(uint32_t index, void* context) {
     furi_assert(context);
 
-    MatterSettings* app = context;
-    MatterScene* scene = scene_manager_get_scene_data(app->scene_manager, SceneIdMain);
+    SmartHomeSettings* app = context;
+    SmartHomeSceneMatter* scene = scene_manager_get_scene_data(app->scene_manager, SceneIdMatter);
 
     scene->menu_idx = index;
-    matter_settings_send_custom_event(app, SceneCustomEventMenuItemClicked);
+    smart_home_settings_send_custom_event(app, SceneCustomEventMenuItemClicked);
 }
 
-static void matter_scene_on_enter(void* context) {
+static void smart_home_scene_matter_on_enter(void* context) {
     furi_assert(context);
-    MatterSettings* app = context;
-    MatterScene* scene = scene_manager_get_scene_data(app->scene_manager, SceneIdMain);
+    SmartHomeSettings* app = context;
+    SmartHomeSceneMatter* scene = scene_manager_get_scene_data(app->scene_manager, SceneIdMatter);
 
     scene->ui_initialized = false;
 
@@ -55,10 +55,10 @@ static void matter_scene_on_enter(void* context) {
 
             submenu_add_item(
                 scene->submenus[display],
-                "Pair device",
+                "Get pairing code",
                 NULL,
                 SceneSubmenuIndexPairing,
-                add_callback ? matter_scene_submenu_item_callback : NULL,
+                add_callback ? smart_home_scene_matter_submenu_item_callback : NULL,
                 app);
 
             if(fabrics.count != 0) {
@@ -67,7 +67,7 @@ static void matter_scene_on_enter(void* context) {
                     "Forget all pairings",
                     NULL,
                     SceneSubmenuIndexReset,
-                    add_callback ? matter_scene_submenu_item_callback : NULL,
+                    add_callback ? smart_home_scene_matter_submenu_item_callback : NULL,
                     app);
             }
 
@@ -78,10 +78,10 @@ static void matter_scene_on_enter(void* context) {
     scene->ui_initialized = true;
 }
 
-static void matter_scene_on_exit(void* context) {
+static void smart_home_scene_matter_on_exit(void* context) {
     furi_assert(context);
-    MatterSettings* app = context;
-    MatterScene* scene = scene_manager_get_scene_data(app->scene_manager, SceneIdMain);
+    SmartHomeSettings* app = context;
+    SmartHomeSceneMatter* scene = scene_manager_get_scene_data(app->scene_manager, SceneIdMatter);
 
     if(!scene->ui_initialized) return;
 
@@ -92,18 +92,18 @@ static void matter_scene_on_exit(void* context) {
     });
 }
 
-static bool matter_scene_on_event(const SceneManagerEvent* event, void* context) {
+static bool smart_home_scene_matter_on_event(const SceneManagerEvent* event, void* context) {
     furi_assert(context);
 
-    MatterSettings* app = context;
+    SmartHomeSettings* app = context;
 
     bool consumed = false;
     if(event->type == SceneManagerEventTypeCustom) {
         if(event->event == SceneCustomEventMenuItemClicked) {
-            MatterScene* scene = scene_manager_get_scene_data(app->scene_manager, SceneIdMain);
+            SmartHomeSceneMatter* scene = scene_manager_get_scene_data(app->scene_manager, SceneIdMatter);
 
             if(scene->menu_idx == SceneSubmenuIndexPairing) {
-                scene_manager_next_scene(app->scene_manager, SceneIdPairing);
+                scene_manager_next_scene(app->scene_manager, SceneIdMatterPairing);
             } else if(scene->menu_idx == SceneSubmenuIndexReset) {
                 matter_factory_reset(app->matter, MatterRebootAutomatically);
             } else {
@@ -114,15 +114,15 @@ static bool matter_scene_on_event(const SceneManagerEvent* event, void* context)
         }
 
     } else if(event->type == SceneManagerEventTypeBack) {
-        matter_settings_exit_if_last(app);
+        smart_home_settings_exit_if_last(app);
     }
 
     return consumed;
 }
 
-const Scene matter_scene_main = {
-    .enter_callback = matter_scene_on_enter,
-    .exit_callback = matter_scene_on_exit,
-    .event_callback = matter_scene_on_event,
-    .data_size = sizeof(MatterScene),
+const Scene smart_home_scene_matter = {
+    .enter_callback = smart_home_scene_matter_on_enter,
+    .exit_callback = smart_home_scene_matter_on_exit,
+    .event_callback = smart_home_scene_matter_on_event,
+    .data_size = sizeof(SmartHomeSceneMatter),
 };

@@ -1,16 +1,16 @@
-#include "../matter_settings_i.h"
+#include "../smart_home_settings_i.h"
 
 #include <gui/modules/status_view.h>
 
 typedef struct {
     StatusView* statuses[GuiDisplayIdMax];
-} SettingsSceneCommissionStart;
+} SmartHomeSceneMatterCommissionStart;
 
-static void matter_scene_commission_start_on_enter(void* context) {
+static void smart_home_scene_matter_commission_start_on_enter(void* context) {
     furi_assert(context);
-    MatterSettings* app = context;
-    SettingsSceneCommissionStart* scene =
-        scene_manager_get_scene_data(app->scene_manager, SceneIdCommissionStart);
+    SmartHomeSettings* app = context;
+    SmartHomeSceneMatterCommissionStart* scene =
+        scene_manager_get_scene_data(app->scene_manager, SceneIdMatterCommissionStart);
 
     Widget* const windows[GuiDisplayIdMax] = {
         [GuiDisplayIdFront] = app->front_scene_window,
@@ -34,11 +34,11 @@ static void matter_scene_commission_start_on_enter(void* context) {
     });
 }
 
-static void matter_scene_commission_start_on_exit(void* context) {
+static void smart_home_scene_matter_commission_start_on_exit(void* context) {
     furi_assert(context);
-    MatterSettings* app = context;
-    SettingsSceneCommissionStart* scene =
-        scene_manager_get_scene_data(app->scene_manager, SceneIdCommissionStart);
+    SmartHomeSettings* app = context;
+    SmartHomeSceneMatterCommissionStart* scene =
+        scene_manager_get_scene_data(app->scene_manager, SceneIdMatterCommissionStart);
 
     with_gui(app->gui, {
         for(GuiDisplayId disp = 0; disp < GuiDisplayIdMax; disp++) {
@@ -46,13 +46,15 @@ static void matter_scene_commission_start_on_exit(void* context) {
         }
     });
 
-    matter_settings_acknowledge_status(app->status_ack);
+    smart_home_settings_acknowledge_status(app->status_ack);
 }
 
-static bool matter_scene_commission_start_on_event(const SceneManagerEvent* event, void* context) {
+static bool smart_home_scene_matter_commission_start_on_event(
+    const SceneManagerEvent* event,
+    void* context) {
     furi_assert(context);
 
-    MatterSettings* app = context;
+    SmartHomeSettings* app = context;
     UNUSED(app);
 
     bool consumed = false;
@@ -63,9 +65,9 @@ static bool matter_scene_commission_start_on_event(const SceneManagerEvent* even
     return consumed;
 }
 
-const Scene matter_scene_commission_start = {
-    .enter_callback = matter_scene_commission_start_on_enter,
-    .exit_callback = matter_scene_commission_start_on_exit,
-    .event_callback = matter_scene_commission_start_on_event,
-    .data_size = sizeof(SettingsSceneCommissionStart),
+const Scene smart_home_scene_matter_commission_start = {
+    .enter_callback = smart_home_scene_matter_commission_start_on_enter,
+    .exit_callback = smart_home_scene_matter_commission_start_on_exit,
+    .event_callback = smart_home_scene_matter_commission_start_on_event,
+    .data_size = sizeof(SmartHomeSceneMatterCommissionStart),
 };
