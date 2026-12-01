@@ -18,6 +18,12 @@ typedef enum {
     SceneIdFactoryReset,
     SceneIdLowBattery,
 
+    SceneIdOffBehavior,
+    SceneIdOffBehaviorInformation,
+
+    SceneIdChargingMenu,
+    SceneIdChargingInformation,
+
     SceneIdsCount,
 } SceneId;
 
