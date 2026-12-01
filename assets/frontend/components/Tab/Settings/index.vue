@@ -13,7 +13,6 @@
       icon="i-bi-wrench"
       title="System"
     />
-    <TabSettingsCardDebug />
   </template>
 </template>
 
