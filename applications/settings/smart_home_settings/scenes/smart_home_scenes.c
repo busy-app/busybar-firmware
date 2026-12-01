@@ -1,5 +1,7 @@
 #include "smart_home_scenes.h"
 
+extern const Scene smart_home_scene_main;
+
 extern const Scene smart_home_scene_matter;
 extern const Scene smart_home_scene_pairing;
 
@@ -10,6 +12,8 @@ extern const Scene smart_home_scene_matter_commission_fail;
 extern const Scene smart_home_scene_wrecked;
 
 const Scene* const smart_home_scenes[SceneIdsCount] = {
+    [SceneIdMain] = &smart_home_scene_main,
+
     [SceneIdMatter] = &smart_home_scene_matter,
     [SceneIdMatterPairing] = &smart_home_scene_pairing,
 

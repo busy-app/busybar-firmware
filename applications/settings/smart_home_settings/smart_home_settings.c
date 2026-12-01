@@ -128,7 +128,7 @@ static void smart_home_settings_set_initial_scenes(SmartHomeSettings* app) {
         return;
     }
 
-    scene_manager_next_scene(app->scene_manager, SceneIdMatter);
+    scene_manager_next_scene(app->scene_manager, SceneIdMain);
 
     if(fabrics.last_status == MatterCommissioningStatusStarted) {
         scene_manager_next_scene(app->scene_manager, SceneIdMatterCommissionStart);
@@ -296,7 +296,7 @@ bool smart_home_settings_check_wifi_connectivity(SmartHomeSettings* instance) {
 
 bool smart_home_settings_exit_if_last(SmartHomeSettings* instance) {
     furi_assert(instance);
-    if(!scene_manager_has_previous_scene(instance->scene_manager, SceneIdMatter)) {
+    if(!scene_manager_has_previous_scene(instance->scene_manager, SceneIdMain)) {
         desktop_replace_current_app(instance->desktop, MAIN_SETTINGS_APP, THIS_SETTINGS_APP);
         return true;
     }

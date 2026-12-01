@@ -100,7 +100,8 @@ static bool smart_home_scene_matter_on_event(const SceneManagerEvent* event, voi
     bool consumed = false;
     if(event->type == SceneManagerEventTypeCustom) {
         if(event->event == SceneCustomEventMenuItemClicked) {
-            SmartHomeSceneMatter* scene = scene_manager_get_scene_data(app->scene_manager, SceneIdMatter);
+            SmartHomeSceneMatter* scene =
+                scene_manager_get_scene_data(app->scene_manager, SceneIdMatter);
 
             if(scene->menu_idx == SceneSubmenuIndexPairing) {
                 scene_manager_next_scene(app->scene_manager, SceneIdMatterPairing);
