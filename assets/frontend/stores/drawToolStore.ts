@@ -1,4 +1,4 @@
-import type { AnimationElement, DisplayElement, ImageElement, StorageListElement } from '@busy-app/busy-lib';
+import type { AnimationElement, BusyProfileSlot, DisplayElement, ImageElement, StorageListElement } from '@busy-app/busy-lib';
 import { defineStore } from 'pinia';
 import {
   BUSY_DEFAULT_THEME_NAME,
@@ -48,6 +48,7 @@ type SaveStatusThemeOptions = {
 
 type SaveSavedStatusThemeOptions = Pick<SaveStatusThemeOptions, 'themeName' | 'previousThemeName'>;
 
+const BUSY_PROFILE_SLOTS: BusyProfileSlot[] = ['busy', 'custom'];
 const TEMP_FILE_NAMES = new Set([DRAW_TOOL_TEMP_FILE_NAME, DRAW_TOOL_TEMP_ANIMATION_FILE_NAME]);
 
 function getStatusFileSize (file: StorageListElement): number {
@@ -345,18 +346,64 @@ export const useDrawToolStore = defineStore('drawTool', () => {
     const deviceStore = useDeviceStore();
     const themeDirectoryPath = createThemeDirectoryPath(themeName);
     const backgroundPath = `${themeDirectoryPath}/${statusFileName}`;
+    const previousFileNames = themeDirectoryFileNames.get(themeName);
     const config: BusyThemeConfig = {
       bg_path: backgroundPath,
       order: BUSY_THEME_USER_ORDER
     };
 
-    await deviceStore.busyBar.StorageMkdir({ path: themeDirectoryPath });
+    if (!previousFileNames) {
+      await deviceStore.busyBar.StorageMkdir({ path: themeDirectoryPath });
+    }
+
     await deviceStore.busyBar.StorageWrite({ path: backgroundPath, file }, { timeout: 0 });
     await deviceStore.busyBar.StorageWrite({
       path: `${themeDirectoryPath}/${BUSY_THEME_CONFIG_FILE_NAME}`,
       file: new Blob([JSON.stringify(config)], { type: 'application/json' })
     });
     themeDirectoryFileNames.set(themeName, [statusFileName, BUSY_THEME_CONFIG_FILE_NAME]);
+
+    const staleFileNames = (previousFileNames ?? [])
+      .filter(fileName => fileName !== statusFileName && fileName !== BUSY_THEME_CONFIG_FILE_NAME);
+
+    for (const staleFileName of staleFileNames) {
+      await tryRemoveStatusFile(`${themeDirectoryPath}/${staleFileName}`);
+    }
+  }
+
+  async function migrateProfileThemes (previousThemeNames: Set<string>, themeName: string) {
+    const deviceStore = useDeviceStore();
+
+    if (!previousThemeNames.size) {
+      return;
+    }
+
+    for (const slot of BUSY_PROFILE_SLOTS) {
+      const profile = await deviceStore.busyBar.BusyProfileGet({ slot });
+      const busyBarSettings = profile.busy_bar_settings;
+
+      if (!busyBarSettings || !previousThemeNames.has(busyBarSettings.theme)) {
+        continue;
+      }
+
+      // Firmware ignores a profile whose timestamp isn't newer than the stored one
+      await deviceStore.busyBar.BusyProfileSet({
+        ...profile,
+        slot,
+        busy_bar_settings: { ...busyBarSettings, theme: themeName },
+        profile_timestamp_ms: Math.max(Date.now(), profile.profile_timestamp_ms + 1)
+      });
+    }
+  }
+
+  async function removeReplacedThemeDirectories (themeNames: string[]) {
+    for (const themeName of themeNames) {
+      try {
+        await removeThemeDirectory(themeName);
+      } catch (error) {
+        console.warn(`Couldn't remove replaced theme ${themeName}`, error);
+      }
+    }
   }
 
   async function saveStatusThemeInternal (options: SaveStatusThemeOptions) {
@@ -369,12 +416,21 @@ export const useDrawToolStore = defineStore('drawTool', () => {
     }
 
     const themeName = resolveFreeThemeName(options.themeName, ownedThemeNames);
+    const isNewDirectory = !ownedThemeNames.has(themeName);
+    const replacedThemeNames = new Set([...ownedThemeNames].filter(name => name !== themeName));
 
-    for (const ownedThemeName of ownedThemeNames) {
-      await removeThemeDirectory(ownedThemeName);
+    try {
+      await writeThemeDirectory(themeName, options.statusFileName, options.file);
+      await migrateProfileThemes(replacedThemeNames, themeName);
+    } catch (error) {
+      if (isNewDirectory) {
+        await removeReplacedThemeDirectories([themeName]);
+      }
+
+      throw error;
     }
 
-    await writeThemeDirectory(themeName, options.statusFileName, options.file);
+    await removeReplacedThemeDirectories([...replacedThemeNames]);
     updateStatusThemeNames();
 
     return themeName;

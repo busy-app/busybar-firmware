@@ -28,6 +28,7 @@
         v-model="nameModel"
         :maxlength="DRAW_TOOL_STATUS_NAME_MAX_LENGTH"
         name="status-name"
+        aria-label="Status name"
         size="xl"
         variant="soft"
         autofocus
