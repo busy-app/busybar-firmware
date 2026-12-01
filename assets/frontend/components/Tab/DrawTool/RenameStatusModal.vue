@@ -54,7 +54,7 @@
 const open = defineModel<boolean>('open', { default: false });
 
 const es = useDrawToolEditorStore();
-const dts = useDrawToolStore();
+const bts = useBusyThemeStore();
 
 const nameModel = ref('');
 const isRenaming = ref(false);
@@ -66,7 +66,7 @@ async function renameBusyBarTheme (statusName: string) {
     return es.savedThemeName;
   }
 
-  return dts.saveSavedStatusTheme(es.statusFileName, {
+  return bts.saveSavedStatusTheme(es.statusFileName, {
     themeName,
     previousThemeName: es.savedThemeName
   });
@@ -85,6 +85,10 @@ async function renameStatus () {
     const savedThemeName = await renameBusyBarTheme(statusName);
 
     es.renameStatus(statusName);
+
+    if (es.hasSavedStatusFile) {
+      bts.rememberStatusName(es.statusFileName, es.statusName);
+    }
 
     if (savedThemeName) {
       es.markThemeSaved(savedThemeName);

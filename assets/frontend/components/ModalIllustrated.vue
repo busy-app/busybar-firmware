@@ -28,20 +28,20 @@
 
         <div class="flex flex-col gap-5">
           <div class="flex flex-col gap-2">
-            <div
+            <h2
               :data-id="`${props.dataId}-title`"
               class="text-xl font-medium"
             >
               {{ props.title }}
-            </div>
-            <div
+            </h2>
+            <p
               v-if="props.description || $slots['body-description']"
               :data-id="`${props.dataId}-description`"
             >
               <slot name="body-description">
                 {{ props.description }}
               </slot>
-            </div>
+            </p>
           </div>
 
           <slot />

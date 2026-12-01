@@ -55,6 +55,7 @@
           icon="i-bi-trash"
           class="justify-center sm:justify-start"
           :loading="isDeletingSelected"
+          :disabled="isThemeOperationRunning"
           @click="deleteSelectedStatuses"
         />
       </template>
@@ -240,7 +241,9 @@ const emit = defineEmits<{
 }>();
 
 const dts = useDrawToolStore();
-const { statusGalleryFiles, statusThemeNames, isRefreshingStatusDirectory, isThemeOperationRunning } = storeToRefs(dts);
+const bts = useBusyThemeStore();
+const { statusGalleryFiles, isRefreshingStatusDirectory } = storeToRefs(dts);
+const { statusThemeNames, isThemeOperationRunning } = storeToRefs(bts);
 
 const hoveredStatusName = ref<string | null>(null);
 const selectedStatusNames = ref<string[]>([]);
@@ -355,28 +358,17 @@ function getStatusThemeMenuItem (statusName: string): DropdownMenuItem {
 }
 
 function getStatusMenuItems (statusName: string): DropdownMenuItem[] {
-  const isAnimation = getStatusFileKind(statusName) === 'animation';
-
   return [
     getStatusThemeMenuItem(statusName),
-    {
-      label: isAnimation ? 'Download animation' : 'Download PNG',
-      description: isAnimation ? 'Save the animation to your computer.' : 'Save the image to your computer.',
-      icon: 'i-bi-download',
-      onClick: () => dts.downloadStatusFile(statusName)
-    },
-    ...(isAnimation
-      ? [{
-        label: 'Download GIF',
-        description: 'Save the GIF to your computer.',
-        icon: 'i-bi-download',
-        onClick: () => dts.downloadStatusAsGif(statusName)
-      }]
-      : []),
+    ...createStatusDownloadMenuItems(getStatusFileKind(statusName) === 'animation', {
+      download: () => dts.downloadStatusFile(statusName),
+      downloadGif: () => dts.downloadStatusAsGif(statusName)
+    }),
     {
       label: 'Delete',
       icon: 'i-bi-trash',
       color: 'error',
+      disabled: isThemeOperationRunning.value,
       onClick: () => {
         statusMenuOpenStates.value[statusName] = false;
         openDeleteConfirmation([statusName]);
@@ -393,7 +385,7 @@ async function saveStatusToBusyBarTheme (statusName: string) {
   setThemeStatusPending(statusName, true);
 
   try {
-    await dts.saveSavedStatusTheme(statusName);
+    await bts.saveSavedStatusTheme(statusName);
     showDrawToolSuccessToast('Saved to BUSY Bar. Find it in BUSY/CUSTOM → Setup → Theme.');
   } catch (error) {
     await showDrawToolErrorToast('Couldn’t save to BUSY Bar. Check the connection and try again.', error);
@@ -419,7 +411,7 @@ async function confirmRemoveStatusTheme () {
   setThemeStatusPending(statusName, true);
 
   try {
-    await dts.removeStatusTheme(statusName);
+    await bts.removeStatusTheme(statusName);
     showDrawToolSuccessToast('Removed from BUSY Bar. It won’t appear in BUSY/CUSTOM setup.');
   } catch (error) {
     await showDrawToolErrorToast('Couldn’t remove from BUSY Bar. Check the connection and try again.', error);
@@ -484,14 +476,14 @@ async function deleteSelectedStatuses () {
 async function confirmDeleteStatuses () {
   const statusNamesToDelete = [...pendingDeleteStatusNames.value];
 
-  if (!statusNamesToDelete.length) {
+  if (!statusNamesToDelete.length || isThemeOperationRunning.value) {
     return;
   }
 
   isDeletingSelected.value = true;
 
   try {
-    await dts.deleteStatusFiles(statusNamesToDelete);
+    await bts.deleteStatuses(statusNamesToDelete);
   } finally {
     isDeletingSelected.value = false;
     closeDeleteConfirmation();

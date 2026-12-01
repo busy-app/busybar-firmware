@@ -75,7 +75,7 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
   const isTimelinePlaying = ref(false);
   const showLeaveEditorModal = ref(false);
   const isLeavingEditor = ref(false);
-  const statusFileName = ref(DEFAULT_STATUS_FILE_NAME);
+  const statusFileName = ref(DEFAULT_STATUS_NAME);
   const savedStatusFilePath = ref<string | null>(null);
   const statusName = ref(DEFAULT_STATUS_NAME);
   const statusApiName = ref(createStatusApiName(DEFAULT_STATUS_NAME));
@@ -1058,7 +1058,7 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
     videoEditTargetId.value = null;
     playheadFrame.value = 0;
     isTimelinePlaying.value = false;
-    statusFileName.value = DEFAULT_STATUS_FILE_NAME;
+    statusFileName.value = DEFAULT_STATUS_NAME;
     savedStatusFilePath.value = null;
     statusName.value = DEFAULT_STATUS_NAME;
     statusApiName.value = createStatusApiName(DEFAULT_STATUS_NAME);

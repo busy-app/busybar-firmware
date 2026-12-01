@@ -55,7 +55,7 @@ import themeLocationImage from '@/assets/images/theme-location-bar.svg';
 
 const open = defineModel<boolean>('open', { default: false });
 
-const dts = useDrawToolStore();
+const bts = useBusyThemeStore();
 
 const shouldHideHint = ref(false);
 
@@ -66,7 +66,7 @@ watch(open, isOpen => {
   }
 
   if (shouldHideHint.value) {
-    dts.isThemeLocationHintHidden = true;
+    bts.isThemeLocationHintHidden = true;
   }
 });
 </script>
