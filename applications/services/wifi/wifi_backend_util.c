@@ -55,9 +55,7 @@ sl_wifi_security_t wifi_encode_security_mode(WifiSecurityMode security_mode) {
         [WifiSecurityModeWep] = SL_WIFI_WEP,
         [WifiSecurityModeWpaWpa2Mixed] = SL_WIFI_WPA_WPA2_MIXED,
         [WifiSecurityModeWpa3] = SL_WIFI_WPA3,
-        // Joining in WPA3 transition mode fails intermittently
-        // on some APs (see issue #939), WPA2 works reliably.
-        [WifiSecurityModeWpa3Transition] = SL_WIFI_WPA2,
+        [WifiSecurityModeWpa3Transition] = SL_WIFI_WPA3_TRANSITION,
     };
 
     if(security_mode < WifiSecurityModeMax) {
@@ -89,8 +87,7 @@ WifiSecurityMode wifi_decode_security_mode(sl_wifi_security_t sl_security) {
         [SL_WIFI_WPA2_ENTERPRISE] = WifiSecurityModeUnsupported,
         [SL_WIFI_WPA_WPA2_MIXED] = WifiSecurityModeWpaWpa2Mixed,
         [SL_WIFI_WPA3] = WifiSecurityModeWpa3,
-        // See above note on WPA3 transition mode
-        [SL_WIFI_WPA3_TRANSITION] = WifiSecurityModeWpa2,
+        [SL_WIFI_WPA3_TRANSITION] = WifiSecurityModeWpa3Transition,
         [SL_WIFI_WPA3_ENTERPRISE] = WifiSecurityModeUnsupported,
         [SL_WIFI_WPA3_TRANSITION_ENTERPRISE] = WifiSecurityModeUnsupported,
     };
