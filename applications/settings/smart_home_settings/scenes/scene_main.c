@@ -92,8 +92,7 @@ static bool smart_home_scene_main_on_event(const SceneManagerEvent* event, void*
             if(scene->menu_idx == SceneSubmenuIndexMatter) {
                 scene_manager_next_scene(app->scene_manager, SceneIdMatter);
             } else if(scene->menu_idx == SceneSubmenuIndexHomeAssistant) {
-                furi_crash();
-                // scene_manager_next_scene(app->scene_manager, SceneIdHomeAssistant);
+                scene_manager_next_scene(app->scene_manager, SceneIdHomeAssistant);
             } else {
                 furi_crash();
             }

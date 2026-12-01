@@ -9,6 +9,8 @@ extern const Scene smart_home_scene_matter_commission_start;
 extern const Scene smart_home_scene_matter_commission_done;
 extern const Scene smart_home_scene_matter_commission_fail;
 
+extern const Scene smart_home_scene_home_assistant;
+
 extern const Scene smart_home_scene_wrecked;
 
 const Scene* const smart_home_scenes[SceneIdsCount] = {
@@ -20,6 +22,8 @@ const Scene* const smart_home_scenes[SceneIdsCount] = {
     [SceneIdMatterCommissionStart] = &smart_home_scene_matter_commission_start,
     [SceneIdMatterCommissionDone] = &smart_home_scene_matter_commission_done,
     [SceneIdMatterCommissionFail] = &smart_home_scene_matter_commission_fail,
+
+    [SceneIdHomeAssistant] = &smart_home_scene_home_assistant,
 
     [SceneIdWrecked] = &smart_home_scene_wrecked,
 };

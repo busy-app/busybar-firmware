@@ -12,6 +12,8 @@ typedef enum {
     SceneIdMatterCommissionDone,
     SceneIdMatterCommissionFail,
 
+    SceneIdHomeAssistant,
+
     SceneIdWrecked,
 
     SceneIdsCount,
