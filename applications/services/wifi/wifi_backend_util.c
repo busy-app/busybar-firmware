@@ -88,7 +88,8 @@ WifiSecurityMode wifi_decode_security_mode(sl_wifi_security_t sl_security) {
         [SL_WIFI_WPA2_ENTERPRISE] = WifiSecurityModeUnsupported,
         [SL_WIFI_WPA_WPA2_MIXED] = WifiSecurityModeWpaWpa2Mixed,
         [SL_WIFI_WPA3] = WifiSecurityModeWpa3,
-        [SL_WIFI_WPA3_TRANSITION] = WifiSecurityModeWpa3Transition,
+        // See above note on WPA3 transition mode
+        [SL_WIFI_WPA3_TRANSITION] = WifiSecurityModeWpa2,
         [SL_WIFI_WPA3_ENTERPRISE] = WifiSecurityModeUnsupported,
         [SL_WIFI_WPA3_TRANSITION_ENTERPRISE] = WifiSecurityModeUnsupported,
     };
