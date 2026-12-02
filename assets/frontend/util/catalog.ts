@@ -41,6 +41,7 @@ export interface CatalogApplicationsResponse {
 
 export const CATALOG_PAGE_LIMIT = 16;
 export const CATALOG_INDEX_LIMIT = 500;
+export const CATALOG_WIFI_REQUIRED_HINT = 'Connect BUSY Bar to Wi-Fi to install apps';
 
 export function catalogAppId (app: CatalogApplication) {
   return app.alias;

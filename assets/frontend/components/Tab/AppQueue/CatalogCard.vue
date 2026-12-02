@@ -7,19 +7,22 @@
   >
     <template #actions>
       <div class="flex items-center gap-2">
-        <UButton
-          v-if="appQueueStore.updatableApps.length > 0 && appQueueStore.isQueueSupported !== false"
-          data-id="app-queue-section-catalog-update-all-button"
-          :label="`Update all (${appQueueStore.updatableApps.length})`"
-          icon="i-bi-refresh"
-          :loading="updatingAll"
-          @click="handleUpdateAll"
-        />
-
         <UTooltip
-          v-if="isWifiConnected"
-          text="Refresh"
+          v-if="appQueueStore.updatableApps.length > 0 && appQueueStore.isQueueSupported !== false"
+          :text="installHint"
+          :delay-duration="0"
         >
+          <UButton
+            data-id="app-queue-section-catalog-update-all-button"
+            :label="`Update all (${appQueueStore.updatableApps.length})`"
+            icon="i-bi-refresh"
+            :loading="updatingAll"
+            :disabled="appQueueStore.isBarWifiDisconnected"
+            @click="handleUpdateAll"
+          />
+        </UTooltip>
+
+        <UTooltip text="Refresh">
           <UButton
             data-id="app-queue-section-catalog-refresh-button"
             icon="i-bi-refresh"
@@ -35,34 +38,20 @@
 
     <template #raw-body>
       <div class="flex flex-col gap-4">
-        <section
-          v-if="isWifiDisconnected"
+        <TabAppQueueNotice
+          v-if="appQueueStore.isBarWifiDisconnected"
           data-id="app-queue-section-catalog-no-wifi"
-          class="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-accented py-8 text-center"
-        >
-          <UIcon
-            name="i-bi-wifi-off"
-            class="size-8 text-muted"
-          />
-          <p class="text-muted">
-            BUSY Bar is not connected to Wi-Fi
-          </p>
-          <p class="max-w-96 text-sm text-balance text-dimmed">
-            Connect BUSY Bar to Wi-Fi to browse and download apps from the catalog.
-          </p>
-          <UButton
-            data-id="app-queue-section-catalog-no-wifi-network-button"
-            label="Go to Network"
-            trailing-icon="i-bi-arrow-right"
-            color="neutral"
-            variant="outline"
-            class="mt-2"
-            @click="openNetworkTab"
-          />
-        </section>
+          icon="i-bi-wifi-off"
+          icon-class="text-warning"
+          title="BUSY Bar is not connected to Wi-Fi"
+          description="Connect BUSY Bar to Wi-Fi to install apps from the catalog."
+          action-label="Go to Network"
+          action-trailing-icon="i-bi-arrow-right"
+          @action="openNetworkTab"
+        />
 
         <TabAppQueueNotice
-          v-else-if="appQueueStore.catalogError"
+          v-if="appQueueStore.catalogError"
           data-id="app-queue-section-catalog-error"
           icon="i-bi-alert"
           icon-class="text-muted"
@@ -163,14 +152,12 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
 const appQueueStore = useAppQueueStore();
 const tabStore = useTabStore();
-const wifiStore = useWifiStore();
 const toast = useToast();
 
 const search = ref(appQueueStore.catalogQuery);
 const updatingAll = ref(false);
 
-const isWifiConnected = computed(() => wifiStore.wifi?.state === 'connected');
-const isWifiDisconnected = computed(() => Boolean(wifiStore.wifi) && !isWifiConnected.value);
+const installHint = computed(() => (appQueueStore.isBarWifiDisconnected ? CATALOG_WIFI_REQUIRED_HINT : ''));
 
 function clearSearchTimer () {
   if (searchTimer) {

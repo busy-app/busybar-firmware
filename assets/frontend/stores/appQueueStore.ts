@@ -64,6 +64,7 @@ const QUEUE_MIN_API_VERSION = '28.0.0';
 export const useAppQueueStore = defineStore('appQueue', () => {
   const deviceStore = useDeviceStore();
   const appsStore = useAppsStore();
+  const wifiStore = useWifiStore();
 
   const knownItems = new Map<AppQueueItemId, KnownQueueItem>();
   const finishedItemIds = new Set<AppQueueItemId>();
@@ -96,6 +97,7 @@ export const useAppQueueStore = defineStore('appQueue', () => {
   const pendingItems = computed(() => items.value.filter(item => item.status === 'pending'));
   const hasRows = computed(() => items.value.length > 0 || finishedRows.value.length > 0);
   const hasMoreCatalogApps = computed(() => catalogApps.value.length < catalogTotal.value);
+  const isBarWifiDisconnected = computed(() => Boolean(wifiStore.wifi) && wifiStore.wifi?.state !== 'connected');
 
   const itemByApp = computed(() => {
     const map = new Map<string, AppQueueEntry>();
@@ -539,6 +541,7 @@ export const useAppQueueStore = defineStore('appQueue', () => {
     catalogError,
     catalogQuery,
     hasMoreCatalogApps,
+    isBarWifiDisconnected,
     isQueueSupported,
     updatableApps,
 

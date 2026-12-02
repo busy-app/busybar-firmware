@@ -104,26 +104,32 @@
             variant="outline"
             @click="openFirmwareTab"
           />
-          <UButton
-            v-else-if="hasUpdate"
-            :data-id="`app-queue-catalog-app-${appId}-update-button`"
-            label="Update"
-            icon="i-bi-refresh"
-            :loading="enqueueing === 'install'"
-            :disabled="areActionsDisabled"
-            @click="enqueue('install')"
-          />
-          <UButton
+          <UTooltip
             v-else
-            :data-id="`app-queue-catalog-app-${appId}-install-button`"
-            label="Install"
-            icon="i-bi-download"
-            color="neutral"
-            variant="outline"
-            :loading="enqueueing === 'install'"
-            :disabled="areActionsDisabled"
-            @click="enqueue('install')"
-          />
+            :text="installHint"
+            :delay-duration="0"
+          >
+            <UButton
+              v-if="hasUpdate"
+              :data-id="`app-queue-catalog-app-${appId}-update-button`"
+              label="Update"
+              icon="i-bi-refresh"
+              :loading="enqueueing === 'install'"
+              :disabled="isInstallDisabled"
+              @click="enqueue('install')"
+            />
+            <UButton
+              v-else
+              :data-id="`app-queue-catalog-app-${appId}-install-button`"
+              label="Install"
+              icon="i-bi-download"
+              color="neutral"
+              variant="outline"
+              :loading="enqueueing === 'install'"
+              :disabled="isInstallDisabled"
+              @click="enqueue('install')"
+            />
+          </UTooltip>
         </template>
 
         <UButton
@@ -187,6 +193,8 @@ const catalogVersion = computed(() => props.app.current_version?.version);
 const description = computed(() => props.app.current_version?.short_description ?? undefined);
 const isCompatible = computed(() => appQueueStore.isCatalogAppCompatible(props.app));
 const areActionsDisabled = computed(() => enqueueing.value !== undefined || appQueueStore.isQueueSupported === false);
+const installHint = computed(() => (appQueueStore.isBarWifiDisconnected ? CATALOG_WIFI_REQUIRED_HINT : ''));
+const isInstallDisabled = computed(() => areActionsDisabled.value || appQueueStore.isBarWifiDisconnected);
 const queueItem = computed(() => appQueueStore.itemByApp.get(appId.value));
 const finished = computed(() => appQueueStore.recentlyFinished[appId.value]);
 const showFinished = computed(() => Boolean(finished.value) && !isFinishedLabelExpired.value && !queueItem.value && !enqueueing.value);
