@@ -117,8 +117,7 @@ static bool
                 // scene_manager_next_scene(app->scene_manager, SceneIdHomeAssistantSetupGuide);
                 furi_crash();
             } else if(scene->menu_idx == SceneSubmenuIndexManageTokens) {
-                // scene_manager_next_scene(app->scene_manager, SceneIdHomeAssistantManageTokens);
-                furi_crash();
+                scene_manager_next_scene(app->scene_manager, SceneIdHomeAssistantTokens);
             } else {
                 furi_crash();
             }

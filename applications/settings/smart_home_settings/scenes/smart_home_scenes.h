@@ -13,6 +13,7 @@ typedef enum {
     SceneIdMatterCommissionFail,
 
     SceneIdHomeAssistant,
+    SceneIdHomeAssistantTokens,
 
     SceneIdWrecked,
 
