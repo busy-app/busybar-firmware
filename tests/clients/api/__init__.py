@@ -18,6 +18,9 @@ Usage:
 # Base
 from .base import APIError, BaseAPI
 
+# Power API
+from .power import ChargingSettings, PowerAPI, SleepSettings
+
 # System API
 from .system import (
     DeviceInfo,
@@ -71,6 +74,17 @@ from .assets import (
 from .apps import (
     AppInfo,
     AppListResponse,
+    AppQueueAddRequest,
+    AppQueueAddResponse,
+    AppQueueCancelRequest,
+    AppQueueClearRequest,
+    AppQueueDetail,
+    AppQueueGetResponse,
+    AppQueueItem,
+    AppQueueOperation,
+    AppQueueRequestItem,
+    AppQueueRequestOperation,
+    AppQueueResponseItem,
     AppRunningResponse,
     AppSettingsDocument,
     AppsAPI,
@@ -156,6 +170,9 @@ from .matter import (
 __all__ = [
     "BaseAPI",
     "APIError",
+    "PowerAPI",
+    "SleepSettings",
+    "ChargingSettings",
     "SystemAPI",
     "VersionResponse",
     "StatusResponse",
@@ -187,6 +204,17 @@ __all__ = [
     "AppsAPI",
     "AppInfo",
     "AppListResponse",
+    "AppQueueAddRequest",
+    "AppQueueAddResponse",
+    "AppQueueCancelRequest",
+    "AppQueueClearRequest",
+    "AppQueueDetail",
+    "AppQueueGetResponse",
+    "AppQueueItem",
+    "AppQueueOperation",
+    "AppQueueRequestItem",
+    "AppQueueRequestOperation",
+    "AppQueueResponseItem",
     "AppRunningResponse",
     "AppSettingsDocument",
     "AppStageResponse",

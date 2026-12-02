@@ -102,7 +102,14 @@ API_ENDPOINTS = [
     ("/api/apps/settings", "GET"),
     ("/api/apps/settings", "PUT"),
     ("/api/apps/settings", "DELETE"),
+    ("/api/apps/queue", "GET"),
+    ("/api/apps/queue", "POST"),
+    ("/api/apps/queue/cancel", "POST"),
     ("/api/apps/running", "GET"),
+    ("/api/power/sleep", "GET"),
+    ("/api/power/sleep", "POST"),
+    ("/api/power/charging", "GET"),
+    ("/api/power/charging", "POST"),
 ]
 
 

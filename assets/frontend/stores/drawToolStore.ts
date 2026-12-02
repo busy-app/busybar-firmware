@@ -80,6 +80,8 @@ export const useDrawToolStore = defineStore('drawTool', () => {
   const statusDirectoryFiles = ref<DrawToolStatusDirectoryFile[]>([]);
   const statusGalleryFiles = ref<DrawToolStatusGalleryFile[]>([]);
   const isRefreshingStatusDirectory = ref(false);
+  let statusDirectoryRefresh: Promise<void> | null = null;
+  let shouldRefreshStatusDirectoryAgain = false;
 
   function normalizeDirectoryFiles (files: StorageListElement[]) {
     return files
@@ -100,11 +102,15 @@ export const useDrawToolStore = defineStore('drawTool', () => {
     return file instanceof Blob ? file : new Blob([file], { type: mimeType });
   }
 
+  async function readSavedStatusFile (fileName: string) {
+    return readStatusFile(createStatusFilePath(fileName));
+  }
+
   async function loadStatusPreview (file: DrawToolStatusDirectoryFile): Promise<DrawToolStatusPreview> {
     const kind = getStatusFileKind(file.name);
 
     try {
-      const blob = await readStatusFile(createStatusFilePath(file.name));
+      const blob = await readSavedStatusFile(file.name);
 
       if (kind === 'animation') {
         const decoded = await decodeAnimationFrames(await blob.arrayBuffer());
@@ -181,14 +187,7 @@ export const useDrawToolStore = defineStore('drawTool', () => {
   }
 
   async function listStatusDirectory () {
-    const deviceStore = useDeviceStore();
-    const result = await deviceStore.busyBar.StorageListGet({ path: DRAW_TOOL_SAVE_DIR });
-
-    if (!result.list) {
-      throw new Error('Empty response');
-    }
-
-    return result.list;
+    return listStorageDirectory(DRAW_TOOL_SAVE_DIR);
   }
 
   async function ensureStatusDirectoryExists () {
@@ -203,13 +202,7 @@ export const useDrawToolStore = defineStore('drawTool', () => {
     return await listStatusDirectory();
   }
 
-  async function refreshStatusDirectory (options?: { silent?: boolean }) {
-    if (isRefreshingStatusDirectory.value) {
-      return;
-    }
-
-    isRefreshingStatusDirectory.value = true;
-
+  async function loadStatusDirectory (options?: { silent?: boolean }) {
     try {
       let directoryFiles: Awaited<ReturnType<typeof listStatusDirectory>>;
 
@@ -224,8 +217,35 @@ export const useDrawToolStore = defineStore('drawTool', () => {
       if (!options?.silent) {
         await handleHTTPError(error, `Couldn't load ${DRAW_TOOL_SAVE_DIR}`, false, 10000);
       }
+    }
+  }
+
+  async function runStatusDirectoryRefreshes (options?: { silent?: boolean }) {
+    isRefreshingStatusDirectory.value = true;
+
+    try {
+      do {
+        shouldRefreshStatusDirectoryAgain = false;
+        await loadStatusDirectory(options);
+      } while (shouldRefreshStatusDirectoryAgain);
     } finally {
       isRefreshingStatusDirectory.value = false;
+    }
+  }
+
+  async function refreshStatusDirectory (options?: { silent?: boolean }) {
+    // A refresh requested mid-flight may know about newer files, so run once more instead of skipping it
+    if (statusDirectoryRefresh) {
+      shouldRefreshStatusDirectoryAgain = true;
+      return statusDirectoryRefresh;
+    }
+
+    statusDirectoryRefresh = runStatusDirectoryRefreshes(options);
+
+    try {
+      await statusDirectoryRefresh;
+    } finally {
+      statusDirectoryRefresh = null;
     }
   }
 
@@ -244,10 +264,31 @@ export const useDrawToolStore = defineStore('drawTool', () => {
         return path;
       }
 
-      throw error;
+      if (!await rewriteShownStatusAnimation(fileName, file)) {
+        throw error;
+      }
     }
 
     return path;
+  }
+
+  // Firmware can't overwrite an animation while the draw tool is playing it
+  async function rewriteShownStatusAnimation (fileName: string, file: File) {
+    const deviceStore = useDeviceStore();
+
+    if (getStatusFileKind(fileName) !== 'animation' || !await tryClearStatusDisplay()) {
+      return false;
+    }
+
+    await deviceStore.busyBar.StorageWrite({ path: createStatusFilePath(fileName), file }, { timeout: 0 });
+
+    try {
+      await drawStatusOnBusyBar(fileName);
+    } catch {
+      // drawStatusOnBusyBar already reports its errors
+    }
+
+    return true;
   }
 
   async function saveStatusFile (fileName: string, file: File) {
@@ -335,14 +376,14 @@ export const useDrawToolStore = defineStore('drawTool', () => {
   }
 
   async function downloadStatusFile (fileName: string) {
-    const blob = await readStatusFile(createStatusFilePath(fileName));
+    const blob = await readSavedStatusFile(fileName);
 
     downloadFile(blob, fileName);
   }
 
   async function downloadStatusAsGif (fileName: string) {
     try {
-      const blob = await readStatusFile(createStatusFilePath(fileName));
+      const blob = await readSavedStatusFile(fileName);
       const animation = decodeAnimation(await blob.arrayBuffer());
       const gif = encodeAnimationToGif(animation);
 
@@ -352,30 +393,18 @@ export const useDrawToolStore = defineStore('drawTool', () => {
     }
   }
 
-  async function tryRemoveStatusFile (path: string): Promise<unknown> {
-    const deviceStore = useDeviceStore();
-
-    try {
-      await deviceStore.busyBar.StorageRemove({ path }, { timeout: 0 });
-
-      return null;
-    } catch (error) {
-      return error;
-    }
-  }
-
   async function deleteStatusFiles (fileNames: string[]) {
     let hasClearedStatusDisplay = false;
 
     for (const fileName of [...new Set(fileNames)]) {
       const fullPath = createStatusFilePath(fileName);
-      let error = await tryRemoveStatusFile(fullPath);
+      let error = await tryRemoveStorageFile(fullPath);
 
       if (error && getStatusFileKind(fileName) === 'animation' && !hasClearedStatusDisplay) {
         hasClearedStatusDisplay = true;
 
         if (await tryClearStatusDisplay()) {
-          error = await tryRemoveStatusFile(fullPath);
+          error = await tryRemoveStorageFile(fullPath);
         }
       }
 
@@ -393,6 +422,8 @@ export const useDrawToolStore = defineStore('drawTool', () => {
     statusGalleryFiles,
     syncStatusDirectory,
     refreshStatusDirectory,
+    readSavedStatusFile,
+    writeStatusFile,
     saveStatusFile,
     clearStatusDisplay,
     showSavedStatusOnBusyBar,
