@@ -42,7 +42,7 @@
           v-if="appQueueStore.isBarWifiDisconnected"
           data-id="app-queue-section-catalog-no-wifi"
           icon="i-bi-wifi-off"
-          icon-class="text-warning"
+          icon-class="text-muted"
           title="BUSY Bar is not connected to Wi-Fi"
           description="Connect BUSY Bar to Wi-Fi to install apps from the catalog."
           action-label="Go to Network"
