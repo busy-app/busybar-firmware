@@ -128,6 +128,30 @@ def _rejoin_saved_network(wifi_api: WifiAPI, profile: bytes) -> None:
         logger.warning("Rejoining the saved Wi-Fi network returned HTTP %s", response.status_code)
 
 
+def _profile_differs(wifi_api: WifiAPI, original: bytes | None) -> bool:
+    """Compare the saved profile with the original; an unreadable profile counts as changed."""
+    try:
+        return _read_wifi_profile(wifi_api) != original
+    except (requests.RequestException, RuntimeError) as error:
+        # The temporary AP is removed after this fixture, so restore regardless.
+        logger.warning("Could not read the saved Wi-Fi profile: %s", type(error).__name__)
+        return True
+
+
+def _remove_test_profile(wifi_api: WifiAPI, storage_api: StorageAPI) -> None:
+    """Remove the profile the tests created on a DUT that started without one."""
+    try:
+        present = _read_wifi_profile(wifi_api) is not None
+    except (requests.RequestException, RuntimeError):
+        # Unknown state: try to remove anyway, a missing file answers HTTP 400.
+        response = storage_api.remove_raw(_PROFILE_PATH)
+        if response.status_code != 200:
+            logger.warning("Removing the test Wi-Fi profile returned HTTP %s", response.status_code)
+        return
+    if present:
+        storage_api.remove_raw(_PROFILE_PATH).raise_for_status()
+
+
 @contextmanager
 def preserve_wifi_profile(wifi_api: WifiAPI) -> Iterator[None]:
     """Keep the saved boot-time profile while tests change the live connection."""
@@ -141,7 +165,7 @@ def preserve_wifi_profile(wifi_api: WifiAPI) -> Iterator[None]:
     try:
         yield
     finally:
-        if _read_wifi_profile(wifi_api) != original:
+        if _profile_differs(wifi_api, original):
             with allure.step("Restore the BusyBar saved Wi-Fi profile"):
                 storage_api = StorageAPI(wifi_api.session, wifi_api.base_url)
                 try:
@@ -152,5 +176,5 @@ def preserve_wifi_profile(wifi_api: WifiAPI) -> Iterator[None]:
                     # Write last so the saved profile is byte-identical to the original.
                     if original is not None:
                         storage_api.write(_PROFILE_PATH, original).raise_for_status()
-                    elif _read_wifi_profile(wifi_api) is not None:
-                        storage_api.remove_raw(_PROFILE_PATH).raise_for_status()
+                    else:
+                        _remove_test_profile(wifi_api, storage_api)
