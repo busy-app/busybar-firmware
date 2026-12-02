@@ -76,6 +76,8 @@ typedef struct {
     FlexLayout* back_container;
     NavBar* back_nav_bar;
     Widget* back_scene_window;
+
+    FuriString* token_short_id;
 } SmartHomeSettings;
 
 void smart_home_settings_send_custom_event(SmartHomeSettings* instance, uint32_t event);

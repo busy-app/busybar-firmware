@@ -1,7 +1,6 @@
 #include "../smart_home_settings_i.h"
 
 #include <gui/modules/submenu.h>
-#include <gui/modules/status_view.h>
 
 #include <api_tokens/api_tokens.h>
 
@@ -129,13 +128,23 @@ static bool
             SmartHomeSceneHomeAssistantTokens* scene =
                 scene_manager_get_scene_data(app->scene_manager, SceneIdHomeAssistantTokens);
 
-            UNUSED(scene);
-            // scene_manager_next_scene(app->scene_manager, SceneIdHomeAssistantRevokeToken);
+            const SmartHomeSceneHomeAssistantTokensEntry* entry =
+                EntryArray_cget(scene->entries, scene->menu_idx);
+            if(app->token_short_id) {
+                furi_string_set(app->token_short_id, entry->short_id);
+            } else {
+                app->token_short_id = furi_string_alloc_set(entry->short_id);
+            }
+            with_gui(app->gui, {
+                nav_bar_push_location(app->back_nav_bar, furi_string_get_cstr(entry->owner));
+            });
+            scene_manager_next_scene(app->scene_manager, SceneIdHomeAssistantRevoke);
 
             consumed = true;
         }
 
     } else if(event->type == SceneManagerEventTypeBack) {
+        with_gui(app->gui, { nav_bar_pop_location(app->back_nav_bar); });
         smart_home_settings_exit_if_last(app);
     }
 

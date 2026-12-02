@@ -14,6 +14,7 @@ typedef enum {
 
     SceneIdHomeAssistant,
     SceneIdHomeAssistantTokens,
+    SceneIdHomeAssistantRevoke,
 
     SceneIdWrecked,
 

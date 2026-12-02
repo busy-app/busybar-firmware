@@ -169,6 +169,8 @@ static SmartHomeSettings* smart_home_settings_alloc(void) {
 
     instance->wifi = furi_record_open(RECORD_WIFI);
 
+    instance->token_short_id = NULL;
+
     with_gui(instance->gui, {
         GuiLayer* layer = gui_get_layer(instance->gui, GuiLayerIdMain);
         gui_layer_add_input_callback(layer, smart_home_settings_gui_input_callback, instance);
@@ -243,6 +245,10 @@ static void smart_home_settings_free(SmartHomeSettings* instance) {
     furi_message_queue_free(instance->event_queue);
     furi_message_queue_free(instance->input_queue);
     furi_event_loop_free(instance->event_loop);
+
+    if(instance->token_short_id) {
+        furi_string_free(instance->token_short_id);
+    }
 
     free(instance);
 }

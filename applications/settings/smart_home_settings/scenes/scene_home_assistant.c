@@ -1,7 +1,6 @@
 #include "../smart_home_settings_i.h"
 
 #include <gui/modules/submenu.h>
-#include <gui/modules/status_view.h>
 
 #include <api_tokens/api_tokens.h>
 
@@ -117,6 +116,7 @@ static bool
                 // scene_manager_next_scene(app->scene_manager, SceneIdHomeAssistantSetupGuide);
                 furi_crash();
             } else if(scene->menu_idx == SceneSubmenuIndexManageTokens) {
+                nav_bar_push_location(app->back_nav_bar, "MANAGE TOKENS");
                 scene_manager_next_scene(app->scene_manager, SceneIdHomeAssistantTokens);
             } else {
                 furi_crash();
@@ -124,8 +124,8 @@ static bool
 
             consumed = true;
         }
-
     } else if(event->type == SceneManagerEventTypeBack) {
+        with_gui(app->gui, { nav_bar_pop_location(app->back_nav_bar); });
         smart_home_settings_exit_if_last(app);
     }
 

@@ -11,6 +11,7 @@ extern const Scene smart_home_scene_matter_commission_fail;
 
 extern const Scene smart_home_scene_home_assistant;
 extern const Scene smart_home_scene_home_assistant_tokens;
+extern const Scene smart_home_scene_home_assistant_revoke;
 
 extern const Scene smart_home_scene_wrecked;
 
@@ -26,6 +27,7 @@ const Scene* const smart_home_scenes[SceneIdsCount] = {
 
     [SceneIdHomeAssistant] = &smart_home_scene_home_assistant,
     [SceneIdHomeAssistantTokens] = &smart_home_scene_home_assistant_tokens,
+    [SceneIdHomeAssistantRevoke] = &smart_home_scene_home_assistant_revoke,
 
     [SceneIdWrecked] = &smart_home_scene_wrecked,
 };

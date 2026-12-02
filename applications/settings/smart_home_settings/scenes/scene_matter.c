@@ -1,7 +1,6 @@
 #include "../smart_home_settings_i.h"
 
 #include <gui/modules/submenu.h>
-#include <gui/modules/status_view.h>
 
 typedef enum {
     SceneSubmenuIndexPairing,
@@ -115,6 +114,7 @@ static bool smart_home_scene_matter_on_event(const SceneManagerEvent* event, voi
         }
 
     } else if(event->type == SceneManagerEventTypeBack) {
+        with_gui(app->gui, { nav_bar_pop_location(app->back_nav_bar); });
         smart_home_settings_exit_if_last(app);
     }
 
