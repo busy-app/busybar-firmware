@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@busy-app/busy-lib':
-        specifier: 1.1.0-rc.2
-        version: 1.1.0-rc.2
+        specifier: 1.1.0-rc.3
+        version: 1.1.0-rc.3
       '@nuxt/eslint':
         specifier: 1.4.1
         version: 1.4.1(@typescript-eslint/utils@8.44.0(eslint@9.35.0(jiti@2.5.1))(typescript@5.9.2))(@vue/compiler-sfc@3.5.21)(eslint@9.35.0(jiti@2.5.1))(magicast@0.3.5)(typescript@5.9.2)(vite-plugin-eslint2@5.0.4(eslint@9.35.0(jiti@2.5.1))(rollup@4.50.2)(vite@7.1.5(@types/node@25.6.0)(jiti@2.5.1)(lightningcss@1.30.1)(terser@5.44.0)(yaml@2.8.2)))(vite@7.1.5(@types/node@25.6.0)(jiti@2.5.1)(lightningcss@1.30.1)(terser@5.44.0)(yaml@2.8.2))
@@ -240,8 +240,8 @@ packages:
     resolution: {integrity: sha512-LwdZHpScM4Qz8Xw2iKSzS+cfglZzJGvofQICy7W7v4caru4EaAmyUuO6BGrbyQ2mYV11W0U8j5mBhd14dd3B0A==}
     engines: {node: '>=6.9.0'}
 
-  '@busy-app/busy-lib@1.1.0-rc.2':
-    resolution: {integrity: sha512-j3ATDkbqL/G2qhAFoNhjm2G0yTQC8G4/AR/gew14eIhBGr1AVZkQimjQ/yRGMTbNHHmp/rxQJcbl09pOUxMK9g==}
+  '@busy-app/busy-lib@1.1.0-rc.3':
+    resolution: {integrity: sha512-stHErW0DclYphp4hKAvF1yUnC4Qdi62uh9hR4znG3xLzT3+sGanzNslXCGDvLy5CXDYNGMz7pHYAuE5M1pEC4A==}
     engines: {node: '>=18'}
 
   '@capsizecss/metrics@3.5.0':
@@ -5544,7 +5544,7 @@ snapshots:
       '@babel/helper-string-parser': 7.27.1
       '@babel/helper-validator-identifier': 7.28.5
 
-  '@busy-app/busy-lib@1.1.0-rc.2':
+  '@busy-app/busy-lib@1.1.0-rc.3':
     dependencies:
       protobufjs: 8.8.1
 

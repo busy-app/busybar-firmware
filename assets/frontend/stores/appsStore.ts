@@ -181,7 +181,7 @@ export const useAppsStore = defineStore('apps', () => {
 
   async function fetchRunningApp () {
     try {
-      const result = await useApiStore().apiRequest<{ app_id: string }>('/api/apps/running');
+      const result = await deviceStore.busyBar.appsRunningGet();
       runningAppId.value = result.app_id;
     } catch (error) {
       // 404 means no app is running; other errors keep the last known state until the next check.

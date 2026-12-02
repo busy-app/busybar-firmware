@@ -280,7 +280,7 @@ export const useDrawToolStore = defineStore('drawTool', () => {
       return false;
     }
 
-    await deviceStore.busyBar.StorageWrite({ path: createStatusFilePath(fileName), file }, { timeout: 0 });
+    await deviceStore.busyBar.storageWrite({ path: createStatusFilePath(fileName), file }, { timeout: 0 });
 
     try {
       await drawStatusOnBusyBar(fileName);
