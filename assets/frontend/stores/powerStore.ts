@@ -1,23 +1,17 @@
 import { defineStore } from 'pinia';
+import type { ChargingSettings, SleepSettings } from '@busy-app/busy-lib';
 
-export type SleepMode = 'never' | 'after_holdoff';
-
-export interface SleepSettings {
-  sleep: SleepMode;
-  sleep_holdoff: number;
-}
-
-export interface ChargingSettings {
-  charge_limit: number;
-}
+export type SleepMode = NonNullable<SleepSettings['sleep']>;
 
 export const usePowerStore = defineStore('power', () => {
+  const deviceStore = useDeviceStore();
+
   const sleepSettings = ref<SleepSettings | null>(null);
   const chargingSettings = ref<ChargingSettings | null>(null);
 
   async function fetchSleepSettings () {
     try {
-      sleepSettings.value = await useApiStore().apiRequest<SleepSettings>('/api/power/sleep');
+      sleepSettings.value = await deviceStore.busyBar.powerSleepGet();
     } catch (error) {
       await handleHTTPError(error, 'Couldn\'t get OFF behavior settings', true);
     }
@@ -25,7 +19,7 @@ export const usePowerStore = defineStore('power', () => {
 
   async function setSleepSettings (settings: SleepSettings) {
     try {
-      await useApiStore().apiRequest('/api/power/sleep', { method: 'POST', body: settings });
+      await deviceStore.busyBar.powerSleepSet(settings);
       sleepSettings.value = settings;
 
       return true;
@@ -38,7 +32,7 @@ export const usePowerStore = defineStore('power', () => {
 
   async function fetchChargingSettings () {
     try {
-      chargingSettings.value = await useApiStore().apiRequest<ChargingSettings>('/api/power/charging');
+      chargingSettings.value = await deviceStore.busyBar.powerChargingGet();
     } catch (error) {
       await handleHTTPError(error, 'Couldn\'t get charging settings', true);
     }
@@ -46,7 +40,7 @@ export const usePowerStore = defineStore('power', () => {
 
   async function setChargingSettings (settings: ChargingSettings) {
     try {
-      await useApiStore().apiRequest('/api/power/charging', { method: 'POST', body: settings });
+      await deviceStore.busyBar.powerChargingSet(settings);
       chargingSettings.value = settings;
 
       return true;

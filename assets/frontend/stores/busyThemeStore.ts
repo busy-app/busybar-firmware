@@ -203,7 +203,7 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
     const deviceStore = useDeviceStore();
 
     try {
-      await deviceStore.busyBar.StorageRemove({ path: createThemeDirectoryPath(themeName) }, { timeout: 0 });
+      await deviceStore.busyBar.storageRemove({ path: createThemeDirectoryPath(themeName) }, { timeout: 0 });
       setCachedThemeFileNames(themeName, null);
     } catch (error) {
       // Firmware can't delete the animation of a playing theme, but without theme.json the theme is gone from the list
@@ -223,7 +223,7 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
 
     for (const themeName of getOrphanThemeNames()) {
       try {
-        await deviceStore.busyBar.StorageRemove({ path: createThemeDirectoryPath(themeName) }, { timeout: 0 });
+        await deviceStore.busyBar.storageRemove({ path: createThemeDirectoryPath(themeName) }, { timeout: 0 });
         setCachedThemeFileNames(themeName, null);
       } catch (error) {
         console.warn(`Couldn't clean up theme folder ${themeName}`, error);
@@ -264,11 +264,11 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
     };
 
     if (!previousFileNames) {
-      await deviceStore.busyBar.StorageMkdir({ path: themeDirectoryPath });
+      await deviceStore.busyBar.storageMkdir({ path: themeDirectoryPath });
     }
 
-    await deviceStore.busyBar.StorageWrite({ path: backgroundPath, file }, { timeout: 0 });
-    await deviceStore.busyBar.StorageWrite({
+    await deviceStore.busyBar.storageWrite({ path: backgroundPath, file }, { timeout: 0 });
+    await deviceStore.busyBar.storageWrite({
       path: `${themeDirectoryPath}/${BUSY_THEME_CONFIG_FILE_NAME}`,
       file: new Blob([JSON.stringify(config)], { type: 'application/json' })
     });
@@ -287,7 +287,7 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
 
   async function replaceProfileTheme (slot: BusyProfileSlot, fromThemeNames: Set<string>, themeName: string) {
     const deviceStore = useDeviceStore();
-    const profile = await deviceStore.busyBar.BusyProfileGet({ slot });
+    const profile = await deviceStore.busyBar.busyProfileGet({ slot });
     const busyBarSettings = profile.busy_bar_settings;
 
     if (!busyBarSettings || !fromThemeNames.has(busyBarSettings.theme)) {
@@ -295,7 +295,7 @@ export const useBusyThemeStore = defineStore('busyTheme', () => {
     }
 
     // Firmware ignores a profile whose timestamp isn't newer than the stored one
-    await deviceStore.busyBar.BusyProfileSet({
+    await deviceStore.busyBar.busyProfileSet({
       ...profile,
       slot,
       busy_bar_settings: { ...busyBarSettings, theme: themeName },
