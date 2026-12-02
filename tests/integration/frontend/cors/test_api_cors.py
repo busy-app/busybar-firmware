@@ -106,8 +106,6 @@ API_ENDPOINTS = [
     ("/api/apps/queue", "POST"),
     ("/api/apps/queue/cancel", "POST"),
     ("/api/apps/running", "GET"),
-    ("/api/power/sleep", "GET"),
-    ("/api/power/sleep", "POST"),
 ]
 
 
