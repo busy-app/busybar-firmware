@@ -1,6 +1,7 @@
 import { resolve } from 'path';
 
 const BUILD_ID = process.env.BUILD_ID || 'bsb-frontend';
+const CLOUD_URL = process.env.NODE_ENV === 'development' ? 'https://cloud.dev.busy.app' : 'https://cloud.busy.app';
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -53,7 +54,7 @@ export default defineNuxtConfig({
     public: {
       barUrl: '',
       appsApiUrl: 'https://apps-api.busy.app',
-      appsCatalogApiUrl: 'https://cloud.busy.app/api/catalog/v1'
+      appsCatalogApiUrl: `${CLOUD_URL}/api/catalog/v1`
     }
   },
   experimental: {

@@ -32,12 +32,14 @@ const appQueueStore = useAppQueueStore();
 const appsStore = useAppsStore();
 const deviceStore = useDeviceStore();
 const stateStreamStore = useStateStreamStore();
+const wifiStore = useWifiStore();
 const toast = useToast();
 
 const queueCard = useTemplateRef<ComponentPublicInstance>('queueCard');
 const isQueueCardScrolledAway = ref(false);
 
 const showMini = computed(() => appQueueStore.hasRows && isQueueCardScrolledAway.value);
+const isWifiConnected = computed(() => wifiStore.wifi?.state === 'connected');
 
 function observeQueueCard () {
   const element = queueCard.value?.$el;
@@ -141,12 +143,25 @@ function handleFinished (entry: AppQueueFinishedEntry | null) {
   }
 }
 
+async function loadCatalog () {
+  await Promise.allSettled([
+    appQueueStore.fetchCatalog(),
+    appQueueStore.loadCatalogIndex()
+  ]);
+}
+
 async function resyncQueue () {
   await deviceStore.fetchApiVersion();
   await appQueueStore.initializeQueue();
 }
 
 watch(() => appQueueStore.lastFinished, handleFinished);
+
+watch(isWifiConnected, isConnected => {
+  if (isConnected) {
+    loadCatalog();
+  }
+});
 
 watch(() => stateStreamStore.streamStatus?.data.status, (status, previousStatus) => {
   if (status === DataStatus.ACTIVE && previousStatus && previousStatus !== DataStatus.ACTIVE) {
@@ -160,8 +175,7 @@ onMounted(async () => {
 
   await Promise.allSettled([
     appQueueStore.initializeQueue(),
-    appQueueStore.fetchCatalog(),
-    appQueueStore.loadCatalogIndex(),
+    isWifiConnected.value ? loadCatalog() : Promise.resolve(),
     appsStore.apps.length > 0 ? Promise.resolve() : appsStore.fetchApps()
   ]);
 });

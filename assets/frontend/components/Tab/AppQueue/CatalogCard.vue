@@ -16,7 +16,10 @@
           @click="handleUpdateAll"
         />
 
-        <UTooltip text="Refresh">
+        <UTooltip
+          v-if="isWifiConnected"
+          text="Refresh"
+        >
           <UButton
             data-id="app-queue-section-catalog-refresh-button"
             icon="i-bi-refresh"
@@ -32,8 +35,34 @@
 
     <template #raw-body>
       <div class="flex flex-col gap-4">
+        <section
+          v-if="isWifiDisconnected"
+          data-id="app-queue-section-catalog-no-wifi"
+          class="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-accented py-8 text-center"
+        >
+          <UIcon
+            name="i-bi-wifi-off"
+            class="size-8 text-muted"
+          />
+          <p class="text-muted">
+            BUSY Bar is not connected to Wi-Fi
+          </p>
+          <p class="max-w-96 text-sm text-balance text-dimmed">
+            Connect BUSY Bar to Wi-Fi to browse and download apps from the catalog.
+          </p>
+          <UButton
+            data-id="app-queue-section-catalog-no-wifi-network-button"
+            label="Go to Network"
+            trailing-icon="i-bi-arrow-right"
+            color="neutral"
+            variant="outline"
+            class="mt-2"
+            @click="openNetworkTab"
+          />
+        </section>
+
         <TabAppQueueNotice
-          v-if="appQueueStore.catalogError"
+          v-else-if="appQueueStore.catalogError"
           data-id="app-queue-section-catalog-error"
           icon="i-bi-alert"
           icon-class="text-muted"
@@ -70,17 +99,27 @@
             </template>
           </UInput>
 
-          <p
-            v-if="appQueueStore.catalogLoading && appQueueStore.catalogApps.length === 0"
+          <ul
+            v-if="(appQueueStore.catalogLoading || !appQueueStore.catalogLoaded) && appQueueStore.catalogApps.length === 0"
             data-id="app-queue-section-catalog-loading"
-            class="flex items-center justify-center gap-2 py-8 text-muted"
+            class="flex flex-col gap-2"
+            aria-busy="true"
+            aria-label="Loading catalog"
           >
-            <UIcon
-              name="i-busy-loader"
-              class="size-5 animate-spin"
-            />
-            <span>Loading catalog…</span>
-          </p>
+            <li
+              v-for="index in SKELETON_ROWS_COUNT"
+              :key="index"
+              class="flex items-center gap-3 rounded-xl border border-default p-3"
+            >
+              <USkeleton class="size-10 shrink-0 rounded-lg" />
+              <span class="flex min-w-0 flex-1 flex-col gap-2">
+                <USkeleton class="h-4 w-1/3 rounded-full" />
+                <USkeleton class="h-3 w-2/3 rounded-full" />
+                <USkeleton class="h-3 w-1/4 rounded-full" />
+              </span>
+              <USkeleton class="h-8 w-24 shrink-0 rounded-md" />
+            </li>
+          </ul>
 
           <p
             v-else-if="appQueueStore.catalogLoaded && appQueueStore.catalogApps.length === 0"
@@ -119,19 +158,29 @@
 
 <script setup lang="ts">
 const SEARCH_DEBOUNCE_MS = 300;
+const SKELETON_ROWS_COUNT = 5;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
 const appQueueStore = useAppQueueStore();
+const tabStore = useTabStore();
+const wifiStore = useWifiStore();
 const toast = useToast();
 
 const search = ref(appQueueStore.catalogQuery);
 const updatingAll = ref(false);
+
+const isWifiConnected = computed(() => wifiStore.wifi?.state === 'connected');
+const isWifiDisconnected = computed(() => Boolean(wifiStore.wifi) && !isWifiConnected.value);
 
 function clearSearchTimer () {
   if (searchTimer) {
     clearTimeout(searchTimer);
     searchTimer = undefined;
   }
+}
+
+function openNetworkTab () {
+  tabStore.currentTab = 'network';
 }
 
 async function handleUpdateAll () {

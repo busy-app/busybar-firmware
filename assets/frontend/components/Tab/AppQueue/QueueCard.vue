@@ -53,6 +53,7 @@
         title="Update firmware to use the app queue"
         description="This BUSY Bar firmware can't install apps from the catalog yet."
         action-label="Go to Firmware"
+        action-trailing-icon="i-bi-arrow-right"
         @action="openFirmwareTab"
       />
 

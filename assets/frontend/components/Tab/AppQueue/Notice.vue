@@ -23,6 +23,7 @@
       v-if="actionLabel"
       :label="actionLabel"
       :icon="actionIcon"
+      :trailing-icon="actionTrailingIcon"
       color="neutral"
       variant="outline"
       class="self-end sm:self-auto"
@@ -39,6 +40,7 @@ defineProps<{
   description?: string;
   actionLabel?: string;
   actionIcon?: string;
+  actionTrailingIcon?: string;
 }>();
 
 const emit = defineEmits<{
