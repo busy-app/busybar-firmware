@@ -108,8 +108,6 @@ API_ENDPOINTS = [
     ("/api/apps/running", "GET"),
     ("/api/power/sleep", "GET"),
     ("/api/power/sleep", "POST"),
-    ("/api/power/charging", "GET"),
-    ("/api/power/charging", "POST"),
 ]
 
 
