@@ -55,6 +55,7 @@
           icon="i-bi-trash"
           class="justify-center sm:justify-start"
           :loading="isDeletingSelected"
+          :disabled="isThemeOperationRunning"
           @click="deleteSelectedStatuses"
         />
       </template>
@@ -130,7 +131,7 @@
 
               <div
                 class="absolute inset-0 rounded-md bg-elevated/90 transition-opacity"
-                :class="shouldShowStatusHoverOverlaysByDefault || hasSelection || hoveredStatusName === status.name || !!statusMenuOpenStates[status.name] ? 'opacity-100' : 'pointer-events-none opacity-0'"
+                :class="shouldShowStatusHoverOverlaysByDefault || hasSelection || isStatusOverlayActive(status.name) ? 'opacity-100' : 'pointer-events-none opacity-0'"
               >
                 <div class="absolute inset-y-0 left-5 z-10 flex items-center">
                   <input
@@ -143,7 +144,7 @@
                 </div>
 
                 <div
-                  v-if="shouldShowStatusHoverOverlaysByDefault || hoveredStatusName === status.name || !!statusMenuOpenStates[status.name]"
+                  v-if="shouldShowStatusHoverOverlaysByDefault || isStatusOverlayActive(status.name)"
                   class="pointer-events-none absolute inset-0 flex items-center justify-center"
                 >
                   <UButton
@@ -163,23 +164,12 @@
                 </div>
 
                 <div
-                  v-if="shouldShowStatusHoverOverlaysByDefault || hoveredStatusName === status.name || !!statusMenuOpenStates[status.name]"
+                  v-if="shouldShowStatusHoverOverlaysByDefault || isStatusOverlayActive(status.name)"
                   class="absolute inset-y-0 right-3 flex items-center"
                 >
-                  <UDropdownMenu
+                  <TabDrawToolActionMenu
                     v-model:open="statusMenuOpenStates[status.name]"
                     :items="getStatusMenuItems(status.name)"
-                    :content="{
-                      align: 'end',
-                      side: 'bottom',
-                      sideOffset: 8
-                    }"
-                    :ui="{
-                      content: 'min-w-40 bg-elevated ring-accented/50',
-                      group: 'border-accented/50',
-                      item: 'data-[state=open]:before:bg-accented/50 data-highlighted:before:bg-accented/50',
-                      itemLabelExternalIcon: 'hidden'
-                    }"
                   >
                     <UButton
                       data-id="draw-tool-gallery-status-menu"
@@ -188,8 +178,10 @@
                       icon="i-bi-more"
                       square
                       size="sm"
+                      aria-label="Status actions"
+                      :loading="pendingThemeStatusNames.includes(status.name)"
                     />
-                  </UDropdownMenu>
+                  </TabDrawToolActionMenu>
                 </div>
               </div>
             </div>
@@ -202,10 +194,10 @@
         data-id="modal-draw-tool-gallery-delete-confirm"
         :title="deleteConfirmTitle"
         :description="deleteConfirmDescription"
-        show-close-button
         :primary-action-props="{
           label: 'Delete',
           color: 'error',
+          variant: 'soft',
           loading: isDeletingSelected,
           onClick: confirmDeleteStatuses
         }"
@@ -214,6 +206,26 @@
           variant: 'ghost',
           disabled: isDeletingSelected,
           onClick: closeDeleteConfirmation
+        }"
+      />
+
+      <ModalGeneric
+        v-model:open="isRemoveThemeConfirmOpen"
+        data-id="modal-draw-tool-gallery-remove-theme-confirm"
+        title="Remove from BUSY Bar?"
+        description="This removes the status from your BUSY Bar only. It stays in the draw tool, so you can upload it again anytime."
+        :primary-action-props="{
+          label: 'Remove',
+          color: 'error',
+          variant: 'soft',
+          loading: isRemovingTheme,
+          onClick: confirmRemoveStatusTheme
+        }"
+        :secondary-action-props="{
+          label: 'Cancel',
+          variant: 'ghost',
+          disabled: isRemovingTheme,
+          onClick: () => { isRemoveThemeConfirmOpen = false; }
         }"
       />
     </template>
@@ -229,7 +241,9 @@ const emit = defineEmits<{
 }>();
 
 const dts = useDrawToolStore();
+const bts = useBusyThemeStore();
 const { statusGalleryFiles, isRefreshingStatusDirectory } = storeToRefs(dts);
+const { statusThemeNames, isThemeOperationRunning } = storeToRefs(bts);
 
 const hoveredStatusName = ref<string | null>(null);
 const selectedStatusNames = ref<string[]>([]);
@@ -240,6 +254,10 @@ const isDownloadingSelected = ref(false);
 const isDeletingSelected = ref(false);
 const isDeleteConfirmOpen = ref(false);
 const pendingDeleteStatusNames = ref<string[]>([]);
+const isRemoveThemeConfirmOpen = ref(false);
+const isRemovingTheme = ref(false);
+const pendingRemoveThemeStatusName = ref<string | null>(null);
+const pendingThemeStatusNames = ref<string[]>([]);
 const showStatusIconResetTimeout = ref<ReturnType<typeof setTimeout> | null>(null);
 const hoverInaccessibleMediaQuery = ref<MediaQueryList | null>(null);
 const shouldShowStatusHoverOverlaysByDefault = ref(false);
@@ -250,9 +268,20 @@ const areAllStatusesSelected = computed(() => {
   return !!statusGalleryFiles.value.length && selectedStatusNames.value.length === statusGalleryFiles.value.length;
 });
 const deleteConfirmTitle = computed(() => pendingDeleteStatusNames.value.length > 1 ? 'Delete selected statuses?' : 'Delete status?');
-const deleteConfirmDescription = computed(() => pendingDeleteStatusNames.value.length > 1
-  ? `${pendingDeleteStatusNames.value.length} statuses will be deleted. This action cannot be undone.`
-  : 'Status will be deleted. This action cannot be undone.');
+const hasPendingDeleteThemes = computed(() => pendingDeleteStatusNames.value.some(name => !!statusThemeNames.value[name]));
+const deleteConfirmDescription = computed(() => {
+  const count = pendingDeleteStatusNames.value.length;
+
+  if (hasPendingDeleteThemes.value) {
+    return count > 1
+      ? `${count} statuses will be removed from BUSY Bar and the draw tool. This can’t be undone.`
+      : 'This status will be removed from BUSY Bar and the draw tool. This can’t be undone.';
+  }
+
+  return count > 1
+    ? `${count} statuses will be deleted. This action cannot be undone.`
+    : 'Status will be deleted. This action cannot be undone.';
+});
 
 function updateStatusHoverOverlayAccessibility () {
   shouldShowStatusHoverOverlaysByDefault.value = hoverInaccessibleMediaQuery.value?.matches ?? false;
@@ -296,30 +325,110 @@ function selectAllStatuses () {
   selectedStatusNames.value = statusGalleryFiles.value.map(status => status.name);
 }
 
+function isStatusOverlayActive (statusName: string) {
+  return hoveredStatusName.value === statusName
+    || !!statusMenuOpenStates.value[statusName]
+    || pendingThemeStatusNames.value.includes(statusName);
+}
+
+function setThemeStatusPending (statusName: string, isPending: boolean) {
+  pendingThemeStatusNames.value = isPending
+    ? [...pendingThemeStatusNames.value, statusName]
+    : pendingThemeStatusNames.value.filter(name => name !== statusName);
+}
+
+function getStatusThemeMenuItem (statusName: string): DropdownMenuItem {
+  if (statusThemeNames.value[statusName]) {
+    return {
+      label: 'Remove from BUSY Bar',
+      description: 'It won’t appear in BUSY/CUSTOM setup on BUSY Bar.',
+      icon: 'i-bi-cross',
+      disabled: isThemeOperationRunning.value,
+      onClick: () => openRemoveThemeConfirmation(statusName)
+    };
+  }
+
+  return {
+    label: 'Save to BUSY Bar',
+    description: 'Find it in BUSY/CUSTOM setup under Theme.',
+    icon: 'i-bi-checkmark',
+    disabled: isThemeOperationRunning.value,
+    onClick: () => saveStatusToBusyBarTheme(statusName)
+  };
+}
+
 function getStatusMenuItems (statusName: string): DropdownMenuItem[] {
   return [
-    {
-      label: getStatusFileKind(statusName) === 'animation' ? 'Download animation' : 'Download PNG',
-      icon: 'i-bi-download',
-      onClick: () => dts.downloadStatusFile(statusName)
-    },
-    ...(getStatusFileKind(statusName) === 'animation'
-      ? [{
-        label: 'Download GIF',
-        icon: 'i-bi-download',
-        onClick: () => dts.downloadStatusAsGif(statusName)
-      }]
-      : []),
+    getStatusThemeMenuItem(statusName),
+    ...createStatusDownloadMenuItems(getStatusFileKind(statusName) === 'animation', {
+      download: () => dts.downloadStatusFile(statusName),
+      downloadGif: () => dts.downloadStatusAsGif(statusName)
+    }),
     {
       label: 'Delete',
       icon: 'i-bi-trash',
       color: 'error',
+      disabled: isThemeOperationRunning.value,
       onClick: () => {
         statusMenuOpenStates.value[statusName] = false;
         openDeleteConfirmation([statusName]);
       }
     }
   ];
+}
+
+async function saveStatusToBusyBarTheme (statusName: string) {
+  if (isThemeOperationRunning.value) {
+    return;
+  }
+
+  setThemeStatusPending(statusName, true);
+
+  try {
+    await bts.saveSavedStatusTheme(statusName);
+    toast.add({
+      title: 'Saved to BUSY Bar. Find it in BUSY/CUSTOM → Setup → Theme.',
+      icon: 'i-bi-checkmark-circle-fill',
+      color: 'success'
+    });
+  } catch (error) {
+    await handleHTTPError(error, 'Couldn’t save to BUSY Bar. Check the connection and try again.');
+  } finally {
+    setThemeStatusPending(statusName, false);
+  }
+}
+
+function openRemoveThemeConfirmation (statusName: string) {
+  statusMenuOpenStates.value[statusName] = false;
+  pendingRemoveThemeStatusName.value = statusName;
+  isRemoveThemeConfirmOpen.value = true;
+}
+
+async function confirmRemoveStatusTheme () {
+  const statusName = pendingRemoveThemeStatusName.value;
+
+  if (!statusName) {
+    return;
+  }
+
+  isRemovingTheme.value = true;
+  setThemeStatusPending(statusName, true);
+
+  try {
+    await bts.removeStatusTheme(statusName);
+    toast.add({
+      title: 'Removed from BUSY Bar. It won’t appear in BUSY/CUSTOM setup.',
+      icon: 'i-bi-checkmark-circle-fill',
+      color: 'success'
+    });
+  } catch (error) {
+    await handleHTTPError(error, 'Couldn’t remove from BUSY Bar. Check the connection and try again.');
+  } finally {
+    setThemeStatusPending(statusName, false);
+    isRemovingTheme.value = false;
+    isRemoveThemeConfirmOpen.value = false;
+    pendingRemoveThemeStatusName.value = null;
+  }
 }
 
 async function showStatusOnBusyBar (statusName: string) {
@@ -375,14 +484,14 @@ async function deleteSelectedStatuses () {
 async function confirmDeleteStatuses () {
   const statusNamesToDelete = [...pendingDeleteStatusNames.value];
 
-  if (!statusNamesToDelete.length) {
+  if (!statusNamesToDelete.length || isThemeOperationRunning.value) {
     return;
   }
 
   isDeletingSelected.value = true;
 
   try {
-    await dts.deleteStatusFiles(statusNamesToDelete);
+    await bts.deleteStatuses(statusNamesToDelete);
   } finally {
     isDeletingSelected.value = false;
     closeDeleteConfirmation();
