@@ -204,21 +204,6 @@ static void qr_link_view_lvgl_constructor(const lv_obj_class_t* class_p, lv_obj_
 
     qr_link_view_create_info_box(instance);
     qr_link_view_create_qr_box(instance);
-
-    /*
-    The whole widget is divided horizontally:
-        info_box: takes the left part of the widget, width 90, height 100%
-        qr_box: takes the remaining right part
-
-        info_box contains vertically:
-            title_label: aligned top-left
-            text_label: takes the space in the middle, text is h-aligned left, v-aligned center
-            hr_line: w 79 h 1 dotted
-            url_box: w 100% h 12
-                link_icon_image: w 7 h 5 aligned bottom-left
-                url_label: right to link_icon_image, left padding 3, aligned bottom-left
-        qr_box contains a rounded rect qr_rect (64x64, white, radius 3) and qr_code centered on top of it
-    */
 }
 
 static void qr_link_view_lvgl_destructor(const lv_obj_class_t* class_p, lv_obj_t* obj) {
