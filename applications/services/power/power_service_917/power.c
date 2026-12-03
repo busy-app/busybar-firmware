@@ -14,6 +14,12 @@ static void power_intercom_rx(const void* data, size_t data_size, void* context)
     const PowerIntercomMessage* message = data;
 
     if(message->type == PowerIntercomMessageTypeDeepSleepWithWakeupOnModeSwitchOutOfOffPosition) {
+        bool mode_switch_is_already_out_of_off_position = furi_hal_gpio_read(&gpio_sw_off);
+        if(mode_switch_is_already_out_of_off_position) {
+            FURI_LOG_I(TAG, "Not going to sleep, resetting instead");
+            furi_hal_power_reset();
+        }
+
         FURI_LOG_I(TAG, "Going to deep sleep with wakeup on mode switch out of OFF position");
         furi_hal_power_sleep_wakeup_clear();
         furi_hal_power_sleep_wakeup_gpio(&gpio_sw_off, GpioConditionRise);
