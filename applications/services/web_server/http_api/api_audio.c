@@ -132,6 +132,11 @@ static bool api_audio_play_handler(
             break;
         }
 
+        if(strnlen(app_name, APP_NAME_MAX_LENGTH + 1) > APP_NAME_MAX_LENGTH) {
+            MG_REPLY_ERROR(conn, 400, "application_name is too long");
+            break;
+        }
+
         uploaded_path = mg_json_get_str(msg->body, "$.path");
         stock_path = mg_json_get_str(msg->body, "$.stock_path");
         if(uploaded_path && stock_path) {
