@@ -29,19 +29,6 @@ void power_reboot(Power* instance, PowerRebootMode mode) {
     api_lock_wait_unlock_and_free(msg.lock);
 }
 
-#if defined(SRV_INTERCOM)
-void power_deep_sleep(Power* instance) {
-    PowerMessage msg = {
-        .type = PowerMessageTypeDeepSleep,
-        .lock = api_lock_alloc_locked(),
-    };
-
-    furi_check(
-        furi_message_queue_put(instance->message_queue, &msg, FuriWaitForever) == FuriStatusOk);
-    api_lock_wait_unlock_and_free(msg.lock);
-}
-#endif
-
 bool power_is_usb_connected(Power* power) {
     furi_check(power);
 
@@ -105,22 +92,6 @@ void power_set_charge_limit(Power* power, uint32_t limit) {
     furi_check(
         furi_message_queue_put(power->message_queue, &msg, FuriWaitForever) == FuriStatusOk);
     api_lock_wait_unlock_and_free(msg.lock);
-}
-
-uint32_t power_get_charge_limit(Power* power) {
-    furi_check(power);
-
-    int32_t param;
-    PowerMessage msg = {
-        .type = PowerMessageTypeGetChargeLimit,
-        .param_int = &param,
-        .lock = api_lock_alloc_locked(),
-    };
-
-    furi_check(
-        furi_message_queue_put(power->message_queue, &msg, FuriWaitForever) == FuriStatusOk);
-    api_lock_wait_unlock_and_free(msg.lock);
-    return param;
 }
 
 void power_set_charge_current(Power* power, uint32_t current_ma) {
