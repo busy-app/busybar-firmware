@@ -98,10 +98,11 @@ static void low_power_enter_sleep(LowPower* instance) {
     do {
         WifiInfo wifi_info;
         furi_check(wifi_get_info(instance->wifi, &wifi_info) == WifiStatusOk);
-        is_wifi_state_stable = (wifi_info.state == WifiStateDisconnected) || (wifi_info.state == WifiStateConnected);
+        is_wifi_state_stable = (wifi_info.state == WifiStateDisconnected) ||
+                               (wifi_info.state == WifiStateConnected);
         is_disconnect_request_needed = wifi_info.state == WifiStateConnected;
     } while(!is_wifi_state_stable);
-    
+
     if(is_disconnect_request_needed) {
         WifiStatus disconnect_status = wifi_disconnect(instance->wifi);
         UNUSED(disconnect_status);
