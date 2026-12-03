@@ -370,7 +370,6 @@ function getStatusMenuItems (statusName: string): DropdownMenuItem[][] {
       {
         label: 'Delete',
         icon: 'i-bi-trash',
-        color: 'error',
         disabled: isThemeOperationRunning.value,
         ui: { itemLeadingIcon: 'mt-0' },
         onClick: () => {
