@@ -89,10 +89,12 @@ static bool smart_home_scene_main_on_event(const SceneManagerEvent* event, void*
                 scene_manager_get_scene_data(app->scene_manager, SceneIdMain);
 
             if(scene->menu_idx == SceneSubmenuIndexMatter) {
-                nav_bar_push_location(app->back_nav_bar, "MATTER");
+                with_gui(app->gui, { nav_bar_push_location(app->back_nav_bar, "MATTER"); });
                 scene_manager_next_scene(app->scene_manager, SceneIdMatter);
             } else if(scene->menu_idx == SceneSubmenuIndexHomeAssistant) {
-                nav_bar_push_location(app->back_nav_bar, "HOME ASSISTANT");
+                with_gui(app->gui, {
+                    nav_bar_push_location(app->back_nav_bar, "HOME ASSISTANT");
+                });
                 scene_manager_next_scene(app->scene_manager, SceneIdHomeAssistant);
             } else {
                 furi_crash();
