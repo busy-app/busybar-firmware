@@ -43,19 +43,24 @@ APP_ID_PATTERN = re.compile(r"^[a-z0-9_-]+(\.[a-z0-9_-]+){2,}$")
 APP_EXIT_RENDER_TIMEOUT = 15
 JS_APP_LAUNCHER_APP_ID = "js_app_launcher"
 
-INVALID_APP_IDS = [
-    pytest.param("", id="empty"),
+# Archive roots must survive filesystem extraction without changing the ID.
+INVALID_ARCHIVE_APP_IDS = [
     pytest.param("aa.bb", id="one-dot"),
     pytest.param("abcde", id="no-dots"),
     pytest.param(".a.b.c", id="leading-dot"),
-    pytest.param("a.b.c.", id="trailing-dot"),
     pytest.param("a..b.c", id="empty-segment"),
     pytest.param("a.B.c", id="uppercase"),
+    pytest.param("a.b. c", id="space"),
+    pytest.param("a.b." + "c" * 60, id="64-characters"),
+]
+
+INVALID_APP_IDS = [
+    *INVALID_ARCHIVE_APP_IDS,
+    pytest.param("", id="empty"),
+    pytest.param("a.b.c.", id="trailing-dot"),
     pytest.param("a.b.c/", id="slash"),
     pytest.param("a.b.c\\", id="backslash"),
-    pytest.param("a.b. c", id="space"),
     pytest.param("a.b.\u00e9", id="non-ascii"),
-    pytest.param("a.b." + "c" * 60, id="64-characters"),
 ]
 
 
@@ -1554,7 +1559,7 @@ class TestAppsAPI:
         elif case == "mismatched_id":
             package, _ = _build_app_package(
                 valid_id,
-                manifest_id=f"other.{uuid.uuid4().hex[:10]}",
+                manifest_id=f"other.apps.{uuid.uuid4().hex[:10]}",
             )
             expected_error_code = "manifest_error"
         elif case == "invalid_id":
@@ -1738,21 +1743,23 @@ class TestAppsAPI:
                 f"body={cleanup.text[:200]!r}"
             )
 
-    @allure.title("Staging rejects malformed application IDs in the manifest")
-    @pytest.mark.parametrize("app_id", INVALID_APP_IDS)
+    @allure.title("Staging rejects invalid IDs with matching archive roots")
+    @pytest.mark.parametrize("app_id", INVALID_ARCHIVE_APP_IDS)
     def test_stage_rejects_invalid_app_id(self, apps_api: AppsAPI, app_id: str):
-        package, _ = _build_app_package(
-            f"test.invalid.{uuid.uuid4().hex[:12]}", manifest_id=app_id
-        )
-        with allure.step(f"Reject manifest ID {app_id!r}"):
-            response = apps_api.stage_raw(package)
-            assert response.status_code == 400, (
-                f"Staging ID {app_id!r} returned HTTP "
-                f"{response.status_code}: {response.text[:200]!r}"
-            )
-            assert (
-                response.json().get("error_code") == "manifest_error"
-            ), f"Unexpected stage rejection: {response.text[:200]!r}"
+        package, _ = _build_app_package(app_id)
+        response = apps_api.stage_raw(package)
+        try:
+            with allure.step(f"Reject manifest ID {app_id!r}"):
+                assert response.status_code == 400, (
+                    f"Staging ID {app_id!r} returned HTTP "
+                    f"{response.status_code}: {response.text[:200]!r}"
+                )
+                assert (
+                    response.json().get("error_code") == "manifest_error"
+                ), f"Unexpected stage rejection: {response.text[:200]!r}"
+        finally:
+            if response.status_code == 200:
+                apps_api.stage_raw(b"cleanup invalid archive")
 
     @allure.title("DELETE /api/apps validates IDs and missing applications")
     @pytest.mark.regression
