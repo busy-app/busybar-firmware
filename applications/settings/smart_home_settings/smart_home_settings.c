@@ -47,6 +47,18 @@ static void smart_home_settings_input_queue_callback(FuriEventLoopObject* object
     }
 }
 
+static bool smart_home_settings_is_matter_pairing_scene(uint32_t scene_id) {
+    switch(scene_id) {
+    case SceneIdMatterPairing:
+    case SceneIdMatterCommissionDone:
+    case SceneIdMatterCommissionFail:
+    case SceneIdMatterCommissionStart:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static void smart_home_settings_event_queue_callback(FuriEventLoopObject* object, void* context) {
     UNUSED(object);
 
@@ -62,12 +74,24 @@ static void smart_home_settings_event_queue_callback(FuriEventLoopObject* object
                 [AppEventMatterCommComplete] = SceneIdMatterCommissionDone,
                 [AppEventMatterCommFail] = SceneIdMatterCommissionFail,
             };
-            scene_manager_replace_current_scene(instance->scene_manager, event_to_scene[event]);
-            with_gui(instance->gui, {
-                nav_bar_pop_location(instance->back_nav_bar);
-                nav_bar_push_location(instance->back_nav_bar, "MATTER");
-            });
-
+            uint32_t current_scene = scene_manager_get_current_scene_id(instance->scene_manager);
+            if(smart_home_settings_is_matter_pairing_scene(current_scene)) {
+                if(current_scene == SceneIdMatterPairing) {
+                    instance->is_pop_location_after_matter_pair = false;
+                }
+                scene_manager_replace_current_scene(
+                    instance->scene_manager, event_to_scene[event]);
+            } else {
+                instance->is_pop_location_after_matter_pair = true;
+                scene_manager_next_scene(instance->scene_manager, event_to_scene[event]);
+                if(current_scene != SceneIdMatter) {
+                    with_gui(instance->gui, {
+                        nav_bar_push_location(instance->back_nav_bar, "MATTER");
+                    });
+                } else {
+                    instance->is_pop_location_after_matter_pair = false;
+                }
+            }
         } else if(event == AppEventRequiredWifiNotAvailable) {
             desktop_replace_current_app(instance->desktop, WIFI_SETTINGS_APP, NULL);
 
@@ -146,6 +170,7 @@ static SmartHomeSettings* smart_home_settings_alloc(void) {
 
     instance->wifi = furi_record_open(RECORD_WIFI);
 
+    instance->is_pop_location_after_matter_pair = false;
     instance->token_short_id = NULL;
 
     with_gui(instance->gui, {

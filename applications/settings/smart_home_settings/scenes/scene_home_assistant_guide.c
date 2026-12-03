@@ -15,6 +15,7 @@ static void smart_home_scene_home_assistant_guide_on_enter(void* context) {
         scene_manager_get_scene_data(app->scene_manager, SceneIdHomeAssistantGuide);
 
     with_gui(app->gui, {
+        widget_set_visible(nav_bar_get_base(app->back_nav_bar), false);
         scene->front_prompt = status_view_alloc(app->front_scene_window);
         status_view_set_icon(scene->front_prompt, SHARED_IMG_PATH("info_front_8x8.image"), false);
         status_view_set_primary_text(scene->front_prompt, "Look at back\nscreen");
@@ -36,6 +37,7 @@ static void smart_home_scene_home_assistant_guide_on_exit(void* context) {
         scene_manager_get_scene_data(app->scene_manager, SceneIdHomeAssistantGuide);
 
     with_gui(app->gui, {
+        widget_set_visible(nav_bar_get_base(app->back_nav_bar), true);
         status_view_free(scene->front_prompt);
         qr_link_view_free(scene->back_link_view);
     });
@@ -49,6 +51,7 @@ static bool
     bool consumed = false;
 
     if(event->type == SceneManagerEventTypeBack) {
+        with_gui(app->gui, { nav_bar_pop_location(app->back_nav_bar); });
         smart_home_settings_exit_if_last(app);
     }
 
