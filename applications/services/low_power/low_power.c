@@ -92,8 +92,21 @@ static void low_power_enter_sleep(LowPower* instance) {
     FURI_LOG_D(TAG, "Enter sleep");
     low_power_setting_flush(instance);
 
-    WifiStatus disconnect_status = wifi_disconnect(instance->wifi);
-    UNUSED(disconnect_status);
+    // Wait for Wi-Fi state settle if currently `Connecting`, `Disconnecting` or `Reconnecting`
+    bool is_wifi_state_stable;
+    bool is_disconnect_request_needed;
+    do {
+        WifiInfo wifi_info;
+        furi_check(wifi_get_info(instance->wifi, &wifi_info) == WifiStatusOk);
+        is_wifi_state_stable = (wifi_info.state == WifiStateDisconnected) || (wifi_info.state == WifiStateConnected);
+        is_disconnect_request_needed = wifi_info.state == WifiStateConnected;
+    } while(!is_wifi_state_stable);
+    
+    if(is_disconnect_request_needed) {
+        WifiStatus disconnect_status = wifi_disconnect(instance->wifi);
+        UNUSED(disconnect_status);
+        furi_delay_ms(200); // allow the request to be processed on 917's side
+    }
 
     power_deep_sleep(instance->power);
 }
