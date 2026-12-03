@@ -63,6 +63,10 @@ static void smart_home_settings_event_queue_callback(FuriEventLoopObject* object
                 [AppEventMatterCommFail] = SceneIdMatterCommissionFail,
             };
             scene_manager_replace_current_scene(instance->scene_manager, event_to_scene[event]);
+            with_gui(instance->gui, {
+                nav_bar_pop_location(instance->back_nav_bar);
+                nav_bar_push_location(instance->back_nav_bar, "MATTER");
+            });
 
         } else if(event == AppEventRequiredWifiNotAvailable) {
             desktop_replace_current_app(instance->desktop, WIFI_SETTINGS_APP, NULL);
@@ -117,33 +121,6 @@ static void smart_home_settings_handle_matter_event(const void* message, void* c
     }
 
     if(do_send_event) smart_home_settings_send_custom_event(app, our_event);
-}
-
-static void smart_home_settings_set_initial_scenes(SmartHomeSettings* app) {
-    furi_assert(app);
-
-    MatterCommissionedFabrics fabrics;
-    if(matter_get_commissioned_fabrics(app->matter, &fabrics) != MatterStatusOk) {
-        scene_manager_next_scene(app->scene_manager, SceneIdWrecked);
-        return;
-    }
-
-    scene_manager_next_scene(app->scene_manager, SceneIdMain);
-
-    if(fabrics.last_status == MatterCommissioningStatusStarted) {
-        scene_manager_next_scene(app->scene_manager, SceneIdMatterCommissionStart);
-    }
-
-    bool user_seen_current_status = app->status_ack->user_knowledge_timestamp >=
-                                    fabrics.last_status_at;
-
-    if(!user_seen_current_status) {
-        if(fabrics.last_status == MatterCommissioningStatusComplete) {
-            scene_manager_next_scene(app->scene_manager, SceneIdMatterCommissionDone);
-        } else if(fabrics.last_status == MatterCommissioningStatusFailed) {
-            scene_manager_next_scene(app->scene_manager, SceneIdMatterCommissionFail);
-        }
-    }
 }
 
 static SmartHomeSettings* smart_home_settings_alloc(void) {
@@ -212,7 +189,7 @@ static SmartHomeSettings* smart_home_settings_alloc(void) {
     }
     instance->status_ack = furi_record_open(RECORD_MATTER_SETTINGS_STATUS_ACK);
 
-    smart_home_settings_set_initial_scenes(instance);
+    scene_manager_next_scene(instance->scene_manager, SceneIdMain);
 
     return instance;
 }

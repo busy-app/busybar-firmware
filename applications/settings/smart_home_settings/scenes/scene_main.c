@@ -77,6 +77,32 @@ static void smart_home_scene_main_on_exit(void* context) {
     });
 }
 
+static void smart_home_scene_main_entrer_matter(SmartHomeSettings* app) {
+    MatterCommissionedFabrics fabrics;
+    if(matter_get_commissioned_fabrics(app->matter, &fabrics) != MatterStatusOk) {
+        scene_manager_next_scene(app->scene_manager, SceneIdWrecked);
+        return;
+    }
+
+    scene_manager_next_scene(app->scene_manager, SceneIdMatter);
+    with_gui(app->gui, { nav_bar_push_location(app->back_nav_bar, "MATTER"); });
+
+    if(fabrics.last_status == MatterCommissioningStatusStarted) {
+        scene_manager_next_scene(app->scene_manager, SceneIdMatterCommissionStart);
+    }
+
+    bool user_seen_current_status = app->status_ack->user_knowledge_timestamp >=
+                                    fabrics.last_status_at;
+
+    if(!user_seen_current_status) {
+        if(fabrics.last_status == MatterCommissioningStatusComplete) {
+            scene_manager_next_scene(app->scene_manager, SceneIdMatterCommissionDone);
+        } else if(fabrics.last_status == MatterCommissioningStatusFailed) {
+            scene_manager_next_scene(app->scene_manager, SceneIdMatterCommissionFail);
+        }
+    }
+}
+
 static bool smart_home_scene_main_on_event(const SceneManagerEvent* event, void* context) {
     furi_assert(context);
 
@@ -89,8 +115,7 @@ static bool smart_home_scene_main_on_event(const SceneManagerEvent* event, void*
                 scene_manager_get_scene_data(app->scene_manager, SceneIdMain);
 
             if(scene->menu_idx == SceneSubmenuIndexMatter) {
-                with_gui(app->gui, { nav_bar_push_location(app->back_nav_bar, "MATTER"); });
-                scene_manager_next_scene(app->scene_manager, SceneIdMatter);
+                smart_home_scene_main_entrer_matter(app);
             } else if(scene->menu_idx == SceneSubmenuIndexHomeAssistant) {
                 with_gui(app->gui, {
                     nav_bar_push_location(app->back_nav_bar, "HOME ASSISTANT");
