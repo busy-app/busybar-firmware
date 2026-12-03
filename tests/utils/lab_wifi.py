@@ -13,7 +13,7 @@ from uuid import uuid4
 import allure
 import requests
 
-from clients.api import StorageAPI, SystemAPI, WifiAPI, WifiStatusResponse
+from clients.api import StorageAPI, SystemAPI, WifiAPI, WifiIpConfig, WifiStatusResponse
 from clients.mikrotik import MikroTik
 from utils.wifi_helpers import LabWifiNetwork, ensure_disconnected
 
@@ -25,6 +25,7 @@ _PROFILE_DIR = "/ext/apps_data/wifi"
 _PROFILE_NAME = "settings.json"
 _PROFILE_PATH = f"{_PROFILE_DIR}/{_PROFILE_NAME}"
 _RECONNECT_TIMEOUT_SECONDS = 45
+_ONLINE_STATES = ("connected", "connecting", "reconnecting")
 # Saved profile security names mapped to the HTTP API names.
 _PROFILE_SECURITY = {
     "open": "Open", "wpa": "WPA", "wpa2": "WPA2", "wep": "WEP",
@@ -102,6 +103,23 @@ def _find_credentials(node: object) -> dict | None:
     return None
 
 
+def _saved_ip_config(settings: dict) -> WifiIpConfig:
+    values = settings.get("values", settings)
+    config = values.get("ip_config") if isinstance(values, dict) else None
+    if not isinstance(config, dict) or config.get("management") != "static":
+        return WifiIpConfig()
+
+    ipv4 = config.get("ipv4")
+    if config.get("type", "v4") != "v4" or not isinstance(ipv4, dict):
+        raise ValueError("Saved Wi-Fi profile has no static IPv4 configuration")
+    return WifiIpConfig(
+        ip_method="static",
+        ip_address=ipv4["address"],
+        netmask=ipv4["mask"],
+        gateway=ipv4["gateway"],
+    )
+
+
 def _rejoin_saved_network(wifi_api: WifiAPI, profile: bytes) -> None:
     """Best effort: put the live link back on the network the DUT started on."""
     try:
@@ -115,11 +133,17 @@ def _rejoin_saved_network(wifi_api: WifiAPI, profile: bytes) -> None:
         logger.warning("Saved Wi-Fi profile has no usable network; the DUT stays disconnected")
         return
     try:
+        ip_config = _saved_ip_config(settings)
+    except (KeyError, ValueError):
+        logger.warning("Saved Wi-Fi profile has invalid static IPv4 settings; the DUT stays disconnected")
+        return
+    try:
         response = wifi_api.connect(
             credentials["ssid"],
             credentials.get("passphrase", ""),
             security=security,
             timeout=_RECONNECT_TIMEOUT_SECONDS,
+            ip_config=ip_config,
         )
     except requests.RequestException as error:
         logger.warning("Could not rejoin the saved Wi-Fi network: %s", type(error).__name__)
@@ -140,40 +164,56 @@ def _profile_differs(wifi_api: WifiAPI, original: bytes | None) -> bool:
 
 def _remove_test_profile(wifi_api: WifiAPI, storage_api: StorageAPI) -> None:
     """Remove the profile the tests created on a DUT that started without one."""
-    try:
-        present = _read_wifi_profile(wifi_api) is not None
-    except (requests.RequestException, RuntimeError):
-        # Unknown state: try to remove anyway, a missing file answers HTTP 400.
-        response = storage_api.remove_raw(_PROFILE_PATH)
-        if response.status_code != 200:
-            logger.warning("Removing the test Wi-Fi profile returned HTTP %s", response.status_code)
+    response = storage_api.remove_raw(_PROFILE_PATH)
+    if response.status_code == 400 and _read_wifi_profile(wifi_api) is None:
         return
-    if present:
-        storage_api.remove_raw(_PROFILE_PATH).raise_for_status()
+    response.raise_for_status()
+
+
+def _same_live_connection(initial: WifiStatusResponse, current: WifiStatusResponse) -> bool:
+    if current.state != "connected" or not current.ssid or current.ssid != initial.ssid:
+        return False
+    if initial.ip_config is None or current.ip_config is None:
+        return True
+    if initial.ip_config.ip_method != current.ip_config.ip_method:
+        return False
+    return (
+        initial.ip_config.ip_method != "static"
+        or initial.ip_config.address == current.ip_config.address
+    )
 
 
 @contextmanager
 def preserve_wifi_profile(wifi_api: WifiAPI) -> Iterator[None]:
-    """Keep the saved boot-time profile while tests change the live connection."""
+    """Restore the saved boot profile and live connection after the tests."""
     transport = SystemAPI(wifi_api.session, wifi_api.base_url).get_transport().type
     assert transport == "usb", (
         f"Expected USB for BusyBar management at {wifi_api.base_url}, got {transport!r}"
     )
     original = _read_wifi_profile(wifi_api)
-    initial_status: WifiStatusResponse = wifi_api.get_status()
-    was_online = initial_status.state in ("connected", "connecting", "reconnecting")
+    initial_status = wifi_api.get_status()
+    was_online = initial_status.state in _ONLINE_STATES
     try:
         yield
     finally:
-        if _profile_differs(wifi_api, original):
-            with allure.step("Restore the BusyBar saved Wi-Fi profile"):
-                storage_api = StorageAPI(wifi_api.session, wifi_api.base_url)
-                try:
-                    ensure_disconnected(wifi_api)
+        with allure.step("Restore the BusyBar Wi-Fi connection and saved profile"):
+            restore_profile = _profile_differs(wifi_api, original)
+            try:
+                status = wifi_api.get_status()
+                restore_connection = (
+                    not _same_live_connection(initial_status, status)
+                    if was_online
+                    else status.state in _ONLINE_STATES
+                )
+                if restore_connection:
+                    # Connecting and disconnecting can both rewrite the profile.
+                    restore_profile = True
+                    ensure_disconnected(wifi_api, initial_status=status)
                     if original is not None and was_online:
                         _rejoin_saved_network(wifi_api, original)
-                finally:
-                    # Write last so the saved profile is byte-identical to the original.
+            finally:
+                if restore_profile:
+                    storage_api = StorageAPI(wifi_api.session, wifi_api.base_url)
                     if original is not None:
                         storage_api.write(_PROFILE_PATH, original).raise_for_status()
                     else:

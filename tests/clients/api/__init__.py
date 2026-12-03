@@ -40,6 +40,7 @@ from .system import (
 from .wifi import (
     WifiAPI,
     WifiConnectRequest,
+    WifiIpConfig,
     WifiNetwork,
     WifiNetworksResponse,
     WifiResultResponse,
@@ -179,6 +180,7 @@ __all__ = [
     "WifiNetworksResponse",
     "WifiResultResponse",
     "WifiConnectRequest",
+    "WifiIpConfig",
     "StorageAPI",
     "StorageStatusResponse",
     "StorageItem",

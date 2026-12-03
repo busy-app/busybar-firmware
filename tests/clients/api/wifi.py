@@ -14,7 +14,7 @@ from typing import Literal
 
 import allure
 import requests
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from .base import BaseAPI
 
@@ -106,9 +106,9 @@ class WifiIpConfig(BaseModel):
     """IP configuration for WiFi connection."""
 
     ip_method: Literal["dhcp", "static"] = "dhcp"
-    ip_address: str | None = None
+    ip_address: str | None = Field(default=None, serialization_alias="address")
     gateway: str | None = None
-    netmask: str | None = None
+    netmask: str | None = Field(default=None, serialization_alias="mask")
     dns: str | None = None
 
 
@@ -150,6 +150,8 @@ class WifiAPI(BaseAPI):
         security: WifiSecurityMethod = "WPA2",
         ip_method: str = "dhcp",
         timeout: float = 30,
+        *,
+        ip_config: WifiIpConfig | None = None,
     ) -> requests.Response:
         """
         Connect to a WiFi network.
@@ -160,6 +162,7 @@ class WifiAPI(BaseAPI):
             security: Security type (default WPA2)
             ip_method: IP configuration method (dhcp or static)
             timeout: Request timeout in seconds
+            ip_config: Complete IP configuration, overriding ip_method when provided
 
         Returns:
             Raw response (may return 200 or 400 depending on network availability)
@@ -168,13 +171,13 @@ class WifiAPI(BaseAPI):
             ssid=ssid,
             password=password,
             security=security,
-            ip_config=WifiIpConfig(ip_method=ip_method),
+            ip_config=ip_config if ip_config is not None else WifiIpConfig(ip_method=ip_method),
         )
         # The generic raw API client attaches the request body to Allure.
         with allure.step("POST /api/wifi/connect"):
             response = self.session.post(
                 f"{self.base_url}/api/wifi/connect",
-                json=req.model_dump(exclude_none=True),
+                json=req.model_dump(exclude_none=True, by_alias=True),
                 timeout=timeout,
             )
             self._attach_response(response)
