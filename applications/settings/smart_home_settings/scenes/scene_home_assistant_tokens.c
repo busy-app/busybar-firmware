@@ -75,6 +75,12 @@ static void smart_home_scene_home_assistant_tokens_on_enter(void* context) {
 
     smart_home_scene_home_assistant_tokens_init_entries(scene);
 
+    if(EntryArray_empty_p(scene->entries)) {
+        with_gui(app->gui, { nav_bar_pop_location(app->back_nav_bar); });
+        scene_manager_previous_scene(app->scene_manager);
+        return;
+    }
+
     with_gui(app->gui, {
         widget_set_visible(nav_bar_get_base(app->back_nav_bar), true);
 
@@ -110,7 +116,9 @@ static void smart_home_scene_home_assistant_tokens_on_exit(void* context) {
 
     with_gui(app->gui, {
         for(GuiDisplayId display = 0; display < GuiDisplayIdMax; display++) {
-            submenu_free(scene->submenus[display]);
+            if(scene->submenus[display]) {
+                submenu_free(scene->submenus[display]);
+            }
         }
     });
     EntryArray_clear(scene->entries);
