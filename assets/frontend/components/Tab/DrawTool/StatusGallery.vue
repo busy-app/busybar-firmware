@@ -357,23 +357,27 @@ function getStatusThemeMenuItem (statusName: string): DropdownMenuItem {
   };
 }
 
-function getStatusMenuItems (statusName: string): DropdownMenuItem[] {
+function getStatusMenuItems (statusName: string): DropdownMenuItem[][] {
   return [
-    getStatusThemeMenuItem(statusName),
-    ...createStatusDownloadMenuItems(getStatusFileKind(statusName) === 'animation', {
-      download: () => dts.downloadStatusFile(statusName),
-      downloadGif: () => dts.downloadStatusAsGif(statusName)
-    }),
-    {
-      label: 'Delete',
-      icon: 'i-bi-trash',
-      color: 'error',
-      disabled: isThemeOperationRunning.value,
-      onClick: () => {
-        statusMenuOpenStates.value[statusName] = false;
-        openDeleteConfirmation([statusName]);
+    [
+      getStatusThemeMenuItem(statusName),
+      ...createStatusDownloadMenuItems(getStatusFileKind(statusName) === 'animation', {
+        download: () => dts.downloadStatusFile(statusName),
+        downloadGif: () => dts.downloadStatusAsGif(statusName)
+      })
+    ],
+    [
+      {
+        label: 'Delete',
+        icon: 'i-bi-trash',
+        disabled: isThemeOperationRunning.value,
+        ui: { itemLeadingIcon: 'mt-0' },
+        onClick: () => {
+          statusMenuOpenStates.value[statusName] = false;
+          openDeleteConfirmation([statusName]);
+        }
       }
-    }
+    ]
   ];
 }
 
