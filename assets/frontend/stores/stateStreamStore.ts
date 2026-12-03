@@ -272,6 +272,16 @@ export const useStateStreamStore = defineStore('stateStream', () => {
             screenStreamStore.currentFrame = update.frame;
           }
           break;
+        case 'appsState':
+          if (update.appsState?.detail) {
+            useAppQueueStore().applyOperationDetail(update.appsState.detail);
+          }
+          break;
+        case 'appsEvent':
+          if (update.appsEvent?.result) {
+            useAppQueueStore().applyOperationResult(update.appsEvent.result);
+          }
+          break;
         default:
           break;
       }
