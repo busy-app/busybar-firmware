@@ -10,6 +10,7 @@ extern const Scene smart_home_scene_matter_commission_done;
 extern const Scene smart_home_scene_matter_commission_fail;
 
 extern const Scene smart_home_scene_home_assistant;
+extern const Scene smart_home_scene_home_assistant_guide;
 extern const Scene smart_home_scene_home_assistant_tokens;
 extern const Scene smart_home_scene_home_assistant_revoke;
 
@@ -26,6 +27,7 @@ const Scene* const smart_home_scenes[SceneIdsCount] = {
     [SceneIdMatterCommissionFail] = &smart_home_scene_matter_commission_fail,
 
     [SceneIdHomeAssistant] = &smart_home_scene_home_assistant,
+    [SceneIdHomeAssistantGuide] = &smart_home_scene_home_assistant_guide,
     [SceneIdHomeAssistantTokens] = &smart_home_scene_home_assistant_tokens,
     [SceneIdHomeAssistantRevoke] = &smart_home_scene_home_assistant_revoke,
 

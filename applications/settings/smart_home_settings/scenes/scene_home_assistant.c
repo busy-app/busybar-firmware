@@ -113,8 +113,7 @@ static bool
                 scene_manager_get_scene_data(app->scene_manager, SceneIdHomeAssistant);
 
             if(scene->menu_idx == SceneSubmenuIndexSetupGuide) {
-                // scene_manager_next_scene(app->scene_manager, SceneIdHomeAssistantSetupGuide);
-                furi_crash();
+                scene_manager_next_scene(app->scene_manager, SceneIdHomeAssistantGuide);
             } else if(scene->menu_idx == SceneSubmenuIndexManageTokens) {
                 nav_bar_push_location(app->back_nav_bar, "MANAGE TOKENS");
                 scene_manager_next_scene(app->scene_manager, SceneIdHomeAssistantTokens);
