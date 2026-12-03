@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-#define RECORD_smart_home_settings_STATUS_ACK "smart_home_settings_status_ack"
+#define RECORD_MATTER_SETTINGS_STATUS_ACK "smart_home_settings_status_ack"
 
 typedef struct {
     time_t user_knowledge_timestamp;
