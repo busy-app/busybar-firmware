@@ -4,7 +4,8 @@
 #include <furi_hal_nvm.h>
 
 #include <desktop/desktop.h>
-#include <gui/modules/menu.h>
+#include <gui/modules/smenu.h>
+#include <gui/modules/smenu_item_rich.h>
 
 #include <js_app/js_app_registry.h>
 #include <js_app_launcher/js_app_launcher.h>
@@ -15,21 +16,21 @@
 ARRAY_DEF(AppIdArray, const char*, M_CSTR_DUP_OPLIST)
 
 typedef struct {
-    Menu* front_menu;
-    Menu* back_menu;
+    SMenu* front_menu;
+    SMenu* back_menu;
     AppIdArray_t app_ids;
 } AppsMenuSceneMain;
 
 typedef struct {
-    AppsMenu* instance;
     AppsMenuSceneMain* data;
     uint32_t next_item_idx;
 } AppsMenuSceneMainContext;
 
-static void apps_scene_setup_menu_callback(uint32_t index, void* context) {
-    furi_assert(context);
-    AppsMenu* instance = context;
-    apps_menu_send_custom_event(instance, index);
+static void apps_menu_scene_main_item_callback(SMenuItem* item) {
+    SMenu* menu = smenu_get_from_item(item);
+    AppsMenu* instance = widget_get_context(smenu_get_base(menu));
+
+    apps_menu_send_custom_event(instance, smenu_get_selected_item_index(menu));
 }
 
 static void app_menu_scene_main_js_app_list_callback(const JsAppInfo* info, void* context) {
@@ -48,32 +49,30 @@ static void app_menu_scene_main_js_app_list_callback(const JsAppInfo* info, void
         return;
     }
 
-    AppsMenu* instance = ctx->instance;
     AppsMenuSceneMain* data = ctx->data;
 
     const char* app_name = manifest_info->name;
     const JsAppPathInfo* paths = &info->path;
 
-    menu_add_item(
-        data->front_menu,
-        app_name,
-        NULL,
-        paths->icon.front,
-        ctx->next_item_idx,
-        apps_scene_setup_menu_callback,
-        instance);
+    SMenuItemRich* front_item = smenu_item_rich_alloc(smenu_get_base(data->front_menu));
+    smenu_item_rich_set_primary_text(front_item, app_name);
+    smenu_item_rich_set_primary_icon(front_item, paths->icon.front);
+    smenu_item_rich_set_arrow_enabled(front_item, false);
+    smenu_item_set_callback(
+        smenu_item_rich_get_base(front_item), apps_menu_scene_main_item_callback);
 
-    menu_add_item(
-        data->back_menu, app_name, NULL, paths->icon.back, ctx->next_item_idx, NULL, NULL);
+    SMenuItemRich* back_item = smenu_item_rich_alloc(smenu_get_base(data->back_menu));
+    smenu_item_rich_set_primary_text(back_item, app_name);
+    smenu_item_rich_set_primary_icon(back_item, paths->icon.back);
+    smenu_item_rich_set_arrow_enabled(back_item, false);
 
     AppIdArray_push_back(data->app_ids, manifest_info->id);
 
     ++ctx->next_item_idx;
 }
 
-static void apps_menu_scene_main_list_apps(AppsMenu* instance, AppsMenuSceneMain* data) {
+static void apps_menu_scene_main_list_apps(AppsMenuSceneMain* data) {
     AppsMenuSceneMainContext ctx = {
-        .instance = instance,
         .data = data,
         .next_item_idx = 0,
     };
@@ -99,14 +98,13 @@ static void apps_menu_scene_main_on_enter(void* context) {
         scene_manager_get_scene_data(instance->scene_manager, AppsMenuSceneIdMain);
 
     with_gui(instance->gui, {
-        data->front_menu = menu_alloc(instance->front_scene_window);
-        data->back_menu = menu_alloc(instance->back_scene_window);
+        data->front_menu = smenu_alloc(instance->front_scene_window, false);
+        widget_set_context(smenu_get_base(data->front_menu), instance);
+
+        data->back_menu = smenu_alloc(instance->back_scene_window, false);
 
         AppIdArray_init(data->app_ids);
-        apps_menu_scene_main_list_apps(instance, data);
-
-        widget_set_scrollbar_enabled(menu_get_base(data->front_menu), true);
-        widget_set_scrollbar_enabled(menu_get_base(data->back_menu), true);
+        apps_menu_scene_main_list_apps(data);
 
         widget_set_visible(nav_bar_get_base(instance->back_nav_bar), true);
     });
@@ -123,8 +121,8 @@ static void apps_menu_scene_main_on_exit(void* context) {
         scene_manager_get_scene_data(instance->scene_manager, AppsMenuSceneIdMain);
 
     with_gui(instance->gui, {
-        menu_free(data->front_menu);
-        menu_free(data->back_menu);
+        smenu_free(data->front_menu);
+        smenu_free(data->back_menu);
     });
 
     AppIdArray_clear(data->app_ids);
