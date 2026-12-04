@@ -48,7 +48,7 @@ def temporary_wifi_network(router: MikroTik) -> Iterator[LabWifiNetwork]:
     suffix = uuid4().hex[:12]
     ssid = f"BSB-{suffix}"
     passphrase = secrets.token_urlsafe(18)
-    with router.create_access_point(
+    with router.leased(), router.create_access_point(
         name=f"bsb-wifi-rest-{suffix}",
         radio=os.getenv("BSB_WIFI_RADIO") or "wifi2",
         bridge=os.getenv("BSB_WIFI_BRIDGE") or "bsb-lab",

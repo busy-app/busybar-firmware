@@ -88,8 +88,10 @@ Use `test_wifi_network` to control when the BusyBar connects,
 `connected_test_wifi` for a ready connection, and `wifi_external_base_url` for
 HTTP requests over Wi-Fi.
 
-After an interrupted run, check for `bsb-wifi-rest-*` APs with a
-`busybar-firmware/rest/` comment. Remove only APs from sessions that ended.
+Install the shared Lab Wi-Fi RouterOS watchdog before running these tests.
+Use the `tools/render_wifi_watchdog.py` installer from Flipper One System
+Testing. Pytest renews its lease every 20 seconds. If the test process stops,
+the router removes the lease's AP after its 90-second deadline.
 
 ## Running tests
 
