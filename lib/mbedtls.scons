@@ -22,6 +22,8 @@ env.Append(
 
 
 libenv = env.Clone(FW_LIB_NAME="mbedtls")
+if not env["DEBUG"] and not env["COMPACT"]:
+    libenv.Replace(OPTIMIZATION="-O2")
 libenv.ApplyLibFlags()
 
 libenv.AppendUnique(
