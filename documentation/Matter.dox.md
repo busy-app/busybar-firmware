@@ -12,7 +12,7 @@ standard before they changed it to Matter. `chip-tool` is a Matter network
 ("fabric") controller running on your computer. With it, you can issue low-level
 Matter commands to BUSY Bar and test its behavior.
 
-## Installing chip-tool
+## Installing chip-tool {#installing-chip-tool}
 On Linux (if you [have snapd](https://snapcraft.io/docs/installing-snapd/)):
 ```
 sudo snap install chip-tool
@@ -32,7 +32,7 @@ Wi-Fi connection using IPv6. This means that:
   - If the BUSY Bar and your PC are connected to different local networks,
     Matter won't work.
 
-### Obtaining your device's credentials
+### Obtaining your device's credentials {#obtaining-your-devices-credentials}
 Every Matter device ships with a set of unique credentials which have to be
 known in order to add it to a Matter network ("commission" into a "fabric").
 They're encoded in the device's QR code and manual pairing code. On BUSY Bar,
@@ -211,7 +211,7 @@ Matter supports subscriptions, i.e. automatic notifications about state changes.
 ```
 >>> onoff subscribe on-off 2 10 123 1
   # lots of output
-[1796373249.010] [128605:128635] [DMG] Subscription established in 175ms with SubscriptionID = 0x5aeaa893 MinInterval = 1s MaxInterval = 10s Peer = 01:000000000000007B
+[1796373249.010] [128605:128635] [DMG] Subscription established in 175ms with SubscriptionID = 0x5aeaa893 MinInterval = 2s MaxInterval = 10s Peer = 01:000000000000007B
   # a few more lines of output
 ```
 
@@ -263,7 +263,7 @@ the BUSY Bar will never be notified about the removal.
 
 These one-way removals are fine, but I prefer `pairing unpair 123` whenever I can.
 
-## Re-provisioning
+## Re-provisioning {#re-provisioning}
 If you have a BUSY Bar with an unsecured Si917 (all f21's and some f22's), you
 can re-provision its credentials, thus changing its passcode, manual code, QR
 code and other information. There's absolutely no need to do this complicated
