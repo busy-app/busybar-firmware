@@ -230,7 +230,7 @@ paths:
 schemas:
   ApplicationName:
     type: string
-    maxLength: 32
+    maxLength: 63
     pattern: "^[a-zA-Z0-9._-]+$"
     example: "my_app"
 
