@@ -74,23 +74,19 @@ static void smart_home_settings_event_queue_callback(FuriEventLoopObject* object
                 [AppEventMatterCommComplete] = SceneIdMatterCommissionDone,
                 [AppEventMatterCommFail] = SceneIdMatterCommissionFail,
             };
-            uint32_t current_scene = scene_manager_get_current_scene_id(instance->scene_manager);
+            const uint32_t current_scene =
+                scene_manager_get_current_scene_id(instance->scene_manager);
+            const SceneId target_scene = event_to_scene[event];
             if(smart_home_settings_is_matter_pairing_scene(current_scene)) {
-                if(current_scene == SceneIdMatterPairing) {
-                    instance->is_pop_location_after_matter_pair = false;
-                }
-                scene_manager_replace_current_scene(
-                    instance->scene_manager, event_to_scene[event]);
+                scene_manager_replace_current_scene(instance->scene_manager, target_scene);
+            } else if(current_scene == SceneIdMatter) {
+                scene_manager_next_scene(instance->scene_manager, target_scene);
             } else {
-                instance->is_pop_location_after_matter_pair = true;
-                scene_manager_next_scene(instance->scene_manager, event_to_scene[event]);
-                if(current_scene != SceneIdMatter) {
-                    with_gui(instance->gui, {
-                        nav_bar_push_location(instance->back_nav_bar, "MATTER");
-                    });
-                } else {
-                    instance->is_pop_location_after_matter_pair = false;
-                }
+                with_gui(instance->gui, {
+                    nav_bar_push_location(instance->back_nav_bar, "MATTER");
+                });
+                const uint32_t scene_ids[] = {SceneIdMatter, target_scene};
+                scene_manager_next_scenes(instance->scene_manager, scene_ids, COUNT_OF(scene_ids));
             }
         } else if(event == AppEventRequiredWifiNotAvailable) {
             desktop_replace_current_app(instance->desktop, WIFI_SETTINGS_APP, NULL);
@@ -170,7 +166,6 @@ static SmartHomeSettings* smart_home_settings_alloc(void) {
 
     instance->wifi = furi_record_open(RECORD_WIFI);
 
-    instance->is_pop_location_after_matter_pair = false;
     instance->token_short_id = NULL;
 
     with_gui(instance->gui, {

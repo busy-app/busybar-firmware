@@ -55,9 +55,6 @@ static bool smart_home_scene_matter_commission_fail_on_event(
     bool consumed = false;
 
     if(event->type == SceneManagerEventTypeBack) {
-        if(app->is_pop_location_after_matter_pair) {
-            with_gui(app->gui, { nav_bar_pop_location(app->back_nav_bar); });
-        }
         smart_home_settings_exit_if_last(app);
     }
 

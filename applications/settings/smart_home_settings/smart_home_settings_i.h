@@ -77,7 +77,6 @@ typedef struct {
     NavBar* back_nav_bar;
     Widget* back_scene_window;
 
-    bool is_pop_location_after_matter_pair;
     FuriString* token_short_id;
 } SmartHomeSettings;
 
