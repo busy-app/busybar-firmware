@@ -1,7 +1,4 @@
-"""MikroTik Wi-Fi operations over RouterOS REST.
-
-Ported from flipperone-system-testing at 99c07f3.
-"""
+"""MikroTik Wi-Fi operations over RouterOS REST."""
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
@@ -40,19 +37,20 @@ class AccessPoint:
 
 
 class MikroTik:
-    """Manage Wi-Fi access points and provide REST transport for router workflows."""
+    """RouterOS REST client for Wi-Fi tests."""
 
     def __init__(self, url: str, *, username: str, password: str, timeout: float = 10,
                  verify: bool | SSLContext = True, transport: httpx.BaseTransport | None = None):
-        self._url = httpx.URL(url)
+        url = httpx.URL(url)
         if (
-            self._url.scheme != 'https'
-            or not self._url.host
-            or self._url.path.rstrip('/') not in ('', '/rest')
-            or self._url.userinfo or self._url.query or self._url.fragment
+            url.scheme != 'https'
+            or not url.host
+            or url.path.rstrip('/') not in ('', '/rest')
+            or url.userinfo or url.query or url.fragment
         ):
             raise ValueError('Use an HTTPS router URL with an optional /rest suffix')
         self._client = httpx.Client(
+            base_url=url.copy_with(path='/rest/'),
             auth=(username, password), timeout=timeout, verify=verify, transport=transport,
             trust_env=False,
         )
@@ -166,7 +164,6 @@ class MikroTik:
             self._remove_owned_with_retry(menu, owner)
 
     def _remove_owned_with_retry(self, menu: str, owner: str, attempts: int = 3) -> None:
-        # Search by ownership even if a write completed without a reply.
         for attempt in range(1, attempts + 1):
             try:
                 return self.remove_owned(menu, owner)
@@ -176,10 +173,19 @@ class MikroTik:
                 sleep(attempt)
 
     def remove_owned(self, menu: str, owner: str) -> None:
+        if self._lease_id is not None:
+            self._lease_request('remove-owned', menu=menu, resource=self._resource_id(owner))
+            return
         records = self.get(menu, params={'comment': owner, '.proplist': '.id,comment'})
         for record in records:
             if record.get('comment') == owner:
                 self.delete(f"{menu}/{record['.id']}")
+
+    def _resource_id(self, owner: str) -> str:
+        scope, _, resource = owner.rpartition('/')
+        if scope != f'{LEASE_OWNER_PREFIX}{self._lease_id}':
+            raise RuntimeError('MikroTik resource does not belong to this Wi-Fi lease')
+        return resource
 
     def get(self, path: str, *, params: Mapping[str, str] | None = None) -> dict | list:
         return self._request('GET', path, params=params)
@@ -189,10 +195,7 @@ class MikroTik:
             return self._request('PUT', path, fields=fields)
         settings = dict(fields)
         owner = settings.pop('comment', None)
-        prefix = f'{LEASE_OWNER_PREFIX}{self._lease_id}/'
-        if owner is not None and not owner.startswith(prefix):
-            raise RuntimeError('MikroTik resource does not belong to this Wi-Fi lease')
-        resource = owner.removeprefix(prefix) if owner is not None else uuid4().hex
+        resource = uuid4().hex if owner is None else self._resource_id(owner)
         reply = self._lease_request('create', menu=path, fields=settings, resource=resource)
         return {'.id': reply['id']}
 
@@ -217,6 +220,7 @@ class MikroTik:
         if operation not in ('acquire', 'release'):
             self._check_lease()
         deadline = monotonic() + LEASE_REQUEST_TIMEOUT
+        # The watchdog reads commands from script records and replies in their comments.
         message = self._request('PUT', LEASE_REQUEST_MENU, timeout=2, fields={
             'name': 'fo-wifi-request-' + uuid4().hex,
             'comment': 'pending/',
@@ -225,26 +229,26 @@ class MikroTik:
         })
         path = LEASE_REQUEST_MENU + '/' + message['.id']
         while monotonic() < deadline:
-            row = self._request('GET', path, params={'.proplist': 'comment'}, timeout=2)
-            status = row['comment']
-            if status.startswith('done/'):
-                reply = json.loads(status.split('/', 2)[2])
-                with suppress(httpx.HTTPError):
-                    self._request('DELETE', path, timeout=2)
-                if not reply['ok']:
-                    raise RuntimeError('MikroTik ' + operation + ': ' + reply['error'])
-                return reply
-            sleep(0.1)
+            status = self._request('GET', path, params={'.proplist': 'comment'}, timeout=2)['comment']
+            if not status.startswith('done/'):
+                sleep(0.1)
+                continue
+            reply = json.loads(status.split('/', 2)[2])
+            with suppress(httpx.HTTPError):
+                self._request('DELETE', path, timeout=2)
+            if not reply['ok']:
+                raise RuntimeError(f"MikroTik {operation}: {reply['error']}")
+            return reply
         raise RuntimeError('MikroTik Wi-Fi lease watchdog did not answer ' + operation)
 
     def _check_lease(self):
-        if self._lease_id is not None and monotonic() + LEASE_REQUEST_TIMEOUT >= self._lease_deadline:
+        if self._lease_id is not None and monotonic() >= self._lease_deadline:
             raise RuntimeError('MikroTik Wi-Fi lease renewal is no longer confirmed')
 
     def _extend_lease(self, operation):
         started = monotonic()
         self._lease_request(operation, ttl=LEASE_TTL)
-        self._lease_deadline = started + LEASE_TTL
+        self._lease_deadline = started + LEASE_TTL - LEASE_REQUEST_TIMEOUT
 
     def _heartbeat(self, stopped):
         delay = HEARTBEAT_SECONDS
@@ -252,16 +256,17 @@ class MikroTik:
             try:
                 self._extend_lease('renew')
             except (RuntimeError, httpx.HTTPError):
-                if monotonic() + LEASE_REQUEST_TIMEOUT >= self._lease_deadline:
+                if monotonic() >= self._lease_deadline:
                     return
                 delay = 2
             else:
                 delay = HEARTBEAT_SECONDS
 
     def _request(self, method, path, *, params=None, fields=None, **options):
-        url = self._url.copy_with(path='/rest/' + path.strip('/'))
+        url = httpx.URL(path='/' + path.strip('/'))
         response = self._client.request(
-            method, url, params=params, json=dict(fields) if fields is not None else None, **options,
+            method, url, params=params,
+            json=dict(fields) if fields is not None else None, **options,
         )
         response.raise_for_status()
         return response.json() if response.content else None
