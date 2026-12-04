@@ -5,7 +5,7 @@ import tempfile
 import time
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Iterator, Optional
+from typing import Iterator, Optional, cast
 
 import allure
 import pytest
@@ -30,7 +30,7 @@ from utils.lab_wifi import (
     temporary_wifi_network,
 )
 from utils.testops_metadata import case_labels, case_metadata
-from utils.wifi_helpers import connect_to_test_network_or_fail, wifi_external_url
+from utils.wifi_helpers import LabWifiNetwork, connect_to_test_network_or_fail, wifi_external_url
 
 # API client imports
 from clients.api import (
@@ -48,6 +48,7 @@ from clients.api import (
     SmartHomeAPI,
     AppsAPI,
 )
+from clients.api.wifi import WifiSecurityMethod
 from clients.cli import SimpleCLIConnection
 from config.config import Config
 
@@ -748,25 +749,46 @@ def wifi_api(api_factory):
     return api_factory(WifiAPI)
 
 
-@pytest.fixture(scope="session")
-def test_wifi_network(web_base_url):
-    """Allocate one test AP for this BusyBar session and restore its saved profile."""
-    missing = [name for name in REST_ENV if not os.getenv(name)]
+def _require_wifi_settings(*names: str) -> None:
+    missing = [name for name in names if not os.getenv(name)]
     if missing:
-        message = "MikroTik Wi-Fi configuration is missing: " + ", ".join(missing)
+        message = "Wi-Fi configuration is missing: " + ", ".join(missing)
         if os.getenv("GITHUB_ACTIONS") == "true":
             pytest.fail(message)
         pytest.skip(message)
 
-    with open_wifi_router() as router, _open_web_session() as session:
-        wifi_api = WifiAPI(session, web_base_url)
-        with temporary_wifi_network(router) as network, preserve_wifi_profile(wifi_api):
-            yield network
+
+@pytest.fixture(scope="session")
+def test_wifi_network(web_base_url):
+    """Use the lab's existing Wi-Fi network and restore the saved profile at session end."""
+    security = cast(WifiSecurityMethod, os.getenv("WIFI_SECURITY") or "WPA2")
+    if security != "Open":
+        _require_wifi_settings("WIFI_PASSWORD")
+    network = LabWifiNetwork(
+        ssid=os.getenv("WIFI_SSID") or "BusyBar-Lab",
+        bssid=None,
+        passphrase=os.getenv("WIFI_PASSWORD", ""),
+        security=security,
+    )
+    with _open_web_session() as session, preserve_wifi_profile(WifiAPI(session, web_base_url)):
+        yield network
+
+
+@pytest.fixture
+def temporary_test_wifi_network(wifi_api):
+    """Create an additional AP for the requesting test and restore the previous link."""
+    _require_wifi_settings(*REST_ENV)
+    with (
+        open_wifi_router() as router,
+        temporary_wifi_network(router) as network,
+        preserve_wifi_profile(wifi_api),
+    ):
+        yield network
 
 
 @pytest.fixture
 def connected_test_wifi(wifi_api, test_wifi_network):
-    with allure.step("Connect BusyBar to the MikroTik test AP"):
+    with allure.step(f"Connect BusyBar to {test_wifi_network.ssid!r}"):
         return connect_to_test_network_or_fail(wifi_api, test_wifi_network)
 
 

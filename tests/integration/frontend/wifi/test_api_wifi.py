@@ -100,7 +100,7 @@ class TestWifiAPI:
         """Test GET /api/wifi/networks endpoint"""
         ensure_disconnected(wifi_api)
         response = wait_for(
-            f"MikroTik test SSID {test_wifi_network.ssid!r} to appear in a scan",
+            f"test SSID {test_wifi_network.ssid!r} to appear in a scan",
             lambda: wifi_api.get_networks(timeout=10),
             lambda scan: any(network.ssid == test_wifi_network.ssid for network in scan.networks),
             timeout=20,
@@ -111,11 +111,12 @@ class TestWifiAPI:
     @pytest.mark.api
     @pytest.mark.frontend
     @pytest.mark.regression
-    def test_api_wifi_connect_invalid(self, wifi_api: WifiAPI, test_wifi_network):
+    @pytest.mark.usefixtures("test_wifi_network")
+    def test_api_wifi_connect_invalid(self, wifi_api: WifiAPI):
         """Test POST /api/wifi/connect with an absent SSID."""
         ensure_disconnected(wifi_api)
         response = wifi_api.connect(
-            ssid=f"{test_wifi_network.ssid}-missing",
+            ssid=f"BSB-missing-{uuid.uuid4().hex[:12]}",
             password="wrongpassword",
             timeout=30,
         )
@@ -132,6 +133,17 @@ class TestWifiAPI:
         """Test POST /api/wifi/disconnect endpoint"""
         wifi_api.disconnect()
         wait_for_wifi_state(wifi_api, ["disconnected"], timeout=20)
+
+    @allure.title("Switch between the lab network and a temporary Wi-Fi AP")
+    @pytest.mark.api
+    @pytest.mark.frontend
+    @pytest.mark.regression
+    @pytest.mark.usefixtures("connected_test_wifi")
+    def test_api_wifi_switch_networks(self, wifi_api, test_wifi_network, temporary_test_wifi_network):
+        with allure.step(f"Switch to temporary AP {temporary_test_wifi_network.ssid!r}"):
+            connect_to_test_network_or_fail(wifi_api, temporary_test_wifi_network)
+        with allure.step(f"Switch back to {test_wifi_network.ssid!r}"):
+            connect_to_test_network_or_fail(wifi_api, test_wifi_network)
 
     @allure.title("WiFi regression: access key auth works over Wi-Fi API")
     @pytest.mark.api
@@ -263,11 +275,10 @@ class TestWifiFetch:
     @pytest.mark.frontend
     @pytest.mark.regression
     def test_wifi_status_after_connect(self, wifi_api, test_wifi_network, connected_test_wifi):
-        with allure.step("Read Wi-Fi status after connecting to the managed AP"):
+        with allure.step("Read Wi-Fi status after connecting to the lab network"):
             status = wifi_api.get_status()
             assert test_wifi_network.matches(status), (
-                f"Expected a connected link to {test_wifi_network.ssid!r} "
-                f"({test_wifi_network.bssid}), got {status!r}"
+                f"Expected a connected link to {test_wifi_network.ssid!r}, got {status!r}"
             )
             assert status.ip_config == connected_test_wifi.ip_config, (
                 f"Expected Wi-Fi address to stay at {connected_test_wifi.ip_config!r}, "

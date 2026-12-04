@@ -1,4 +1,4 @@
-"""Temporary RouterOS access points for BusyBar integration tests."""
+"""Temporary RouterOS access points and BusyBar Wi-Fi profile restoration."""
 
 import base64
 import json
@@ -157,7 +157,6 @@ def _profile_differs(wifi_api: WifiAPI, original: bytes | None) -> bool:
     try:
         return _read_wifi_profile(wifi_api) != original
     except (requests.RequestException, RuntimeError) as error:
-        # The temporary AP is removed after this fixture, so restore regardless.
         logger.warning("Could not read the saved Wi-Fi profile: %s", type(error).__name__)
         return True
 

@@ -15,7 +15,7 @@ import allure
 from requests.exceptions import ReadTimeout
 
 from clients.api import APIError, WifiAPI, WifiStatusResponse
-from clients.api.wifi import WIFI_DISCONNECT_TIMEOUT_SECONDS
+from clients.api.wifi import WIFI_DISCONNECT_TIMEOUT_SECONDS, WifiSecurityMethod
 from clients.cli import SimpleCLIConnection
 from utils.wait import wait_for, wait_for_stable
 
@@ -80,14 +80,15 @@ class FetchRecoveryError(AssertionError):
 @dataclass(frozen=True)
 class LabWifiNetwork:
     ssid: str
-    bssid: str
+    bssid: str | None
     passphrase: str = field(repr=False)
+    security: WifiSecurityMethod = "WPA2"
 
     def matches(self, status: WifiStatusResponse) -> bool:
         return (
             status.state == "connected"
             and status.ssid == self.ssid
-            and (status.bssid or "").lower() == self.bssid
+            and (self.bssid is None or (status.bssid or "").lower() == self.bssid)
         )
 
 
@@ -128,9 +129,10 @@ def wait_for_wifi_link_stable(
     *,
     network: LabWifiNetwork,
 ) -> WifiStatusResponse:
-    """Wait for the managed AP and a stable usable IPv4 address."""
+    """Wait for the expected network and a stable usable IPv4 address."""
+    target = f"{network.ssid!r} ({network.bssid})" if network.bssid else repr(network.ssid)
     return wait_for_stable(
-        f"Wi-Fi link to {network.ssid!r} ({network.bssid}) with a stable IPv4 address",
+        f"Wi-Fi link to {target} with a stable IPv4 address",
         wifi_api.get_status,
         _usable_ipv4_address,
         predicate=lambda status: network.matches(status) and _usable_ipv4_address(status) is not None,
@@ -177,7 +179,7 @@ def connect_to_test_network_or_fail(
     network: LabWifiNetwork,
     timeout: float = 75,
 ) -> WifiStatusResponse:
-    """Join the managed AP and confirm its identity and DHCP link."""
+    """Join the requested network and confirm its identity and DHCP link."""
     deadline = time.monotonic() + timeout
     status = wait_for(
         "Wi-Fi service to initialize",
@@ -194,7 +196,7 @@ def connect_to_test_network_or_fail(
         )
         remaining = deadline - time.monotonic()
         assert remaining > 0, f"Wi-Fi connect budget expired before joining {network.ssid!r}"
-        response = wifi_api.connect(network.ssid, network.passphrase, timeout=remaining)
+        response = wifi_api.connect(network.ssid, network.passphrase, security=network.security, timeout=remaining)
         already_connected = (
             response.status_code == 400 and "already connected" in response.text.lower()
         )
@@ -211,7 +213,7 @@ def connect_to_test_network_or_fail(
 
 
 def wifi_external_url(status: WifiStatusResponse, web_base_url: str) -> str:
-    """Build the external HTTP URL from a verified managed Wi-Fi link."""
+    """Build the external HTTP URL from a verified Wi-Fi link."""
     address = _usable_ipv4_address(status)
     assert address and not address.is_loopback and str(address) != urlsplit(web_base_url).hostname, (
         f"Expected a Wi-Fi address separate from {web_base_url}, got {address!r}"

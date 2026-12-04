@@ -8,7 +8,7 @@ over WiFi only, IPv6 — see README.md).
 Env:
     HA_URL     e.g. http://10.46.21.151     (unset → suite skips)
     HA_TOKEN   long-lived access token      (unset → suite skips)
-    BSB_WIFI_BRIDGE  RouterOS bridge shared with the Matter controller
+    WIFI_SSID  Wi-Fi network shared with the Matter controller (default: BusyBar-Lab)
 """
 
 from __future__ import annotations
