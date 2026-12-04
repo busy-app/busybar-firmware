@@ -1,5 +1,5 @@
 #include "matter_code_view.h"
-#include "../matter_settings_i.h"
+#include "../smart_home_settings_i.h"
 
 #include <gui/widget_i.h>
 

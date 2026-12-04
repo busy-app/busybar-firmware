@@ -1,4 +1,4 @@
-#include "../matter_settings_i.h"
+#include "../smart_home_settings_i.h"
 
 #include <gui/modules/status_view.h>
 
@@ -6,9 +6,9 @@ typedef struct {
     StatusView* statuses[GuiDisplayIdMax];
 } SettingsSceneWrecked;
 
-static void matter_scene_wrecked_on_enter(void* context) {
+static void smart_home_scene_wrecked_on_enter(void* context) {
     furi_assert(context);
-    MatterSettings* app = context;
+    SmartHomeSettings* app = context;
     SettingsSceneWrecked* scene = scene_manager_get_scene_data(app->scene_manager, SceneIdWrecked);
 
     Widget* const windows[GuiDisplayIdMax] = {
@@ -43,9 +43,9 @@ static void matter_scene_wrecked_on_enter(void* context) {
     });
 }
 
-static void matter_scene_wrecked_on_exit(void* context) {
+static void smart_home_scene_wrecked_on_exit(void* context) {
     furi_assert(context);
-    MatterSettings* app = context;
+    SmartHomeSettings* app = context;
     SettingsSceneWrecked* scene = scene_manager_get_scene_data(app->scene_manager, SceneIdWrecked);
 
     with_gui(app->gui, {
@@ -55,25 +55,25 @@ static void matter_scene_wrecked_on_exit(void* context) {
     });
 }
 
-static bool matter_scene_wrecked_on_event(const SceneManagerEvent* event, void* context) {
+static bool smart_home_scene_wrecked_on_event(const SceneManagerEvent* event, void* context) {
     furi_assert(context);
 
-    MatterSettings* app = context;
+    SmartHomeSettings* app = context;
     UNUSED(app);
     UNUSED(event);
 
     bool consumed = false;
 
     if(event->type == SceneManagerEventTypeBack) {
-        matter_settings_exit_if_last(app);
+        smart_home_settings_exit_if_last(app);
     }
 
     return consumed;
 }
 
-const Scene matter_scene_wrecked = {
-    .enter_callback = matter_scene_wrecked_on_enter,
-    .exit_callback = matter_scene_wrecked_on_exit,
-    .event_callback = matter_scene_wrecked_on_event,
+const Scene smart_home_scene_wrecked = {
+    .enter_callback = smart_home_scene_wrecked_on_enter,
+    .exit_callback = smart_home_scene_wrecked_on_exit,
+    .event_callback = smart_home_scene_wrecked_on_event,
     .data_size = sizeof(SettingsSceneWrecked),
 };

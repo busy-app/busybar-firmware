@@ -1,20 +1,20 @@
-#include "matter_settings_i.h"
-#include "scenes/matter_scenes.h"
+#include "smart_home_settings_i.h"
+#include "scenes/smart_home_scenes.h"
 #include <settings_helpers/app_desc.h>
 #include <settings_helpers/gui_params.h>
 
 // Time for the user to understand the status being shown to them
 #define USER_REACTION_TIME_MS 500
 
-void matter_settings_acknowledge_status(MatterStatusAck* status_ack) {
+void smart_home_settings_acknowledge_status(MatterStatusAck* status_ack) {
     furi_assert(status_ack);
     status_ack->user_knowledge_timestamp = furi_hal_rtc_get_timestamp_ms() - USER_REACTION_TIME_MS;
 }
 
-static bool matter_settings_thread_signal_callback(uint32_t signal, void* arg, void* context) {
+static bool smart_home_settings_thread_signal_callback(uint32_t signal, void* arg, void* context) {
     UNUSED(arg);
 
-    MatterSettings* instance = context;
+    SmartHomeSettings* instance = context;
 
     switch(signal) {
     case FuriSignalExit:
@@ -22,7 +22,7 @@ static bool matter_settings_thread_signal_callback(uint32_t signal, void* arg, v
         return true;
 
     case FuriSignalAboutToExit:
-        matter_settings_send_custom_event(instance, AppEventAboutToExit);
+        smart_home_settings_send_custom_event(instance, AppEventAboutToExit);
         return true;
 
     default:
@@ -30,12 +30,12 @@ static bool matter_settings_thread_signal_callback(uint32_t signal, void* arg, v
     }
 }
 
-static void matter_settings_input_queue_callback(FuriEventLoopObject* object, void* context) {
+static void smart_home_settings_input_queue_callback(FuriEventLoopObject* object, void* context) {
     UNUSED(object);
 
     furi_assert(context);
 
-    MatterSettings* instance = context;
+    SmartHomeSettings* instance = context;
 
     InputEvent event;
     while(furi_message_queue_get(instance->input_queue, &event, 0) == FuriStatusOk) {
@@ -47,23 +47,47 @@ static void matter_settings_input_queue_callback(FuriEventLoopObject* object, vo
     }
 }
 
-static void matter_settings_event_queue_callback(FuriEventLoopObject* object, void* context) {
+static bool smart_home_settings_is_matter_pairing_scene(uint32_t scene_id) {
+    switch(scene_id) {
+    case SceneIdMatterPairing:
+    case SceneIdMatterCommissionDone:
+    case SceneIdMatterCommissionFail:
+    case SceneIdMatterCommissionStart:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static void smart_home_settings_event_queue_callback(FuriEventLoopObject* object, void* context) {
     UNUSED(object);
 
     furi_assert(context);
 
-    MatterSettings* instance = context;
+    SmartHomeSettings* instance = context;
 
     uint32_t event;
     while(furi_message_queue_get(instance->event_queue, &event, 0) == FuriStatusOk) {
         if(event >= AppEventMatterCommStart && event <= AppEventMatterCommFail) {
             static const SceneId event_to_scene[] = {
-                [AppEventMatterCommStart] = SceneIdCommissionStart,
-                [AppEventMatterCommComplete] = SceneIdCommissionDone,
-                [AppEventMatterCommFail] = SceneIdCommissionFail,
+                [AppEventMatterCommStart] = SceneIdMatterCommissionStart,
+                [AppEventMatterCommComplete] = SceneIdMatterCommissionDone,
+                [AppEventMatterCommFail] = SceneIdMatterCommissionFail,
             };
-            scene_manager_replace_current_scene(instance->scene_manager, event_to_scene[event]);
-
+            const uint32_t current_scene =
+                scene_manager_get_current_scene_id(instance->scene_manager);
+            const SceneId target_scene = event_to_scene[event];
+            if(smart_home_settings_is_matter_pairing_scene(current_scene)) {
+                scene_manager_replace_current_scene(instance->scene_manager, target_scene);
+            } else if(current_scene == SceneIdMatter) {
+                scene_manager_next_scene(instance->scene_manager, target_scene);
+            } else {
+                with_gui(instance->gui, {
+                    nav_bar_push_location(instance->back_nav_bar, "MATTER");
+                });
+                const uint32_t scene_ids[] = {SceneIdMatter, target_scene};
+                scene_manager_next_scenes(instance->scene_manager, scene_ids, COUNT_OF(scene_ids));
+            }
         } else if(event == AppEventRequiredWifiNotAvailable) {
             desktop_replace_current_app(instance->desktop, WIFI_SETTINGS_APP, NULL);
 
@@ -73,11 +97,11 @@ static void matter_settings_event_queue_callback(FuriEventLoopObject* object, vo
     }
 }
 
-static bool matter_settings_gui_input_callback(const InputEvent* event, void* context) {
+static bool smart_home_settings_gui_input_callback(const InputEvent* event, void* context) {
     furi_assert(event);
     furi_assert(context);
 
-    MatterSettings* instance = context;
+    SmartHomeSettings* instance = context;
 
     bool consumed = false;
     if(event->type == InputTypeShort) {
@@ -94,11 +118,11 @@ static bool matter_settings_gui_input_callback(const InputEvent* event, void* co
     return consumed;
 }
 
-static void matter_settings_handle_matter_event(const void* message, void* context) {
+static void smart_home_settings_handle_matter_event(const void* message, void* context) {
     furi_check(message);
     furi_assert(context);
     const MatterEvent* event = message;
-    MatterSettings* app = context;
+    SmartHomeSettings* app = context;
 
     AppEvent our_event;
     bool do_send_event = false;
@@ -116,48 +140,21 @@ static void matter_settings_handle_matter_event(const void* message, void* conte
         do_send_event = true;
     }
 
-    if(do_send_event) matter_settings_send_custom_event(app, our_event);
+    if(do_send_event) smart_home_settings_send_custom_event(app, our_event);
 }
 
-static void matter_settings_set_initial_scenes(MatterSettings* app) {
-    furi_assert(app);
-
-    MatterCommissionedFabrics fabrics;
-    if(matter_get_commissioned_fabrics(app->matter, &fabrics) != MatterStatusOk) {
-        scene_manager_next_scene(app->scene_manager, SceneIdWrecked);
-        return;
-    }
-
-    scene_manager_next_scene(app->scene_manager, SceneIdMain);
-
-    if(fabrics.last_status == MatterCommissioningStatusStarted) {
-        scene_manager_next_scene(app->scene_manager, SceneIdCommissionStart);
-    }
-
-    bool user_seen_current_status = app->status_ack->user_knowledge_timestamp >=
-                                    fabrics.last_status_at;
-
-    if(!user_seen_current_status) {
-        if(fabrics.last_status == MatterCommissioningStatusComplete) {
-            scene_manager_next_scene(app->scene_manager, SceneIdCommissionDone);
-        } else if(fabrics.last_status == MatterCommissioningStatusFailed) {
-            scene_manager_next_scene(app->scene_manager, SceneIdCommissionFail);
-        }
-    }
-}
-
-static MatterSettings* matter_settings_alloc(void) {
-    MatterSettings* instance = malloc(sizeof(MatterSettings));
+static SmartHomeSettings* smart_home_settings_alloc(void) {
+    SmartHomeSettings* instance = malloc(sizeof(SmartHomeSettings));
 
     instance->event_loop = furi_event_loop_alloc();
     instance->input_queue = furi_message_queue_alloc(8, sizeof(InputEvent));
     instance->event_queue = furi_message_queue_alloc(8, sizeof(uint32_t));
     instance->scene_manager =
-        scene_manager_alloc(matter_scenes, COUNT_OF(matter_scenes), instance);
+        scene_manager_alloc(smart_home_scenes, COUNT_OF(smart_home_scenes), instance);
 
     instance->matter = furi_record_open(RECORD_MATTER);
     instance->matter_subscription = furi_pubsub_subscribe(
-        matter_get_pubsub(instance->matter), matter_settings_handle_matter_event, instance);
+        matter_get_pubsub(instance->matter), smart_home_settings_handle_matter_event, instance);
 
     instance->desktop = furi_record_open(RECORD_DESKTOP);
     instance->gui = furi_record_open(RECORD_GUI);
@@ -169,9 +166,11 @@ static MatterSettings* matter_settings_alloc(void) {
 
     instance->wifi = furi_record_open(RECORD_WIFI);
 
+    instance->token_short_id = NULL;
+
     with_gui(instance->gui, {
         GuiLayer* layer = gui_get_layer(instance->gui, GuiLayerIdMain);
-        gui_layer_add_input_callback(layer, matter_settings_gui_input_callback, instance);
+        gui_layer_add_input_callback(layer, smart_home_settings_gui_input_callback, instance);
 
         Widget* front_root = gui_layer_get_root_widget(layer, GuiDisplayIdFront);
         instance->front_scene_window = widget_alloc(front_root);
@@ -195,14 +194,14 @@ static MatterSettings* matter_settings_alloc(void) {
         instance->event_loop,
         instance->input_queue,
         FuriEventLoopEventIn,
-        matter_settings_input_queue_callback,
+        smart_home_settings_input_queue_callback,
         instance);
 
     furi_event_loop_subscribe_message_queue(
         instance->event_loop,
         instance->event_queue,
         FuriEventLoopEventIn,
-        matter_settings_event_queue_callback,
+        smart_home_settings_event_queue_callback,
         instance);
 
     if(!furi_record_exists(RECORD_MATTER_SETTINGS_STATUS_ACK)) {
@@ -210,17 +209,17 @@ static MatterSettings* matter_settings_alloc(void) {
     }
     instance->status_ack = furi_record_open(RECORD_MATTER_SETTINGS_STATUS_ACK);
 
-    matter_settings_set_initial_scenes(instance);
+    scene_manager_next_scene(instance->scene_manager, SceneIdMain);
 
     return instance;
 }
 
-static void matter_settings_free(MatterSettings* instance) {
+static void smart_home_settings_free(SmartHomeSettings* instance) {
     scene_manager_free(instance->scene_manager);
 
     with_gui(instance->gui, {
         GuiLayer* layer = gui_get_layer(instance->gui, GuiLayerIdMain);
-        gui_layer_remove_input_callback(layer, matter_settings_gui_input_callback);
+        gui_layer_remove_input_callback(layer, smart_home_settings_gui_input_callback);
 
         widget_free(instance->front_scene_window);
         flex_layout_free(instance->back_container);
@@ -244,10 +243,14 @@ static void matter_settings_free(MatterSettings* instance) {
     furi_message_queue_free(instance->input_queue);
     furi_event_loop_free(instance->event_loop);
 
+    if(instance->token_short_id) {
+        furi_string_free(instance->token_short_id);
+    }
+
     free(instance);
 }
 
-int32_t matter_settings_entry(void* arg) {
+int32_t smart_home_settings_entry(void* arg) {
     if(arg) {
         SettingsAppDescriptor* descriptor = arg;
 
@@ -259,24 +262,24 @@ int32_t matter_settings_entry(void* arg) {
         return 0;
     }
 
-    MatterSettings* instance = matter_settings_alloc();
+    SmartHomeSettings* instance = smart_home_settings_alloc();
     FuriThread* thread = furi_thread_get_current();
-    furi_thread_set_signal_callback(thread, matter_settings_thread_signal_callback, instance);
+    furi_thread_set_signal_callback(thread, smart_home_settings_thread_signal_callback, instance);
     furi_event_loop_run(instance->event_loop);
     furi_thread_set_signal_callback(thread, NULL, NULL);
-    matter_settings_free(instance);
+    smart_home_settings_free(instance);
 
     return 0;
 }
 
-void matter_settings_send_custom_event(MatterSettings* instance, uint32_t event) {
+void smart_home_settings_send_custom_event(SmartHomeSettings* instance, uint32_t event) {
     furi_assert(instance);
 
     furi_check(
         furi_message_queue_put(instance->event_queue, &event, FuriWaitForever) == FuriStatusOk);
 }
 
-bool matter_settings_check_wifi_connectivity(MatterSettings* instance) {
+bool smart_home_settings_check_wifi_connectivity(SmartHomeSettings* instance) {
     furi_assert(instance);
 
     bool is_connected = false;
@@ -288,13 +291,13 @@ bool matter_settings_check_wifi_connectivity(MatterSettings* instance) {
     } while(0);
 
     if(!is_connected) {
-        matter_settings_send_custom_event(instance, AppEventRequiredWifiNotAvailable);
+        smart_home_settings_send_custom_event(instance, AppEventRequiredWifiNotAvailable);
     }
 
     return is_connected;
 }
 
-bool matter_settings_exit_if_last(MatterSettings* instance) {
+bool smart_home_settings_exit_if_last(SmartHomeSettings* instance) {
     furi_assert(instance);
     if(!scene_manager_has_previous_scene(instance->scene_manager, SceneIdMain)) {
         desktop_replace_current_app(instance->desktop, MAIN_SETTINGS_APP, THIS_SETTINGS_APP);
