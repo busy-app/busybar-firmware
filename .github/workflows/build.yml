@@ -104,6 +104,22 @@ jobs:
               "${FILE_ARGS[@]}" \
               "${{ secrets.INDEXER_URL }}"/busybar-firmware/uploadfiles
 
+      - name: 'Upload build artifacts (update-indexer-dev)'
+        if: ${{ !github.event.pull_request.head.repo.fork && steps.build-fw.outcome == 'success' }}
+        uses: ./.github/actions/publish-artifacts
+        with:
+          project_name: busybar-firmware
+          artifacts_dir: ${{ steps.build-fw.outputs.artifact_path }}
+          branch_name: ${{ env.BRANCH_NAME }}
+          version_token: ${{ env.COMMIT_SHA }}
+          indexer_url: ${{ secrets.UPDATE_INDEXER_DEV_URL }}
+          indexer_token: ${{ secrets.UPDATE_INDEXER_DEV_TOKEN }}
+          s3_access_key_id: ${{ secrets.UPDATE_INDEXER_DEV_S3_ACCESS_KEY_ID }}
+          s3_secret_access_key: ${{ secrets.UPDATE_INDEXER_DEV_S3_SECRET_ACCESS_KEY }}
+          s3_endpoint_url: ${{ secrets.UPDATE_INDEXER_DEV_S3_ENDPOINT_URL }}
+          s3_bucket: ${{ secrets.UPDATE_INDEXER_DEV_S3_BUCKET }}
+        continue-on-error: true
+
       - name: Handle u5 map files
         if: ${{ !github.event.pull_request.head.repo.fork && steps.build-fw.outcome == 'success'  && matrix.target_spec == env.DEFAULT_TARGET_SPEC }}
         run: |
@@ -206,7 +222,7 @@ jobs:
       commit_sha: ${{ github.event.pull_request.head.sha || github.sha }}
       update_url: ${{ needs.build.outputs.update_url }}
       target: ${{ needs.build.outputs.bundle_target_spec }}
-      marker_filter: ''
+      marker_filter: 'all'
     secrets: inherit
 
   unit-test-build:

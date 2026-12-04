@@ -7,10 +7,18 @@
 #pragma once
 
 #include "js_app.h"
+#include <furi/core/string.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+typedef enum JsAppRegistryAppUninstallResult {
+    JsAppRegistryAppUninstallResultOk,
+    JsAppRegistryAppUninstallResultNotFound,
+    JsAppRegistryAppUninstallResultStorageError,
+    JsAppRegistryAppUninstallResultMax,
+} JsAppRegistryAppUninstallResult;
 
 /**
  * @brief Type for a callback to be invoked for each JavaScript application found.
@@ -42,6 +50,24 @@ void js_app_registry_list_apps(JsAppRegistryListCallback callback, void* context
  * @returns pointer to a JsApp instance associated with the found app, or @c NULL on failure
  */
 JsApp* js_app_registry_get_app(const char* app_id);
+
+/**
+ * @brief Validate app ID and get installation path for a JavaScript application by its ID.
+ *
+ * @see @c js_app_is_valid_id for more info on which IDs are considered valid
+ *
+ * @param[in] app_id zero-terminated string containing the desired application's ID
+ * @return path in filesystem or @c NULL if app_id is invalid
+ */
+FuriString* js_app_registry_get_app_path(const char* app_id);
+
+/**
+ * @brief Delete an installed JavaScript application.
+ *
+ * @param[in] app_id zero-terminated string containing the desired application's ID
+ * @return operation result
+ */
+JsAppRegistryAppUninstallResult js_app_registry_uninstall_app(const char* app_id);
 
 #ifdef __cplusplus
 }

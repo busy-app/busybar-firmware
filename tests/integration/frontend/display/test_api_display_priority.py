@@ -29,6 +29,10 @@ TestDrawBusyTimerTransitions
     Verifies the full priority lifecycle:
       active → draw-blocked → pause/stop → draw-still-blocked
 
+TestDeleteDisplayPriority
+    Named DELETE requests return 409 during active / paused BUSY and CUSTOM
+    timers. Unconditional clear succeeds; stopping the timer allows named clear.
+
 TestDrawDisplayLifecycle
     Draw + clear + redraw sequences; multiple concurrent app_ids.
 """
@@ -41,7 +45,8 @@ import allure
 import pytest
 import requests
 
-from clients.api import StreamingAPI
+from clients.api import BusyAPI, StreamingAPI
+from clients.api.busy import BusySnapshotData
 from clients.api.assets import (
     AssetsAPI,
     LOADER_MAX_PRIORITY,
@@ -56,6 +61,17 @@ from utils.busy_timer import (
     set_snapshot,
     wait_for_snapshot_type,
 )
+
+
+pytestmark = [
+    pytest.mark.bsb_metadata(
+        suite="Contract",
+        level="Component",
+        intent="Product",
+        interfaces=("Device API",),
+        transports=("LAN REST",),
+    ),
+]
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -283,7 +299,8 @@ def _eviction_probe_element(text: str) -> dict:
 # ---------------------------------------------------------------------------
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("Focus Sessions")
+@allure.feature("Priority rules")
 @allure.story("Display Priority – Validation")
 class TestDrawPriorityValidation:
     """
@@ -295,6 +312,7 @@ class TestDrawPriorityValidation:
     @allure.title("POST /api/display/draw – priority=0 → 400")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_priority_zero_rejected(self, assets_api: AssetsAPI):
         """
         Priority 0 violates the `if(priority <= 0) break` firmware check.
@@ -312,6 +330,7 @@ class TestDrawPriorityValidation:
     @allure.title("POST /api/display/draw – priority=-1 → 400")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_priority_negative_rejected(self, assets_api: AssetsAPI):
         """Negative priority values are invalid."""
         try:
@@ -323,6 +342,7 @@ class TestDrawPriorityValidation:
     @allure.title("POST /api/display/draw – priority=101 above LOADER_MAX → 400")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_priority_above_maximum_rejected(self, assets_api: AssetsAPI):
         """
         Values above LOADER_MAX_PRIORITY (100) must be rejected with 400.
@@ -340,6 +360,7 @@ class TestDrawPriorityValidation:
     @allure.title("POST /api/display/draw – missing application_name → 400")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_missing_app_id_rejected(self, assets_api: AssetsAPI):
         """Request body without application_name must be rejected."""
         try:
@@ -351,6 +372,7 @@ class TestDrawPriorityValidation:
     @allure.title("POST /api/display/draw – missing elements → 400")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_missing_elements_rejected(self, assets_api: AssetsAPI):
         """Request body without elements array must be rejected."""
         try:
@@ -362,13 +384,15 @@ class TestDrawPriorityValidation:
     @allure.title("POST /api/display/draw – empty elements array → 400")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_empty_elements_array_rejected(self, assets_api: AssetsAPI):
         """An empty elements array contains nothing to draw; must be rejected."""
         resp = assets_api.draw_raw({"application_name": _APP_ID, "elements": []})
         assets_api.assert_status(resp, 400)
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("Focus Sessions")
+@allure.feature("Priority rules")
 @allure.story("Display Priority – Default App State")
 class TestDrawInDefaultState:
     """
@@ -385,6 +409,7 @@ class TestDrawInDefaultState:
     @allure.title("Draw at DEFAULT_ELEMENT_PRIORITY (50) succeeds when idle")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_default_element_priority_accepted(
         self, assets_api: AssetsAPI, busy_timer_stopped
     ):
@@ -395,6 +420,7 @@ class TestDrawInDefaultState:
     @allure.title("Draw at maximum (100) succeeds when idle")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_maximum_priority_accepted(self, assets_api: AssetsAPI, busy_timer_stopped):
         """priority=100 must succeed when loader priority is 9."""
         resp = _simple_draw(assets_api, priority=LOADER_MAX_PRIORITY)
@@ -403,6 +429,7 @@ class TestDrawInDefaultState:
     @allure.title("Draw with no explicit priority uses server default (50) – succeeds")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_omitted_priority_uses_default(
         self, assets_api: AssetsAPI, busy_timer_stopped
     ):
@@ -414,7 +441,8 @@ class TestDrawInDefaultState:
         assets_api.assert_status(resp, 200)
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("Focus Sessions")
+@allure.feature("Priority rules")
 @allure.story("Display Priority – Busy Timer Transitions")
 class TestDrawBusyTimerTransitions:
     """
@@ -431,6 +459,7 @@ class TestDrawBusyTimerTransitions:
     @allure.title("Active busy timer (prio 101) blocks default draw (50 < 101)")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_active_timer_blocks_default_priority(
         self, assets_api: AssetsAPI, busy_timer_active
     ):
@@ -453,6 +482,7 @@ class TestDrawBusyTimerTransitions:
     @allure.title("Active busy timer blocks high app priority (89 < 101)")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_active_timer_blocks_just_below_busy_priority(
         self, assets_api: AssetsAPI, busy_timer_active
     ):
@@ -505,50 +535,155 @@ class TestDrawBusyTimerTransitions:
 
         The busy_state_guard fixture restores the original snapshot after the test.
         """
-        def _set(snapshot_type: str, is_paused: bool = False):
-            body_snapshot: dict
-            if snapshot_type == "NOT_STARTED":
-                body_snapshot = {"type": "NOT_STARTED"}
-            else:
-                body_snapshot = {
-                    "type": "INFINITE",
-                    "card_id": "00000000-0000-0000-0000-000000000001",
-                    "is_paused": is_paused,
-                }
-            body_snapshot["busy_bar_settings"] = busy_state_guard.get(
-                "snapshot", {}
-            ).get("busy_bar_settings", {})
-            body = {
-                "snapshot": body_snapshot,
-                "snapshot_timestamp_ms": next_timestamp(api_session, web_base_url),
-            }
-            r = api_session.put(
-                f"{web_base_url}/api/busy/snapshot", json=body, timeout=10
-            )
-            r.raise_for_status()
-            time.sleep(1.0)
-
         with allure.step(
             "1. Set NOT_STARTED (loader priority 9) → draw 50 must pass (50 > 9)"
         ):
-            _set("NOT_STARTED")
+            _set_busy_snapshot(
+                api_session, web_base_url, busy_state_guard, "NOT_STARTED"
+            )
             resp = _simple_draw(assets_api, priority=DEFAULT_ELEMENT_PRIORITY)
             assets_api.assert_status(resp, 200)
 
         with allure.step(
             "2. Activate timer (loader priority 101) → draw 50 must be blocked"
         ):
-            _set("INFINITE", is_paused=False)
+            _set_busy_snapshot(
+                api_session,
+                web_base_url,
+                busy_state_guard,
+                "INFINITE",
+                is_paused=False,
+            )
             resp = _simple_draw(assets_api, priority=DEFAULT_ELEMENT_PRIORITY)
             assets_api.assert_status(resp, 409)
 
         with allure.step("3. Pause timer → draw 50 must still not pass"):
-            _set("INFINITE", is_paused=True)
+            _set_busy_snapshot(
+                api_session,
+                web_base_url,
+                busy_state_guard,
+                "INFINITE",
+                is_paused=True,
+            )
             resp = _simple_draw(assets_api, priority=DEFAULT_ELEMENT_PRIORITY)
             assets_api.assert_status(resp, 409)
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("Focus Sessions")
+@allure.feature("Priority rules")
+@allure.story("Display Priority – DELETE During Timer")
+@pytest.mark.api
+@pytest.mark.frontend
+@pytest.mark.parametrize("timer_slot", ["busy", "custom"])
+@pytest.mark.parametrize("is_paused", [False, True], ids=["active", "paused"])
+class TestDeleteDisplayPriority:
+    @pytest.fixture
+    def blocking_timer(
+        self,
+        timer_slot: str,
+        is_paused: bool,
+        busy_api: BusyAPI,
+        api_session,
+        web_base_url: str,
+        busy_timer_stopped,
+    ):
+        profile = busy_api.get_profile(timer_slot)
+        snapshot = BusySnapshotData(
+            type="INFINITE",
+            card_id=profile.id,
+            is_paused=False,
+            busy_bar_settings=profile.busy_bar_settings,
+        )
+        # Activate before pausing so the timer scene has subscribed (FW-832).
+        pause_states = [False, True] if is_paused else [False]
+        for paused in pause_states:
+            snapshot.is_paused = paused
+            busy_api.set_snapshot(
+                {
+                    "snapshot": snapshot.model_dump(exclude_none=True),
+                    "snapshot_timestamp_ms": next_timestamp(api_session, web_base_url),
+                }
+            )
+            wait_for_snapshot_type(api_session, web_base_url, "INFINITE")
+
+        actual = busy_api.get_snapshot().snapshot
+        assert actual.get("type") == "INFINITE", f"Unexpected timer snapshot: {actual}"
+        assert (
+            actual.get("card_id") == profile.id
+        ), f"Unexpected timer profile: {actual}"
+        assert actual.get("is_paused") is is_paused, f"Unexpected pause state: {actual}"
+        return actual
+
+    @allure.title("DELETE by application returns 409 while a timer holds the display")
+    @pytest.mark.parametrize("app_name_in_body", [False, True], ids=["query", "body"])
+    @pytest.mark.parametrize("element_ids", [None, ["e1"]], ids=["all", "selected"])
+    @pytest.mark.regression
+    def test_timer_blocks_application_delete(
+        self,
+        assets_api: AssetsAPI,
+        busy_api: BusyAPI,
+        blocking_timer: dict,
+        app_name_in_body: bool,
+        element_ids: list[str] | None,
+    ):
+        body = {} if element_ids is None else {"element_ids": element_ids}
+        if app_name_in_body:
+            body["application_name"] = _APP_ID
+
+        with allure.step("Attempt deletion for a named application"):
+            if app_name_in_body or element_ids is not None:
+                response = assets_api.clear_display_raw(
+                    body, app_name=None if app_name_in_body else _APP_ID
+                )
+            else:
+                response = assets_api.clear_display_by_app(_APP_ID)
+
+        with allure.step("Verify the priority conflict and unchanged timer"):
+            assets_api.assert_status(response, 409)
+            expected = {"error": "not cleared due to low priority"}
+            assert response.json() == expected, f"Unexpected error: {response.text}"
+            actual = busy_api.get_snapshot().snapshot
+            assert actual == blocking_timer, f"Timer changed after DELETE: {actual}"
+
+    @allure.title("DELETE without application_name succeeds while a timer runs")
+    @pytest.mark.regression
+    def test_timer_allows_unconditional_delete(
+        self, assets_api: AssetsAPI, busy_api: BusyAPI, blocking_timer: dict
+    ):
+        with allure.step("Clear without an application ownership check"):
+            response = assets_api.clear_display()
+            assert response.result, f"Expected a successful clear, got {response}"
+
+        with allure.step("Verify the timer remains unchanged"):
+            actual = busy_api.get_snapshot().snapshot
+            assert actual == blocking_timer, f"Timer changed after DELETE: {actual}"
+
+    @allure.title("Stopping the timer allows application DELETE and redraw")
+    @pytest.mark.regression
+    def test_stopped_timer_allows_application_delete(
+        self,
+        assets_api: AssetsAPI,
+        api_session,
+        web_base_url: str,
+        busy_state_guard: dict,
+        blocking_timer: dict,
+    ):
+        with allure.step("Stop the blocking timer"):
+            _set_busy_snapshot(
+                api_session, web_base_url, busy_state_guard, "NOT_STARTED"
+            )
+
+        with allure.step("Delete for an application with an empty canvas"):
+            response = assets_api.clear_display_by_app(_APP_ID)
+            assets_api.assert_status(response, 200)
+
+        with allure.step("Draw again at the default priority"):
+            response = _simple_draw(assets_api, priority=DEFAULT_ELEMENT_PRIORITY)
+            assets_api.assert_status(response, 200)
+
+
+@allure.epic("Focus Sessions")
+@allure.feature("Priority rules")
 @allure.story("Display Priority – Draw Lifecycle")
 class TestDrawDisplayLifecycle:
     """
@@ -563,6 +698,7 @@ class TestDrawDisplayLifecycle:
     @allure.title("Draw then clear all returns 200 for both calls")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_draw_then_clear_all(self, assets_api: AssetsAPI, busy_timer_stopped):
         """Successful draw followed by unconditional clear must both return 200."""
         draw_resp = _simple_draw(assets_api, priority=DEFAULT_ELEMENT_PRIORITY)
@@ -574,6 +710,7 @@ class TestDrawDisplayLifecycle:
     @allure.title("Clear display by specific app_id removes only that app's elements")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_clear_by_app_id(self, assets_api: AssetsAPI, busy_timer_stopped):
         """
         After drawing as app A, clearing by app A's id must succeed (200).
@@ -604,6 +741,7 @@ class TestDrawDisplayLifecycle:
     @allure.title("Redrawing with same app_id is idempotent (200 both times)")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_redraw_same_app_id_is_idempotent(
         self, assets_api: AssetsAPI, busy_timer_stopped
     ):
@@ -621,6 +759,7 @@ class TestDrawDisplayLifecycle:
     @allure.title("Draw after clear succeeds (clear resets canvas state)")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_draw_after_clear_succeeds(self, assets_api: AssetsAPI, busy_timer_stopped):
         """Clearing the display and then redrawing must return 200."""
         assets_api.clear_display()
@@ -633,6 +772,7 @@ class TestDrawDisplayLifecycle:
     @allure.title("Two concurrent app_ids at the same priority level – both succeed")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_two_apps_same_priority_both_accepted(
         self, assets_api: AssetsAPI, busy_timer_stopped
     ):
@@ -658,6 +798,7 @@ class TestDrawDisplayLifecycle:
     @allure.title("All element types accepted in a single draw call")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_multiple_element_types_in_one_request(
         self, assets_api: AssetsAPI, busy_timer_stopped
     ):
@@ -690,7 +831,8 @@ class TestDrawDisplayLifecycle:
         assets_api.clear_display()
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("Focus Sessions")
+@allure.feature("Priority rules")
 @allure.story("Display Priority – Reactive Eviction")
 class TestCanvasEvictionOnPriorityChange:
     """
@@ -714,6 +856,7 @@ class TestCanvasEvictionOnPriorityChange:
     )
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_busy_active_evicts_existing_canvas_content(
         self,
         assets_api: AssetsAPI,

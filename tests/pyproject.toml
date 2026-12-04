@@ -26,6 +26,7 @@ protobuf = ">=5.0"
 grpcio-tools = "^1.80.0"
 paho-mqtt = ">=2.0"
 PyYAML = "^6.0"
+jsonschema = ">=4.0"
 websocket-client = "^1.9.0"
 zeroconf = "^0.150.0"
 cryptography = ">=44,<47"
@@ -47,6 +48,7 @@ timeout_method = "thread"
 testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
+    "bsb_metadata: BUSY taxonomy fields (module/class/test inheritance)",
     "cli: marks tests as CLI command tests",
     "frontend: marks tests as web frontend tests",
     "ui: marks tests as UI automation tests (Playwright)",

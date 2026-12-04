@@ -31,6 +31,17 @@ from clients.api.streaming import (
     FRONT_DISPLAY_WIDTH,
 )
 
+
+pytestmark = [
+    pytest.mark.bsb_metadata(
+        suite="Integration",
+        level="Integration",
+        intent="Product",
+        interfaces=("Device API",),
+        transports=("LAN REST",),
+    ),
+]
+
 ASSETS_DIR = Path(__file__).resolve().parents[2] / "assets"
 
 # Set UPDATE_REFS=1 to capture new reference frames instead of comparing.
@@ -244,7 +255,8 @@ FORMAT_PARAMS = [
 ]
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("BusyBar & Local Control")
+@allure.feature("Display/assets/screen")
 @allure.story("Display Screenshot")
 class TestDisplayScreenshot:
     """Screenshot comparison tests for display rendering."""
@@ -340,6 +352,7 @@ class TestDisplayScreenshot:
     @pytest.mark.api
     @pytest.mark.frontend
     @pytest.mark.parametrize("display_id, expected_size", FORMAT_PARAMS)
+    @pytest.mark.regression
     def test_screen_api_format(
         self,
         display_id: int,
@@ -356,7 +369,8 @@ class TestDisplayScreenshot:
 # --- Alignment tests ---
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("BusyBar & Local Control")
+@allure.feature("Display/assets/screen")
 @allure.story("Display Alignment")
 class TestDisplayAlignment:
     """Test text alignment anchor points on the front display."""
@@ -365,6 +379,7 @@ class TestDisplayAlignment:
     @pytest.mark.api
     @pytest.mark.frontend
     @pytest.mark.parametrize("align", ALL_ALIGNMENTS)
+    @pytest.mark.regression
     def test_text_alignment(
         self,
         align: str,
@@ -398,6 +413,7 @@ class TestDisplayAlignment:
     @allure.title("Alignment grid: positions are consistent and ordered")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_alignment_positions_differ(
         self,
         assets_api: AssetsAPI,
@@ -483,7 +499,8 @@ class TestDisplayAlignment:
 # --- Priority tests ---
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("Focus Sessions")
+@allure.feature("Priority rules")
 @allure.story("Display Priority")
 class TestDisplayPriority:
     """Test draw priority behavior on the front display."""
@@ -491,6 +508,7 @@ class TestDisplayPriority:
     @allure.title("Lower priority draw is rejected (409)")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_low_priority_rejected(
         self,
         assets_api: AssetsAPI,
@@ -527,6 +545,7 @@ class TestDisplayPriority:
     @allure.title("Higher priority draw replaces lower")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_higher_priority_replaces(
         self,
         assets_api: AssetsAPI,

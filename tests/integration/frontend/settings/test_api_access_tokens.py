@@ -12,6 +12,17 @@ import pytest
 from clients.api import MintedAccessToken, SettingsAPI
 
 
+pytestmark = [
+    pytest.mark.bsb_metadata(
+        suite="Integration",
+        level="Integration",
+        intent="Security",
+        interfaces=("Device API",),
+        transports=("LAN REST",),
+    ),
+]
+
+
 _CURRENT_FLUSH_PERIOD_S = 30
 _TOKEN_HEADER = "X-API-Token"
 
@@ -57,7 +68,8 @@ def _cleanup_unexpected_tokens(
                 )
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("BusyBar & Local Control")
+@allure.feature("Device HTTP API")
 @allure.story("API access tokens")
 @pytest.mark.api
 @pytest.mark.frontend
@@ -308,7 +320,8 @@ class TestAccessTokensAPI:
             assert remaining == [], f"Expected no tokens, got {remaining!r}"
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("BusyBar & Local Control")
+@allure.feature("Device HTTP API")
 @allure.story("API access-token persistence")
 @pytest.mark.api
 @pytest.mark.frontend
@@ -316,7 +329,12 @@ class TestAccessTokensAPI:
 class TestAccessTokenPersistence:
     @allure.title("Minted tokens survive an immediate reboot")
     @allure.issue("https://flipper.atlassian.net/browse/FW-1099")
-    @pytest.mark.skip(reason="FW-1099: https://flipper.atlassian.net/browse/FW-1099")
+    @pytest.mark.xfail(
+        reason="FW-1099: https://flipper.atlassian.net/browse/FW-1099",
+        raises=AssertionError,
+        strict=False,
+    )
+    @pytest.mark.regression
     def test_minted_tokens_survive_immediate_reboot(
         self,
         settings_api: SettingsAPI,
@@ -360,7 +378,12 @@ class TestAccessTokenPersistence:
 
     @allure.title("Revoked token remains revoked after an immediate reboot")
     @allure.issue("https://flipper.atlassian.net/browse/FW-1099")
-    @pytest.mark.skip(reason="FW-1099: https://flipper.atlassian.net/browse/FW-1099")
+    @pytest.mark.xfail(
+        reason="FW-1099: https://flipper.atlassian.net/browse/FW-1099",
+        raises=AssertionError,
+        strict=False,
+    )
+    @pytest.mark.regression
     def test_revoked_token_stays_revoked_after_reboot(
         self,
         settings_api: SettingsAPI,

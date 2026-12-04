@@ -24,16 +24,6 @@ typedef enum {
 
 /** Tar archive constructor.
  *
- * Warning: Not all tar files are supported by underlying microtar library.
- * Unsupported files will cause access functions (tar_archive_unpack_to, tar_archive_get_entries_count, etc.) to fail.
- * Guaranteed to be supported: Files created by python's tarfile module (python 3.11.9).
- *
- * Explanation:
- * Octal values in tar headers can be encoded differently:
- *  - macos tar inserts a space at the end: "000644 ",
- *  - python's tarfile zero-pads the number: "0000644".
- * Microtar fails when it encounters anything but an octal digit in the string.
- *
  * @param storage             Storage API pointer
  *
  * @return allocated object
@@ -65,6 +55,11 @@ typedef void (*TarArchiveNameConverter)(FuriString*);
  * @param       archive       Tar archive object. Must be opened in read mode
  * @param[in]   destination   Destination path
  * @param       converter     Storage name converter
+ *
+ * Upon encountering entries containing parent directory references (..),
+ * the function stops processing the archive and returns @c false.
+ *
+ * Entries with such names never reach the per-entry callback.
  *
  * @return true if successful
  */
@@ -136,14 +131,17 @@ bool tar_archive_unpack_file(
  * @param[in]   context       User context
  * @return true to process the entry, false to skip
  */
-typedef bool (*tar_unpack_file_cb)(const char* name, bool is_directory, void* context);
+typedef bool (*TarArchiveEntryCallback)(const char* name, bool is_directory, void* context);
 
 /** Set per-entry callback on unpacking
  * @param       archive       Tar archive object
  * @param       callback      Callback function
  * @param[in]   context       User context
  */
-void tar_archive_set_file_callback(TarArchive* archive, tar_unpack_file_cb callback, void* context);
+void tar_archive_set_entry_callback(
+    TarArchive* archive,
+    TarArchiveEntryCallback callback,
+    void* context);
 
 /* Low-level API */
 

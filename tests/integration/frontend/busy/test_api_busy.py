@@ -14,6 +14,17 @@ from utils.busy_timer import (
     wait_for_snapshot_type,
 )
 
+
+pytestmark = [
+    pytest.mark.bsb_metadata(
+        suite="Integration",
+        level="Integration",
+        intent="Product",
+        interfaces=("Device API",),
+        transports=("LAN REST",),
+    ),
+]
+
 BUSY_THEME_ANIMS = {
     "back_soon": "back_soon_72x16.anim",
     "booked": "booked_72x16.anim",
@@ -109,7 +120,8 @@ def _wait_for_front_frame_content(
     return last_frame
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("Focus Sessions")
+@allure.feature("Snapshot sync")
 @allure.story("Busy Timer")
 class TestBusySnapshotAPI:
     """Test cases for Busy Timer Snapshot API endpoints"""
@@ -131,6 +143,7 @@ class TestBusySnapshotAPI:
     @allure.title("GET /api/busy/snapshot (verify NOT_STARTED structure)")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_api_busy_snapshot_not_started(self, busy_api: BusyAPI):
         """Test that NOT_STARTED snapshot has expected structure"""
         response = busy_api.get_snapshot()
@@ -143,6 +156,7 @@ class TestBusySnapshotAPI:
     @allure.title("PUT /api/busy/snapshot")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_api_busy_snapshot_put(self, busy_api: BusyAPI):
         """Test PUT /api/busy/snapshot accepts valid snapshot data"""
         # Save original snapshot
@@ -187,7 +201,8 @@ class TestBusySnapshotAPI:
         assert response.status_code == 400
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("Focus Sessions")
+@allure.feature("Focus profiles and cards")
 @allure.story("Busy Timer")
 class TestBusyProfileAPI:
     """Test cases for Busy Timer Profile API endpoints"""
@@ -209,6 +224,7 @@ class TestBusyProfileAPI:
     @allure.title("GET /api/busy/profiles/custom")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_api_busy_profile_get_custom(self, busy_api: BusyAPI):
         """Test GET /api/busy/profiles/custom returns valid profile"""
         response = busy_api.get_profile("custom")
@@ -264,13 +280,15 @@ class TestBusyProfileAPI:
     @allure.title("GET /api/busy/profiles/{invalid_slot}")
     @pytest.mark.api
     @pytest.mark.frontend
+    @pytest.mark.regression
     def test_api_busy_profile_invalid_slot(self, busy_api: BusyAPI):
         """Test GET /api/busy/profiles with invalid slot returns error"""
         response = busy_api.get_profile_raw("invalid_slot")
         assert response.status_code == 400
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("Focus Sessions")
+@allure.feature("Snapshot sync")
 @allure.story("Busy Timer")
 @pytest.mark.api
 @pytest.mark.frontend
@@ -328,11 +346,11 @@ class TestBusyThemeRegressions:
         assert _front_frame_has_content(frame)
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("Focus Sessions")
+@allure.feature("Snapshot sync")
 @allure.story("Busy Timer")
 @pytest.mark.api
 @pytest.mark.frontend
-@pytest.mark.regression
 class TestBusySnapshotRegressions:
     @allure.title("BUSY {expected_type} snapshot round-trips")
     @pytest.mark.parametrize(
@@ -533,6 +551,7 @@ class TestBusySnapshotRegressions:
             ),
         ],
     )
+    @pytest.mark.regression
     def test_busy_timer_invalid_field_matrix_does_not_apply(
         self,
         busy_api: BusyAPI,
@@ -612,6 +631,7 @@ class TestBusySnapshotRegressions:
             assert updated.snapshot["busy_bar_settings"] == settings
 
     @allure.title("Paused BUSY SIMPLE snapshot is restored after reboot")
+    @pytest.mark.regression
     def test_busy_timer_paused_simple_snapshot_persists_after_reboot(
         self,
         busy_api: BusyAPI,

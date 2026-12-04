@@ -36,6 +36,8 @@
 
 #define INFO_TIMER_PERIOD_MS (15 * 1000)
 
+#define SCAN_MAX_RESULTS_SIZE (sizeof(sl_wifi_extended_scan_result_t) * SCAN_MAX_RESULTS)
+
 typedef enum {
     WifiEventTypeScanFinished,
     WifiEventTypeModuleStats,
@@ -122,6 +124,24 @@ static inline void wifi_set_state(Wifi* instance, WifiBackendState state) {
         instance->state = state;
         furi_pubsub_publish(instance->event_pubsub, &instance->state);
     }
+}
+
+static sl_status_t wifi_disconnect(Wifi* instance) {
+    sl_status_t status;
+
+    do {
+        status = sl_net_down(SL_NET_WIFI_CLIENT_INTERFACE);
+
+        if(status != SL_STATUS_OK) {
+            FURI_LOG_E(TAG, "Failed to bring Wifi interface DOWN: %lX", status);
+            break;
+        }
+
+        wifi_set_state(instance, WifiBackendStateDisconnected);
+
+    } while(false);
+
+    return status;
 }
 
 static sl_status_t
@@ -246,22 +266,7 @@ static sl_status_t wifi_disconnect_request_handler(
     UNUSED(response);
 
     FURI_LOG_D(TAG, "Disconnect");
-
-    sl_status_t status;
-
-    do {
-        status = sl_net_down(SL_NET_WIFI_CLIENT_INTERFACE);
-
-        if(status != SL_STATUS_OK) {
-            FURI_LOG_E(TAG, "Failed to bring Wifi interface DOWN: %lX", status);
-            break;
-        }
-
-        wifi_set_state(instance, WifiBackendStateDisconnected);
-
-    } while(false);
-
-    return status;
+    return wifi_disconnect(instance);
 }
 
 static void wifi_intercom_rx_callback(const void* data, size_t data_size, void* context) {
@@ -288,6 +293,39 @@ static void wifi_net_intercom_rx_callback(const void* data, size_t data_size, vo
     }
 }
 
+static sl_status_t wifi_get_stored_scan_results(WifiScanResults* results_out) {
+    uint16_t results_count = 0;
+    sl_wifi_extended_scan_result_t* scan_results = malloc(SCAN_MAX_RESULTS_SIZE);
+
+    sl_wifi_extended_scan_result_parameters_t params = {
+        .scan_results = scan_results,
+        .array_length = SCAN_MAX_RESULTS,
+        .result_count = &results_count,
+    };
+
+    sl_status_t status = sl_wifi_get_stored_scan_results(SL_WIFI_CLIENT_2_4GHZ_INTERFACE, &params);
+
+    if(status == SL_STATUS_OK) {
+        results_count = MIN(results_count, SCAN_MAX_RESULTS);
+
+        for(uint16_t i = 0; i < results_count; ++i) {
+            const sl_wifi_extended_scan_result_t* result_in = &scan_results[i];
+            WifiScanResult* result_out = &results_out->data[i];
+
+            strlcpy(result_out->ssid, (const char*)result_in->ssid, SSID_MAX_LEN);
+            result_out->security_mode = wifi_decode_security_mode(result_in->security_mode);
+            result_out->rssi = result_in->rssi;
+        }
+    }
+
+    results_out->count = results_count;
+
+    sli_wifi_flush_scan_results_database();
+    free(scan_results);
+
+    return status;
+}
+
 static void wifi_scan_finished_event_handler(Wifi* instance, const WifiScanFinishedEvent* event) {
     if(!instance->scan_in_progress) {
         FURI_LOG_W(TAG, "BUG: Unexpected scan response from NWP");
@@ -298,46 +336,18 @@ static void wifi_scan_finished_event_handler(Wifi* instance, const WifiScanFinis
 
     WifiResponse response = {
         .type = WifiRequestTypeScan,
-        .status = wifi_decode_sl_status(event->status),
     };
 
-    if(response.status == WifiStatusOk) {
-        uint16_t results_count = 0;
+    sl_status_t status = event->status;
 
-        sl_wifi_extended_scan_result_t* scan_results =
-            malloc(sizeof(sl_wifi_extended_scan_result_t) * SCAN_MAX_RESULTS);
-
-        sl_wifi_extended_scan_result_parameters_t params = {
-            .scan_results = scan_results,
-            .array_length = SCAN_MAX_RESULTS,
-            .result_count = &results_count,
-        };
-
-        sl_status_t status =
-            sl_wifi_get_stored_scan_results(SL_WIFI_CLIENT_2_4GHZ_INTERFACE, &params);
-
-        if(status == SL_STATUS_OK) {
-            results_count = MIN(results_count, SCAN_MAX_RESULTS);
-
-            for(uint16_t i = 0; i < results_count; ++i) {
-                const sl_wifi_extended_scan_result_t* result_in = &scan_results[i];
-                WifiScanResult* result_out = &response.scan_results.data[i];
-
-                strlcpy(result_out->ssid, (const char*)result_in->ssid, SSID_MAX_LEN);
-                result_out->security_mode = wifi_decode_security_mode(result_in->security_mode);
-                result_out->rssi = result_in->rssi;
-            }
-        }
-
-        response.status = wifi_decode_sl_status(status);
-        response.scan_results.count = results_count;
-
-        sli_wifi_flush_scan_results_database();
-        free(scan_results);
-
+    if(status == SL_STATUS_OK) {
+        WifiScanResults* scan_results = &response.scan_results;
+        status = wifi_get_stored_scan_results(scan_results);
     } else {
-        FURI_LOG_E(TAG, "Scan finished with error: 0x%lX", event->status);
+        FURI_LOG_E(TAG, "Scan finished with error: 0x%lX", status);
     }
+
+    response.status = wifi_decode_sl_status(status);
 
     wifi_send_response(instance, &response);
 }
@@ -352,9 +362,20 @@ static void wifi_stop_info_polling(Wifi* instance) {
     furi_event_loop_pend_callback(instance->event_loop, wifi_backend_info_callback, instance);
 }
 
+static bool wifi_start_reconnecting(Wifi* instance) {
+    bool is_handled = false;
+
+    if(instance->state == WifiBackendStateConnected) {
+        wifi_set_state(instance, WifiBackendStateReconnecting);
+        wifi_net_tcpip_netif_down(instance);
+        is_handled = true;
+    }
+
+    return is_handled;
+}
+
 static void wifi_log_unhandled_reason_code(uint8_t state_code, uint8_t reason_code) {
-    FURI_LOG_E(
-        TAG, "BUG: Unhandled module state 0x%hhX | 0x%hhX, please report", state_code, reason_code);
+    FURI_LOG_W(TAG, "Unhandled module state 0x%hhX | 0x%hhX", state_code, reason_code);
 }
 
 static void wifi_module_stats_event_handler(Wifi* instance, const WifiModuleStatsEvent* event) {
@@ -366,11 +387,15 @@ static void wifi_module_stats_event_handler(Wifi* instance, const WifiModuleStat
             wifi_net_tcpip_netif_up(instance);
             wifi_set_state(instance, WifiBackendStateConnected);
 
-        } else if(instance->state == WifiBackendStateDisconnected) {
-            FURI_LOG_W(TAG, "Association while disconnected");
-        }
+            wifi_start_info_polling(instance);
 
-        wifi_start_info_polling(instance);
+        } else if(instance->state == WifiBackendStateDisconnected) {
+            FURI_LOG_W(TAG, "Association while disconnected, bringing interface down");
+            wifi_disconnect(instance);
+
+        } else {
+            wifi_start_info_polling(instance);
+        }
 
     } else if(state_code == STATE_CODE_DEASSOCIATED) {
         if(reason_code == REASON_CODE_DEAUTH_USER) {
@@ -379,24 +404,19 @@ static void wifi_module_stats_event_handler(Wifi* instance, const WifiModuleStat
             }
 
         } else if(reason_code == REASON_CODE_NO_RESPONSE || reason_code == REASON_CODE_BEACON_LOSS) {
-            if(instance->state == WifiBackendStateConnected) {
-                wifi_set_state(instance, WifiBackendStateReconnecting);
-                wifi_net_tcpip_netif_down(instance);
-            }
+            wifi_start_reconnecting(instance);
 
             FURI_LOG_D(TAG, "No response from AP, current state: %d", instance->state);
 
         } else if(reason_code == REASON_CODE_AP_NOT_FOUND) {
-            if(instance->state == WifiBackendStateReconnecting) {
-                wifi_set_state(instance, WifiBackendStateDisconnected);
-            }
-
+            /* Nothing, NWP keeps trying to rejoin indefinitely */
             FURI_LOG_D(TAG, "AP not found, current state: %d", instance->state);
 
         } else if(reason_code == REASON_CODE_ASSOC_DENIAL || reason_code == REASON_CODE_KEY_FAILURE) {
             if(instance->state == WifiBackendStateReconnecting) {
+                wifi_disconnect(instance);
+
                 FURI_LOG_W(TAG, "AP credentials were changed, disconnecting");
-                wifi_set_state(instance, WifiBackendStateDisconnected);
 
             } else {
                 FURI_LOG_T(TAG, "Authentication error");
@@ -408,6 +428,8 @@ static void wifi_module_stats_event_handler(Wifi* instance, const WifiModuleStat
             }
 
         } else {
+            wifi_start_reconnecting(instance);
+
             wifi_log_unhandled_reason_code(state_code, reason_code);
         }
 
@@ -422,14 +444,11 @@ static void wifi_module_stats_event_handler(Wifi* instance, const WifiModuleStat
             }
 
         } else if(reason_code == REASON_CODE_ASSOC_DENIAL) {
-            FURI_LOG_W(TAG, "Forcefully disconnected from AP");
-
-            if(instance->state == WifiBackendStateConnected) {
-                wifi_set_state(instance, WifiBackendStateReconnecting);
-                wifi_net_tcpip_netif_down(instance);
-
+            if(wifi_start_reconnecting(instance)) {
                 wifi_stop_info_polling(instance);
             }
+
+            FURI_LOG_W(TAG, "Forcefully disconnected from AP");
 
         } else if(reason_code == REASON_CODE_AP_NOT_FOUND) {
             if(instance->state != WifiBackendStateReconnecting) {
@@ -437,6 +456,10 @@ static void wifi_module_stats_event_handler(Wifi* instance, const WifiModuleStat
             }
 
         } else {
+            if(wifi_start_reconnecting(instance)) {
+                wifi_stop_info_polling(instance);
+            }
+
             wifi_log_unhandled_reason_code(state_code, reason_code);
         }
 
@@ -506,29 +529,26 @@ static bool wifi_send_event(Wifi* instance, const WifiEvent* event) {
 
 static sl_status_t wifi_scan_callback(
     sl_wifi_event_t event,
-    sl_wifi_scan_result_t* result,
-    uint32_t result_length,
+    sl_status_t status_code,
+    sl_wifi_scan_result_t* data,
+    uint32_t data_length,
     void* context) {
-    UNUSED(result_length);
-
     furi_assert(context);
     Wifi* instance = context;
 
-    sl_status_t ret = SL_STATUS_OK;
-    sl_status_t status = SL_STATUS_OK;
+    const bool is_error = (status_code != SL_STATUS_OK);
+    const bool is_done = (event == SL_WIFI_SCAN_RESULT_EVENT) && (data == NULL);
 
-    if(event & SL_WIFI_EVENT_FAIL_INDICATION) {
-        event &= ~SL_WIFI_EVENT_FAIL_INDICATION;
-        status = *((sl_status_t*)result);
-        ret = SL_STATUS_FAIL;
-    }
+    if(is_error || is_done) {
+        if(is_done && (data_length > SCAN_MAX_RESULTS_SIZE)) {
+            FURI_LOG_W(TAG, "Too many scan results, some entries are discarded");
+        }
 
-    if(event == SL_WIFI_SCAN_RESULT_EVENT) {
         const WifiEvent wifi_event = {
             .type = WifiEventTypeScanFinished,
             .scan_finished =
                 {
-                    .status = status,
+                    .status = status_code,
                 },
         };
 
@@ -537,22 +557,21 @@ static sl_status_t wifi_scan_callback(
         }
     }
 
-    return ret;
+    return status_code;
 }
 
-static sl_status_t
-    wifi_stats_callback(sl_wifi_event_t event, void* data, uint32_t data_length, void* context) {
+static sl_status_t wifi_stats_callback(
+    sl_wifi_event_t event,
+    sl_status_t status_code,
+    void* data,
+    uint32_t data_length,
+    void* context) {
     furi_assert(context);
     Wifi* instance = context;
 
-    sl_status_t ret = SL_STATUS_OK;
-
-    if(event & SL_WIFI_EVENT_FAIL_INDICATION) {
-        ret = SL_STATUS_FAIL;
-
-    } else if(event == SL_WIFI_STATS_MODULE_STATE_EVENT) {
+    if(event == SL_WIFI_STATS_MODULE_STATE_EVENT) {
         furi_assert(data);
-        furi_assert(data_length = sizeof(sl_wifi_module_state_stats_response_t));
+        furi_assert(data_length == sizeof(sl_wifi_module_state_stats_response_t));
 
         const sl_wifi_module_state_stats_response_t* response = data;
 
@@ -570,7 +589,7 @@ static sl_status_t
         }
     }
 
-    return ret;
+    return status_code;
 }
 
 static sl_status_t wifi_init_driver(Wifi* instance) {
@@ -597,13 +616,13 @@ static sl_status_t wifi_init_driver(Wifi* instance) {
             break;
         }
 
-        status = sl_wifi_set_scan_callback(wifi_scan_callback, instance);
+        status = sl_wifi_set_scan_callback_v2(wifi_scan_callback, instance);
 
         if(status != SL_STATUS_OK) {
             break;
         }
 
-        status = sl_wifi_set_stats_callback(wifi_stats_callback, instance);
+        status = sl_wifi_set_stats_callback_v2(wifi_stats_callback, instance);
 
         if(status != SL_STATUS_OK) {
             break;

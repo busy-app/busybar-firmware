@@ -8,9 +8,35 @@
 #define TAG      "AnimPlayer"
 #define MY_CLASS (&anim_player_lvgl_class)
 
+static_assert(
+    (size_t)AnimPlayerOptionIntermediateInternalBuffer ==
+    (size_t)AnimFileOptionIntermediateInternalBuffer);
+static_assert((size_t)AnimPlayerOptionMAX == (size_t)AnimFileOptionMAX);
+
 // ==================
 // Internal functions
 // ==================
+
+static void anim_player_unload_file(AnimPlayer* instance) {
+    if(instance->file) {
+        anim_file_free(instance->file);
+        instance->file = NULL;
+    }
+
+    if(instance->file_path) {
+        free(instance->file_path);
+        instance->file_path = NULL;
+    }
+}
+
+static void anim_player_show_placeholder(AnimPlayer* instance) {
+    furi_assert(instance->file == NULL);
+
+    const lv_image_header_t* header = &I_load_error_9x9.header;
+    void* data = (void*)I_load_error_9x9.data;
+    lv_canvas_set_buffer(instance->canvas, data, header->w, header->h, header->cf);
+    lv_obj_invalidate(instance->canvas);
+}
 
 static void anim_player_timer_cb(lv_timer_t* timer) {
     AnimPlayer* instance = lv_timer_get_user_data(timer);
@@ -18,11 +44,23 @@ static void anim_player_timer_cb(lv_timer_t* timer) {
     furi_check(instance->file);
 
     AnimFileFrameInfo info = anim_file_frame(instance->file);
+
+    if(info.flags & AnimFileFrameFlagError) {
+        FURI_LOG_E(TAG, "Failed to play file: %s", instance->file_path);
+        info.flags |= AnimFileFrameFlagFinished;
+        anim_player_unload_file(instance);
+        anim_player_show_placeholder(instance);
+    }
+
     lv_obj_invalidate(instance->canvas);
 
-    if(info.flags & AnimFileFrameFlagFinished) lv_timer_pause(instance->timer);
+    if(info.flags & AnimFileFrameFlagFinished) {
+        lv_timer_pause(instance->timer);
+    }
 
-    if(instance->frame_cb) instance->frame_cb(instance, &info, instance->frame_cb_context);
+    if(instance->frame_cb) {
+        instance->frame_cb(instance, &info, instance->frame_cb_context);
+    }
 }
 
 static void anim_player_resize_canvas(AnimPlayer* player, size_t width, size_t height) {
@@ -91,7 +129,7 @@ static void anim_player_lvgl_event(lv_event_t* event) {
         int32_t width = lv_obj_get_width(lv_base);
         int32_t height = lv_obj_get_height(lv_base);
 
-        anim_player_resize_canvas(player, width, height);
+        if((width > 0) && (height > 0)) anim_player_resize_canvas(player, width, height);
     }
 }
 
@@ -131,8 +169,12 @@ Widget* anim_player_get_base(AnimPlayer* instance) {
     return (Widget*)instance;
 }
 
-bool anim_player_set_source(AnimPlayer* instance, const char* file_path) {
+bool anim_player_set_source_ex(
+    AnimPlayer* instance,
+    const char* file_path,
+    AnimPlayerOption options) {
     furi_check(instance);
+    furi_check(options < AnimPlayerOptionMAX);
 
     bool path_given = !!file_path;
     bool has_previous_path = !!instance->file_path;
@@ -151,7 +193,8 @@ bool anim_player_set_source(AnimPlayer* instance, const char* file_path) {
 
         if(!path_given) break;
         instance->file_path = strdup(file_path);
-        instance->file = anim_file_alloc(instance->storage, file_path);
+        // direct reinterpretation of enum types is safe thanks to `static_assert`s in the beginning of the file
+        instance->file = anim_file_alloc(instance->storage, file_path, (AnimFileOption)options);
         if(!instance->file) break;
 
         AnimFileInfo info = anim_file_info(instance->file);
@@ -167,13 +210,14 @@ bool anim_player_set_source(AnimPlayer* instance, const char* file_path) {
     bool loaded_successfully = !!instance->file;
 
     if(path_given && !loaded_successfully) {
-        const lv_image_header_t* header = &I_load_error_9x9.header;
-        void* data = (void*)I_load_error_9x9.data;
-        lv_canvas_set_buffer(instance->canvas, data, header->w, header->h, header->cf);
-        lv_obj_invalidate(instance->canvas);
+        anim_player_show_placeholder(instance);
     }
 
     return loaded_successfully;
+}
+
+bool anim_player_set_source(AnimPlayer* instance, const char* file_path) {
+    return anim_player_set_source_ex(instance, file_path, AnimPlayerOptionNone);
 }
 
 bool anim_player_set_offset(AnimPlayer* instance, float x, float y) {

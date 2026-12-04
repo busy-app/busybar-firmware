@@ -1,4 +1,5 @@
 import Konva from 'konva';
+import type { DropdownMenuItem } from '@nuxt/ui';
 
 export const WORKSPACE_WIDTH = 72;
 export const WORKSPACE_HEIGHT = 16;
@@ -21,13 +22,62 @@ export const MAX_BORDER_DASH_SIZE = 72;
 export const DEFAULT_TEXT_VALUE = 'text';
 export const DEFAULT_TEXT_COLOR = '#ffffff';
 export const DEFAULT_TEXT_FONT_ID = 'busy_regular_7px';
-export const DEFAULT_STATUS_FILE_NAME = 'New status';
+export const DEFAULT_STATUS_NAME = 'New status';
 export const DRAW_TOOL_EXPORT_PIXEL_SIZE = 8;
 export const DRAW_TOOL_PIXEL_ART_MAX_DIMENSION = 72;
+export const USER_ASSETS_DIR = '/ext/user_assets';
 export const DRAW_TOOL_DISPLAY_APPLICATION_NAME = 'draw_tool';
 export const DRAW_TOOL_TEMP_FILE_NAME = 'temp.png';
-export const DRAW_TOOL_SAVE_DIR = '/ext/user_assets/draw_tool';
+export const DRAW_TOOL_TEMP_ANIMATION_FILE_NAME = 'temp.anim';
+export const DRAW_TOOL_SAVE_DIR = `${USER_ASSETS_DIR}/${DRAW_TOOL_DISPLAY_APPLICATION_NAME}`;
 export const DRAW_TOOL_DISPLAY_PRIORITY = 40;
+export const DRAW_TOOL_STATUS_NAME_MAX_LENGTH = 32;
+const STATUS_API_NAME_FALLBACK = 'status';
+export type DrawToolStatusKind = 'image' | 'animation';
+
+export function getStatusFileKind (fileName: string): DrawToolStatusKind {
+  return /\.anim$/i.test(fileName) ? 'animation' : 'image';
+}
+
+export function createStatusApiName (statusName: string) {
+  const apiName = statusName
+    .replace(/[^A-Za-z0-9\s_-]/g, '')
+    .trim()
+    .replace(/[\s_]+/g, '_')
+    .toLowerCase();
+
+  return apiName || STATUS_API_NAME_FALLBACK;
+}
+
+export function createStatusDownloadMenuItems (isAnimation: boolean, actions: { download: () => unknown; downloadGif: () => unknown }): DropdownMenuItem[] {
+  return [
+    {
+      label: isAnimation ? 'Download animation' : 'Download PNG',
+      description: isAnimation ? 'Save the animation to your computer.' : 'Save the image to your computer.',
+      icon: 'i-bi-download',
+      onClick: actions.download
+    },
+    ...(isAnimation
+      ? [{
+        label: 'Download GIF',
+        description: 'Save the GIF to your computer.',
+        icon: 'i-bi-download',
+        onClick: actions.downloadGif
+      }]
+      : [])
+  ];
+}
+
+export function createStatusTimestamp (date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  const seconds = String(date.getSeconds()).padStart(2, '0');
+
+  return `${year}-${month}-${day}_${hours}-${minutes}-${seconds}`;
+}
 
 let drawToolShapeIdCounter = 0;
 const pixelArtImageSourceCache = new WeakMap<HTMLImageElement, HTMLCanvasElement>();
@@ -98,7 +148,25 @@ export interface TextShape extends ShapeBase {
   fontId: string;
 }
 
-export type EditorShape = RectShape | ImageShape | TextShape;
+export interface VideoShapeSource {
+  file: File;
+  fps: number;
+  fit: 'cover' | 'contain' | 'stretch';
+  crop: { offsetX: number; offsetY: number; scale: number };
+  trimStart: number;
+  trimEnd: number;
+}
+
+export interface VideoShape extends ShapeBase {
+  type: 'video';
+  fileName: string;
+  frames: readonly ImageData[];
+  fps: number;
+  canvas: HTMLCanvasElement;
+  source?: VideoShapeSource;
+}
+
+export type EditorShape = RectShape | ImageShape | TextShape | VideoShape;
 
 export type FontOption = {
   id: string;
@@ -127,8 +195,8 @@ export const BORDER_RING_PIXELS: BorderPixel[] = [
 export function getStageMetrics (stageWidth: number): DrawToolStageMetrics {
   const width = Math.max(MIN_STAGE_WIDTH, stageWidth || MIN_STAGE_WIDTH);
   const height = MIN_STAGE_HEIGHT;
-  const usableWidth = Math.max(width - STAGE_PADDING_X * 2, WORKSPACE_WIDTH);
-  const usableHeight = Math.max(height - STAGE_PADDING_Y * 2, WORKSPACE_HEIGHT);
+  const usableWidth = Math.max(width - (STAGE_PADDING_X * 2), WORKSPACE_WIDTH);
+  const usableHeight = Math.max(height - (STAGE_PADDING_Y * 2), WORKSPACE_HEIGHT);
   const cellSize = Math.max(1, Math.floor(Math.min(usableWidth / WORKSPACE_WIDTH, usableHeight / WORKSPACE_HEIGHT)));
   const workspaceWidth = WORKSPACE_WIDTH * cellSize;
   const workspaceHeight = WORKSPACE_HEIGHT * cellSize;
@@ -330,8 +398,66 @@ export function areShapesEqual (left: EditorShape, right: EditorShape): boolean 
       && left.fontId === (right as TextShape).fontId;
   }
 
+  if (left.type === 'video') {
+    return left.fileName === (right as VideoShape).fileName
+      && left.frames === (right as VideoShape).frames
+      && left.fps === (right as VideoShape).fps;
+  }
+
   return left.fileName === (right as ImageShape).fileName
     && left.image === (right as ImageShape).image;
+}
+
+let videoFrameScratchCanvas: HTMLCanvasElement | null = null;
+
+function getVideoFrameScratchContext (width: number, height: number) {
+  if (!videoFrameScratchCanvas) {
+    videoFrameScratchCanvas = document.createElement('canvas');
+  }
+
+  if (videoFrameScratchCanvas.width !== width || videoFrameScratchCanvas.height !== height) {
+    videoFrameScratchCanvas.width = width;
+    videoFrameScratchCanvas.height = height;
+  }
+
+  return videoFrameScratchCanvas.getContext('2d', { willReadFrequently: true });
+}
+
+export function createVideoShapeCanvas (frameWidth: number, frameHeight: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+
+  canvas.width = frameWidth * DRAW_TOOL_EXPORT_PIXEL_SIZE;
+  canvas.height = frameHeight * DRAW_TOOL_EXPORT_PIXEL_SIZE;
+
+  return canvas;
+}
+
+export function getVideoShapeFrameIndex (shape: Pick<VideoShape, 'frames'>, playheadFrame: number): number {
+  if (!shape.frames.length) {
+    return 0;
+  }
+
+  return ((playheadFrame % shape.frames.length) + shape.frames.length) % shape.frames.length;
+}
+
+export function blitVideoFrame (shape: Pick<VideoShape, 'frames' | 'canvas'>, playheadFrame: number) {
+  const frame = shape.frames[getVideoShapeFrameIndex(shape, playheadFrame)];
+
+  if (!frame) {
+    return;
+  }
+
+  const context = shape.canvas.getContext('2d');
+  const scratchContext = getVideoFrameScratchContext(frame.width, frame.height);
+
+  if (!context || !scratchContext) {
+    return;
+  }
+
+  scratchContext.putImageData(frame, 0, 0);
+  context.imageSmoothingEnabled = false;
+  context.clearRect(0, 0, shape.canvas.width, shape.canvas.height);
+  context.drawImage(scratchContext.canvas, 0, 0, shape.canvas.width, shape.canvas.height);
 }
 
 export function isBorderPixelActive (
@@ -345,7 +471,7 @@ export function isBorderPixelActive (
   }
 
   const patternLength = borderDashSize + borderGapSize;
-  const normalizedIndex = ((index - borderGapOffset) % patternLength + patternLength) % patternLength;
+  const normalizedIndex = (((index - borderGapOffset) % patternLength) + patternLength) % patternLength;
 
   return normalizedIndex < borderDashSize;
 }
@@ -547,6 +673,52 @@ export function getExportImageConfig (shape: ImageShape) {
     draggable: true,
     dragBoundFunc: getDragBoundPosition,
     imageSmoothingEnabled: !isPixelArtImageShape(shape),
+    perfectDrawEnabled: false
+  };
+}
+
+export function getDisplayVideoConfig (shape: VideoShape) {
+  return {
+    x: shape.x,
+    y: shape.y,
+    width: shape.width,
+    height: shape.height,
+    rotation: shape.rotation,
+    image: shape.canvas,
+    listening: false,
+    imageSmoothingEnabled: false,
+    perfectDrawEnabled: false
+  };
+}
+
+export function getExportVideoConfig (shape: VideoShape) {
+  return {
+    id: shape.id,
+    x: shape.x,
+    y: shape.y,
+    width: shape.width,
+    height: shape.height,
+    rotation: shape.rotation,
+    image: shape.canvas,
+    opacity: 1,
+    imageSmoothingEnabled: false,
+    perfectDrawEnabled: false
+  };
+}
+
+export function getVideoConfig (shape: VideoShape) {
+  return {
+    id: shape.id,
+    x: shape.x,
+    y: shape.y,
+    width: shape.width,
+    height: shape.height,
+    rotation: shape.rotation,
+    image: shape.canvas,
+    opacity: 0,
+    draggable: true,
+    dragBoundFunc: getDragBoundPosition,
+    imageSmoothingEnabled: false,
     perfectDrawEnabled: false
   };
 }

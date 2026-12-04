@@ -9,15 +9,8 @@
       v-if="!connected && showNetworksList"
       #leading-actions
     >
-      <UButton
+      <SectionBackButton
         data-id="network-section-wifi-back-button"
-        icon="i-bi-arrow-back"
-        variant="ghost"
-        color="neutral"
-        square
-        :ui="{
-          base: 'p-3 rounded-full'
-        }"
         @click="handleReturnFromNetworksList"
       />
     </template>
@@ -31,7 +24,7 @@
         data-id="network-section-wifi-status-connected"
         class="flex items-center gap-2 text-primary"
       >
-        <div class="relative top-[-1px] size-2.5 rounded-full bg-primary" />
+        <div class="relative -top-px size-2.5 rounded-full bg-primary" />
         Connected
       </div>
       <div
@@ -49,7 +42,7 @@
           Reconnecting...
         </template>
         <template v-else>
-          <div class="relative top-[-1px] size-2.5 rounded-full bg-red-500" />
+          <div class="relative -top-px size-2.5 rounded-full bg-red-500" />
           Offline
         </template>
       </div>
@@ -134,7 +127,7 @@
 
     <div
       v-if="connected && !reconnecting"
-      class="flex justify-between items-center"
+      class="flex items-center justify-between"
     >
       <div>IP Address</div>
       <template v-if="wifiStore.wifi?.ip_config?.address">
@@ -144,7 +137,7 @@
           :text="wifiStore.wifi?.ip_config?.address"
           variant="link"
           color="neutral"
-          class="p-0 text-base gap-2"
+          class="gap-2 p-0 text-base"
         />
         <div
           v-else
@@ -171,7 +164,7 @@
       v-if="!connected && showNetworksList"
       #raw-body
     >
-      <div class="mb-3 relative -top-2">If your network isn’t listed, try a manual scan using the Refresh button.</div>
+      <div class="relative -top-2 mb-3">If your network isn’t listed, try a manual scan using the Refresh button.</div>
 
       <div
         data-id="network-section-wifi-networks"
@@ -180,7 +173,7 @@
         <div
           v-for="network in networks"
           :key="network.ssid"
-          class="flex gap-2 items-center px-2.5 py-2.5 hover:bg-elevated rounded-xl"
+          class="flex items-center gap-2 rounded-xl p-2.5 hover:bg-elevated"
           :class="loading.connect ? 'cursor-wait' : 'cursor-pointer'"
           @click="() => {
             if (loading.connect) {
@@ -208,7 +201,7 @@
           <UIcon
             v-if="loading.connect && connectModel.ssid === network.ssid"
             name="i-busy-loader"
-            class="size-6 text-muted animate-spin"
+            class="size-6 animate-spin text-muted"
           />
           <template v-else>
             <UTooltip
@@ -225,7 +218,7 @@
         </div>
         <div
           v-if="networks.length === 0"
-          class="flex gap-2 items-center px-2.5 py-2.5 rounded-xl"
+          class="flex items-center gap-2 rounded-xl p-2.5"
         >
           <UIcon
             name="i-bi-wifi-no-connection"
@@ -267,11 +260,12 @@
           <UInput
             v-model="connectModel.ssid"
             name="ssid"
+            autocomplete="off"
             size="xl"
             placeholder="Enter SSID"
             variant="subtle"
             :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
-            @keyup.enter="isConnectInvalid || loading.connect ? null : connectToNetwork()"
+            @keyup.enter="connectToNetworkIfValid"
           />
         </UFormField>
         <UFormField label="Security">
@@ -304,13 +298,14 @@
       >
         <UInput
           v-model="connectModel.password"
-          name="password"
+          name="wifi-password"
+          autocomplete="off"
           size="xl"
           variant="soft"
           :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
           :type="showPassword ? 'text' : 'password'"
           :placeholder="connectToExistingNetwork ? 'Password' : ''"
-          @keyup.enter="isConnectInvalid || loading.connect ? null : connectToNetwork()"
+          @keyup.enter="connectToNetworkIfValid"
         >
           <template #trailing>
             <UButton
@@ -330,7 +325,7 @@
 
       <UCollapsible
         data-id="modal-connect-wifi-advanced-options"
-        class="flex flex-col gap-6 w-full"
+        class="flex w-full flex-col gap-6"
       >
         <UButton
           data-id="modal-connect-wifi-advanced-options-toggle"
@@ -363,37 +358,37 @@
               <UFormField label="Address">
                 <UInput
                   v-model="connectModel.ip_config.address"
-                  v-maska="'###.###.###.###'"
+                  v-maska="ipMaskOptions"
                   name="ip-address"
-                  placeholder="___ ___ ___ ___"
+                  placeholder="___.___.___.___"
                   size="xl"
                   variant="soft"
                   :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
-                  @keyup.enter="isConnectInvalid || loading.connect ? null : connectToNetwork()"
+                  @keyup.enter="connectToNetworkIfValid"
                 />
               </UFormField>
               <UFormField label="Subnet Mask">
                 <UInput
                   v-model="connectModel.ip_config.mask"
-                  v-maska="'###.###.###.###'"
+                  v-maska="ipMaskOptions"
                   name="subnet-mask"
-                  placeholder="___ ___ ___ ___"
+                  placeholder="___.___.___.___"
                   size="xl"
                   variant="soft"
                   :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
-                  @keyup.enter="isConnectInvalid || loading.connect ? null : connectToNetwork()"
+                  @keyup.enter="connectToNetworkIfValid"
                 />
               </UFormField>
               <UFormField label="Gateway">
                 <UInput
                   v-model="connectModel.ip_config.gateway"
-                  v-maska="'###.###.###.###'"
+                  v-maska="ipMaskOptions"
                   name="gateway"
-                  placeholder="___ ___ ___ ___"
+                  placeholder="___.___.___.___"
                   size="xl"
                   variant="soft"
                   :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
-                  @keyup.enter="isConnectInvalid || loading.connect ? null : connectToNetwork()"
+                  @keyup.enter="connectToNetworkIfValid"
                 />
               </UFormField>
             </template>
@@ -505,12 +500,38 @@ const initConnectModel = () => {
   };
 };
 
-const isConnectInvalid = computed(() => connectModel.value.ssid === '' || (connectModel.value.security !== 'Open' && connectModel.value.password === ''));
+const ipMaskOptions = {
+  mask: '#00.#00.#00.#00',
+  tokens: { 0: { pattern: /[0-9]/, optional: true } }
+};
 
-async function connectToNetwork () {
-  if (!connectModel.value.ssid) {
+const isConnectInvalid = computed(() => {
+  const { ssid, security, password, ip_config: ipConfig } = connectModel.value;
+
+  if (!ssid || (security !== 'Open' && !password)) {
+    return true;
+  }
+
+  if (ipConfig?.ip_method !== 'static') {
+    return false;
+  }
+
+  return ![ipConfig.address, ipConfig.mask, ipConfig.gateway].every(isValidIpv4);
+});
+
+function connectToNetworkIfValid () {
+  if (isConnectInvalid.value || loading.value.connect) {
     return;
   }
+
+  connectToNetwork();
+}
+
+async function connectToNetwork () {
+  if (isConnectInvalid.value) {
+    return;
+  }
+
   loading.value.connect = true;
   await wifiStore.connectToWifiNetwork(connectModel.value);
   await new Promise(resolve => setTimeout(resolve, 1000));

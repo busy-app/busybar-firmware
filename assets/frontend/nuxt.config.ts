@@ -52,12 +52,13 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       barUrl: '',
-      apiUrl: 'https://api.busy.app'
+      appsApiUrl: 'https://apps-api.busy.app'
     }
   },
   experimental: {
     appManifest: false,
-    buildCache: true
+    buildCache: true,
+    emitRouteChunkError: 'automatic-immediate'
   },
   compatibilityDate: '2025-05-15',
   nitro: {
@@ -138,6 +139,7 @@ export default defineNuxtConfig({
         'ri:arrow-left-s-fill',
         'ri:arrow-right-double-fill',
         'ri:arrow-right-line',
+        'ri:arrow-right-up-line',
         'ri:arrow-right-s-fill',
         'ri:arrow-right-s-line',
         'ri:arrow-up-s-fill',

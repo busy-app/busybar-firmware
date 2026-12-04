@@ -7,6 +7,7 @@ App(
     order=300,
     targets=["f20", "f21", "f22"],
     provides=["cli_js"],
+    requires=["gui"],
     sources=[
         "js_runner.c",
         "js_interval.c",
@@ -14,10 +15,15 @@ App(
         "js_fetch.c",
         "js_readable_stream.c",
         "js_fetch_body_methods.c",
+        "js_fetch_request.c",
         "js_headers.c",
         "js_request.c",
         "js_local_storage.c",
+        "js_input.c",
         "js_util.c",
+        "js_url.c",
+        "js_stubs.c",
+        "js_response.c",
     ],
 )
 

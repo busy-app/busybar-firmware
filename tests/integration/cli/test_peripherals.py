@@ -14,38 +14,49 @@ import pytest
 from clients.api.streaming import raw_to_png
 from utils.cli_helpers import IMAGE_FILE, SOUND_FILE, run_streaming
 
-pytestmark = pytest.mark.cli
+pytestmark = [
+    pytest.mark.cli,
+    pytest.mark.bsb_metadata(
+        suite="Component",
+        level="Component",
+        intent="Product",
+        interfaces=("CLI",),
+        transports=("Telnet",),
+    ),
+]
 
 
-@allure.epic("BSB CLI Testing")
-@allure.feature("6. CLI")
-@allure.story("Commands Check")
+@allure.epic("BusyBar & Local Control")
+@allure.feature("Firmware CLI")
+@allure.story("Audio, display and input commands")
 class TestCLIPeripheralCommands:
     """Peripherals: audio/display/input."""
 
-    @allure.id("2028")
     @allure.title("CLI. Command Audio.")
     @pytest.mark.story_commands_check
+    @pytest.mark.regression
     def test_cli_command_audio(self, persistent_cli_connection):
         # a bare `audio` prints nothing at all; usage only comes with a bad subcommand
         response = persistent_cli_connection.execute_command("audio bogus")
         assert "Invalid command bogus" in response, response
         assert "audio start <path>" in response and "audio stop" in response, response
 
-    @allure.id("2030")
     @allure.title("CLI. Command Display.")
     @pytest.mark.story_commands_check
+    @pytest.mark.regression
     def test_cli_command_display(self, persistent_cli_connection):
         response = persistent_cli_connection.execute_command("display")
         assert "Usage: display <action>" in response, response
         assert "show <front|back>" in response and "brightness" in response, response
 
     @allure.title("CLI. Command audio start (missing file).")
+    @pytest.mark.regression
     def test_audio_start_missing_file(self, persistent_cli_connection):
         response = persistent_cli_connection.execute_command("audio start /ext/nope.wav")
         assert "File /ext/nope.wav does not exist" in response, response
 
     @allure.title("CLI. Command audio start (real sound file).")
+    @pytest.mark.regression
     def test_audio_start_real_file(self, persistent_cli_connection):
         # playback is fire-and-forget (the command returns at once); that the sound
         # is actually audible is checked separately, out of this suite
@@ -56,12 +67,14 @@ class TestCLIPeripheralCommands:
         assert "Failed to play" not in response, response
 
     @allure.title("CLI. Command audio stop.")
+    @pytest.mark.regression
     def test_audio_stop(self, persistent_cli_connection):
         # idempotent: stopping while nothing plays is accepted silently
         response = persistent_cli_connection.execute_command("audio stop")
         assert "Usage" not in response and "Invalid command" not in response, response
 
     @allure.title("CLI. Command display show (missing file).")
+    @pytest.mark.regression
     def test_display_show_missing_file(self, persistent_cli_connection):
         # the missing-file path returns at once; the happy path streams until CTRL+C
         # and is covered by test_display_show_screenshot
@@ -80,11 +93,13 @@ class TestCLIPeripheralCommands:
             cli.execute_command("display brightness auto")
 
     @allure.title("CLI. Command display brightness (invalid value).")
+    @pytest.mark.regression
     def test_display_brightness_invalid(self, persistent_cli_connection):
         response = persistent_cli_connection.execute_command("display brightness bogus")
         assert "Unable to parse 'bogus' as brightness value" in response, response
 
     @allure.title("CLI. Command input (usage).")
+    @pytest.mark.regression
     def test_input_usage(self, persistent_cli_connection):
         response = persistent_cli_connection.execute_command("input")
         assert "Usage: input" in response, response
@@ -96,6 +111,12 @@ class TestCLIPeripheralCommands:
         assert "Usage: input" in response, response
 
     @allure.title("CLI. Command display show (screenshot of the back display).")
+    @pytest.mark.bsb_metadata(
+        suite="Integration",
+        level="Integration",
+        interfaces=("CLI", "Device API"),
+        transports=("Telnet", "LAN REST"),
+    )
     @pytest.mark.regression  # streams the image, grabs the frame while it is shown
     def test_display_show_screenshot(self, persistent_cli_connection, streaming_api):
         # `display show` holds the image on screen only while it runs, so the frame

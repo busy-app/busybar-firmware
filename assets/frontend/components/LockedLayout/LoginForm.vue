@@ -3,62 +3,68 @@
 
   <img
     src="~/assets/images/locked-bar.png"
-    class="w-[328px] mb-4 mt-2"
+    class="mt-2 mb-4 w-82"
   >
 
   <div>Enter your password to unlock</div>
-  <UFormField
+  <form
     class="w-full"
-    :error="pms.currentPasswordValidation"
+    @submit.prevent="attemptUnlock()"
   >
-    <UInput
-      v-model="pms.passwordModel.current"
-      v-maska="'##########'"
-      name="current-password"
-      size="xl"
-      variant="soft"
-      :type="pms.passwordModel.showCurrent ? 'text' : 'password'"
-      placeholder="Password"
-      @update:model-value="pms.passwordModel.currentWrong = false"
-      @keyup.enter="loading ? null : attemptUnlock()"
+    <UFormField
+      class="w-full"
+      :error="pms.currentPasswordValidation"
     >
-      <template #trailing>
-        <UButton
-          :icon="pms.passwordModel.showCurrent ? 'i-bi-eye' : 'i-bi-eye-shut'"
-          variant="ghost"
-          color="neutral"
-          square
-          class="rounded-full"
-          :ui="{
-            leadingIcon: 'size-6 text-muted'
-          }"
-          @click="() => { pms.passwordModel.showCurrent = !pms.passwordModel.showCurrent; }"
-        />
-      </template>
-    </UInput>
-  </UFormField>
+      <UInput
+        v-model="pms.passwordModel.current"
+        v-maska="'##########'"
+        name="current-password"
+        autocomplete="current-password"
+        inputmode="numeric"
+        size="xl"
+        variant="soft"
+        :type="pms.passwordModel.showCurrent ? 'text' : 'password'"
+        placeholder="Password"
+        @update:model-value="pms.passwordModel.currentWrong = false"
+      >
+        <template #trailing>
+          <UButton
+            :icon="pms.passwordModel.showCurrent ? 'i-bi-eye' : 'i-bi-eye-shut'"
+            variant="ghost"
+            color="neutral"
+            square
+            class="rounded-full"
+            :ui="{
+              leadingIcon: 'size-6 text-muted'
+            }"
+            @click="() => { pms.passwordModel.showCurrent = !pms.passwordModel.showCurrent; }"
+          />
+        </template>
+      </UInput>
+    </UFormField>
 
-  <div class="w-full flex flex-col items-center gap-2">
-    <UButton
-      data-id="page-login-unlock-button"
-      label="Unlock"
-      color="neutral"
-      size="lg"
-      block
-      :loading="loading"
-      @click="attemptUnlock()"
-    />
+    <div class="flex w-full flex-col items-center gap-2">
+      <UButton
+        data-id="page-login-unlock-button"
+        type="submit"
+        label="Unlock"
+        color="neutral"
+        size="lg"
+        block
+        :loading="loading"
+      />
 
-    <UButton
-      data-id="page-login-forgot-password-button"
-      label="Forgot password?"
-      color="neutral"
-      variant="ghost"
-      size="lg"
-      block
-      @click="() => { forgotPasswordModal = true; }"
-    />
-  </div>
+      <UButton
+        data-id="page-login-forgot-password-button"
+        label="Forgot password?"
+        color="neutral"
+        variant="ghost"
+        size="lg"
+        block
+        @click="() => { forgotPasswordModal = true; }"
+      />
+    </div>
+  </form>
 
   <ModalIllustrated
     v-model:open="forgotPasswordModal"
@@ -76,7 +82,7 @@
   >
     <div class="flex items-center gap-1.5">
       Press
-      <div class="inline-flex p-2 rounded-full bg-elevated ring ring-inset ring-accented">
+      <div class="inline-flex rounded-full bg-elevated p-2 ring ring-accented ring-inset">
         <UIcon
           name="i-bi-user-fill"
           class="size-4"
@@ -86,12 +92,12 @@
         name="i-bi-arrow-right"
         class="size-5"
       />
-      <div class="inline-flex px-2 py-1 rounded-lg bg-elevated ring ring-inset ring-accented font-meduim">Manage password</div>
+      <div class="inline-flex rounded-lg bg-elevated px-2 py-1 font-medium ring ring-accented ring-inset">Manage password</div>
       <UIcon
         name="i-bi-arrow-right"
         class="size-5"
       />
-      <div class="inline-flex px-2 py-1 rounded-lg bg-elevated ring ring-inset ring-accented font-meduim">Change</div>
+      <div class="inline-flex rounded-lg bg-elevated px-2 py-1 font-medium ring ring-accented ring-inset">Change</div>
     </div>
   </ModalIllustrated>
 </template>

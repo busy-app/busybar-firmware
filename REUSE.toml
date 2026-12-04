@@ -27,6 +27,7 @@ path = [
     "lib/flipper_format/**",
     "lib/formatters/**",
     "lib/js_app/**",
+    "lib/http/**",
     "lib/lvgl_addons/**",
     "lib/mbedtls_patch/**",
     "lib/netstat/**",
@@ -95,11 +96,6 @@ SPDX-License-Identifier = "Apache-2.0"
 path = "lib/matter_glue/**"
 SPDX-FileCopyrightText = ["2024-2026 Flipper FZCO", "2020-2024 Project CHIP Authors"]
 SPDX-License-Identifier = "Apache-2.0"
-
-[[annotations]]
-path = "lib/wiseconnect_extra/**"
-SPDX-FileCopyrightText = "Silicon Laboratories Inc."
-SPDX-License-Identifier = "LicenseRef-Silabs-MSLA"
 
 [[annotations]]
 path = [

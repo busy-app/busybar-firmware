@@ -3,8 +3,7 @@
     <SectionCard
       data-id="draw-tool-section-primary"
       class="overflow-visible"
-      :title="statusFileName"
-      :subtitle="es.hasUnsavedChanges ? 'Unsaved changes' : statusFileName !== DEFAULT_STATUS_FILE_NAME ? 'Saved to file' : undefined"
+      :subtitle="isExportingAnimation ? `Rendering frames ${exportProgress} / ${es.timelineFrameCount}` : `API: ${es.statusApiName}`"
       :ui="{
         title: 'text-lg',
         subtitle: 'text-sm',
@@ -12,72 +11,35 @@
       }"
     >
       <template #leading-actions>
-        <UButton
+        <SectionBackButton
           data-id="draw-tool-editor-back"
-          icon="i-bi-arrow-back"
-          color="neutral"
-          variant="ghost"
           @click="handleBackButtonClick"
         />
       </template>
 
-      <template #actions>
-        <UTooltip
-          :delay-duration="80"
-          :text="!es.hasEditorContent ? 'Nothing to save' : undefined"
-        >
-          <UButtonGroup>
+      <template #title>
+        <span class="flex items-center gap-1">
+          <span class="truncate">{{ es.statusName }}</span>
+          <UTooltip
+            :delay-duration="80"
+            text="Rename status"
+          >
             <UButton
-              label="Save"
+              data-id="draw-tool-editor-rename"
+              icon="i-bi-edit"
               color="neutral"
-              variant="outline"
-              class="w-full justify-center sm:justify-start"
-              :disabled="!es.hasEditorContent"
-              :ui="{
-                label: 'relative -right-4 sm:static'
-              }"
-              @click="() => { saveStatus(); }"
+              variant="ghost"
+              size="sm"
+              square
+              aria-label="Rename status"
+              :disabled="isSavingStatus"
+              @click="() => { isRenameModalOpen = true; }"
             />
-            <UDropdownMenu
-              :items="[
-                ...(hasSavedStatusFile
-                  ? [
-                    {
-                      label: 'Save as new file',
-                      icon: 'i-bi-plus',
-                      disabled: !es.hasEditorContent,
-                      onClick: () => saveStatus({ saveAsNew: true })
-                    }
-                  ]
-                  : []),
-                {
-                  label: 'Download PNG',
-                  icon: 'i-bi-download',
-                  onClick: downloadImage
-                }
-              ]"
-              :content="{
-                align: 'end',
-                side: 'bottom',
-                sideOffset: 8
-              }"
-              :ui="{
-                content: 'min-w-40 bg-elevated ring-accented/50',
-                group: 'border-accented/50',
-                item: 'data-[state=open]:before:bg-accented/50 data-highlighted:before:bg-accented/50',
-                itemLabelExternalIcon: 'hidden'
-              }"
-            >
-              <UButton
-                icon="i-bi-chevron-down"
-                color="neutral"
-                variant="outline"
-                :disabled="!es.hasEditorContent"
-              />
-            </UDropdownMenu>
-          </UButtonGroup>
-        </UTooltip>
+          </UTooltip>
+        </span>
+      </template>
 
+      <template #actions>
         <UTooltip
           :delay-duration="80"
           :text="!es.hasEditorContent ? 'Nothing to show' : undefined"
@@ -85,7 +47,7 @@
           <UButton
             label="Show on BUSY Bar"
             color="neutral"
-            variant="solid"
+            variant="outline"
             class="justify-center sm:justify-start"
             :icon="showStatusCheckmarkIcon ? 'i-bi-checkmark' : 'i-bi-play-fill'"
             :disabled="!es.hasEditorContent"
@@ -96,16 +58,95 @@
             @click="showStatusOnBusyBar"
           />
         </UTooltip>
+
+        <UTooltip
+          :delay-duration="80"
+          :text="!es.hasEditorContent ? 'Nothing to save' : undefined"
+        >
+          <UButtonGroup>
+            <UButton
+              data-id="draw-tool-editor-save-to-busy-bar"
+              :color="busyBarSaveState === 'saved' ? 'success' : 'neutral'"
+              variant="solid"
+              class="w-full justify-center"
+              :disabled="!es.hasEditorContent || busyBarSaveState === 'saving'"
+              @click="saveStatusToBusyBar"
+            >
+              <span class="grid">
+                <span
+                  class="invisible col-start-1 row-start-1"
+                  aria-hidden="true"
+                >
+                  Save to BUSY Bar
+                </span>
+                <span class="col-start-1 row-start-1 flex items-center justify-center gap-1.5">
+                  <UIcon
+                    v-if="busyBarSaveState === 'saving'"
+                    :name="appConfig.ui.icons.loading"
+                    class="size-5 animate-spin"
+                  />
+                  <UIcon
+                    v-else-if="busyBarSaveState === 'saved'"
+                    name="i-bi-checkmark"
+                    class="size-5"
+                  />
+                  <span>{{ busyBarSaveLabel }}</span>
+                </span>
+              </span>
+            </UButton>
+            <TabDrawToolActionMenu :items="saveMenuItems">
+              <UButton
+                data-id="draw-tool-editor-save-menu"
+                icon="i-bi-chevron-down"
+                :color="busyBarSaveState === 'saved' ? 'success' : 'neutral'"
+                variant="solid"
+                class="border-s border-muted"
+                aria-label="More save options"
+                :disabled="!es.hasEditorContent || busyBarSaveState === 'saving'"
+              />
+            </TabDrawToolActionMenu>
+          </UButtonGroup>
+        </UTooltip>
       </template>
 
       <template #raw-body>
         <div class="flex flex-col gap-4">
           <div
             :ref="esRefs.stageContainerRef"
-            class="relative w-full min-h-[400px] rounded-[28px]"
+            class="relative min-h-100 w-full rounded-[28px]"
           >
             <div class="relative w-full overflow-hidden rounded-2xl bg-neutral-500 dark:bg-neutral-950">
-              <div class="absolute left-2 top-2 z-40">
+              <div
+                v-if="es.hasVideoShapes"
+                class="absolute top-2 right-2 z-40"
+              >
+                <UTooltip
+                  :delay-duration="80"
+                  :content="{
+                    side: 'left',
+                    sideOffset: 12
+                  }"
+                  text="Frame rate for all clips on the canvas"
+                >
+                  <USelect
+                    data-id="draw-tool-timeline-fps"
+                    :model-value="es.timelineFps"
+                    :items="timelineFpsOptions"
+                    icon="i-ri-speed-line"
+                    color="neutral"
+                    variant="soft"
+                    class="h-9 rounded-xl bg-accented/25 hover:bg-accented/75 focus:bg-accented/25 focus-visible:bg-accented/75"
+                    :ui="{
+                      base: 'text-default dark:text-highlighted',
+                      leadingIcon: 'text-default dark:text-dimmed',
+                      trailingIcon: 'text-default dark:text-dimmed'
+                    }"
+                    @update:model-value="value => es.setTimelineFps(Number(value))"
+                  />
+                </UTooltip>
+              </div>
+
+              <div class="absolute top-2 left-2 z-40">
                 <UPopover
                   :content="{
                     side: 'right',
@@ -128,7 +169,7 @@
                       color="neutral"
                       variant="soft"
                       square
-                      class="hidden sm:block rounded-xl bg-accented/25 size-9"
+                      class="hidden size-9 rounded-xl bg-accented/25 sm:block"
                     >
                       <UIcon
                         name="i-bi-info"
@@ -138,7 +179,7 @@
                   </UTooltip>
 
                   <template #content>
-                    <div class="w-[20rem] max-w-[calc(100vw-2rem)] p-2">
+                    <div class="w-xs max-w-[calc(100vw-2rem)] p-2">
                       <div class="px-2 py-1.5 text-sm font-medium text-muted">
                         Keyboard shortcuts
                       </div>
@@ -146,7 +187,7 @@
                       <div
                         v-for="shortcut in toolbarKeyboardShortcuts"
                         :key="shortcut.label"
-                        class="flex items-center gap-6 px-2 py-2"
+                        class="flex items-center gap-6 p-2"
                       >
                         <div class="min-w-0 flex-1 text-sm text-default">
                           {{ shortcut.label }}
@@ -165,7 +206,7 @@
                             </span>
                             <UKbd
                               v-else
-                              class="size-6 justify-center px-1.5 bg-accented/25"
+                              class="h-6 min-w-6 justify-center bg-accented/25 px-1.5"
                               :value="token.label"
                             />
                           </template>
@@ -185,82 +226,90 @@
                 <VLayer :ref="esRefs.displayLayerRef">
                   <VRect :config="stageBackgroundConfig" />
 
-                <VGroup :config="workspaceBackgroundGroupConfig">
-                  <VRect :config="workspaceBackgroundConfig" />
-                </VGroup>
+                  <VGroup :config="workspaceBackgroundGroupConfig">
+                    <VRect :config="workspaceBackgroundConfig" />
+                  </VGroup>
 
-                <VGroup :config="workspaceCustomBackgroundGroupConfig">
-                  <VRect :config="workspaceColorLayerConfig" />
-                </VGroup>
+                  <VGroup :config="workspaceCustomBackgroundGroupConfig">
+                    <VRect :config="workspaceColorLayerConfig" />
+                  </VGroup>
 
-                <VGroup
-                  :ref="esRefs.displayGroupRef"
-                  :config="displayGroupConfig"
-                >
-                  <VGroup :config="displayShapesGroupConfig">
+                  <VGroup
+                    :ref="esRefs.displayGroupRef"
+                    :config="displayGroupConfig"
+                  >
+                    <VGroup :config="displayShapesGroupConfig">
+                      <template
+                        v-for="shape in es.shapes"
+                        :key="shape.id"
+                      >
+                        <VRect
+                          v-if="shape.type === 'rect'"
+                          :config="getDisplayRectConfig(shape)"
+                        />
+                        <VText
+                          v-else-if="shape.type === 'text'"
+                          :config="getDisplayTextConfig(shape)"
+                        />
+                        <VImage
+                          v-else-if="shape.type === 'video'"
+                          :config="getDisplayVideoConfig(shape)"
+                        />
+                        <VImage
+                          v-else
+                          :config="getDisplayImageConfig(shape)"
+                        />
+                      </template>
+                    </VGroup>
+                  </VGroup>
+
+                  <VGroup
+                    v-for="overflowGroup in overflowPreviewClipGroups"
+                    :key="overflowGroup.key"
+                    :config="overflowGroup"
+                  >
                     <template
                       v-for="shape in es.shapes"
-                      :key="shape.id"
+                      :key="`${shape.id}-${overflowGroup.key}`"
                     >
                       <VRect
                         v-if="shape.type === 'rect'"
-                        :config="getDisplayRectConfig(shape)"
+                        :config="getOverflowPreviewRectConfig(shape)"
                       />
                       <VText
                         v-else-if="shape.type === 'text'"
-                        :config="getDisplayTextConfig(shape)"
+                        :config="getOverflowPreviewTextConfig(shape)"
+                      />
+                      <VImage
+                        v-else-if="shape.type === 'video'"
+                        :config="getOverflowPreviewVideoConfig(shape)"
                       />
                       <VImage
                         v-else
-                        :config="getDisplayImageConfig(shape)"
+                        :config="getOverflowPreviewImageConfig(shape)"
                       />
                     </template>
                   </VGroup>
-                </VGroup>
 
-                <VGroup
-                  v-for="overflowGroup in overflowPreviewClipGroups"
-                  :key="overflowGroup.key"
-                  :config="overflowGroup"
-                >
-                  <template
-                    v-for="shape in es.shapes"
-                    :key="`${shape.id}-${overflowGroup.key}`"
-                  >
+                  <VGroup :config="workspaceGridGroupConfig">
+                    <template v-if="showGrid">
+                      <VLine
+                        v-for="line in verticalGridLines"
+                        :key="line.key"
+                        :config="line"
+                      />
+                      <VLine
+                        v-for="line in horizontalGridLines"
+                        :key="line.key"
+                        :config="line"
+                      />
+                    </template>
                     <VRect
-                      v-if="shape.type === 'rect'"
-                      :config="getOverflowPreviewRectConfig(shape)"
+                      v-for="pixel in borderPixelConfigs"
+                      :key="pixel.key"
+                      :config="pixel"
                     />
-                    <VText
-                      v-else-if="shape.type === 'text'"
-                      :config="getOverflowPreviewTextConfig(shape)"
-                    />
-                    <VImage
-                      v-else
-                      :config="getOverflowPreviewImageConfig(shape)"
-                    />
-                  </template>
-                </VGroup>
-
-                <VGroup :config="workspaceGridGroupConfig">
-                  <template v-if="showGrid">
-                    <VLine
-                      v-for="line in verticalGridLines"
-                      :key="line.key"
-                      :config="line"
-                    />
-                    <VLine
-                      v-for="line in horizontalGridLines"
-                      :key="line.key"
-                      :config="line"
-                    />
-                  </template>
-                  <VRect
-                    v-for="pixel in borderPixelConfigs"
-                    :key="pixel.key"
-                    :config="pixel"
-                  />
-                </VGroup>
+                  </VGroup>
                 </VLayer>
 
                 <VLayer>
@@ -284,6 +333,18 @@
                         :config="getTextConfig(shape)"
                         @mousedown="es.handleShapePointerDown"
                         @tap="es.handleShapePointerDown"
+                        @dragmove="es.handleShapeDragMove"
+                        @transform="es.handleShapeTransform"
+                        @dragend="es.handleShapeDragEnd"
+                        @transformend="es.handleShapeTransformEnd"
+                      />
+                      <VImage
+                        v-else-if="shape.type === 'video'"
+                        :config="getVideoConfig(shape)"
+                        @mousedown="es.handleShapePointerDown"
+                        @tap="es.handleShapePointerDown"
+                        @dblclick="() => es.requestVideoEdit(shape.id)"
+                        @dbltap="() => es.requestVideoEdit(shape.id)"
                         @dragmove="es.handleShapeDragMove"
                         @transform="es.handleShapeTransform"
                         @dragend="es.handleShapeDragEnd"
@@ -324,6 +385,25 @@
                   @pointerdown.stop.prevent
                   @click.stop="es.deleteSelectedShape"
                 />
+
+                <UTooltip
+                  v-if="editButtonStyle"
+                  :delay-duration="80"
+                  text="Edit video"
+                >
+                  <UButton
+                    data-id="draw-tool-edit-video"
+                    color="neutral"
+                    variant="solid"
+                    square
+                    size="xs"
+                    icon="i-bi-edit"
+                    class="pointer-events-auto absolute rounded-full"
+                    :style="editButtonStyle"
+                    @pointerdown.stop.prevent
+                    @click.stop="editSelectedVideo"
+                  />
+                </UTooltip>
 
                 <UButton
                   v-if="selectionHandleStyle"
@@ -388,31 +468,31 @@
                 class="w-40"
                 data-draw-tool-preserve-selection
                 @update:model-value="es.handleActiveTextFontChange"
-                >
-                  <template #default>
-                    <span
-                      :style="{
-                        fontFamily: activeTextFont.family,
-                        fontSize: `calc(1rem + ${activeTextFont.fontSize - activeTextFont.capHeight}px)`,
-                        lineHeight: '1rem'
-                      }"
-                    >
-                      {{ activeTextFont.label }}
-                    </span>
-                  </template>
+              >
+                <template #default>
+                  <span
+                    :style="{
+                      fontFamily: activeTextFont.family,
+                      fontSize: `calc(1rem + ${activeTextFont.fontSize - activeTextFont.capHeight}px)`,
+                      lineHeight: '1rem'
+                    }"
+                  >
+                    {{ activeTextFont.label }}
+                  </span>
+                </template>
 
-                  <template #item-label="{ item }">
-                    <span
-                      :style="{
-                        fontFamily: item.family,
-                        fontSize: `calc(1rem + ${item.fontSize - item.capHeight}px)`,
-                        lineHeight: '1rem'
-                      }"
-                    >
-                      {{ item.label }}
-                    </span>
-                  </template>
-                </USelect>
+                <template #item-label="{ item }">
+                  <span
+                    :style="{
+                      fontFamily: item.family,
+                      fontSize: `calc(1rem + ${item.fontSize - item.capHeight}px)`,
+                      lineHeight: '1rem'
+                    }"
+                  >
+                    {{ item.label }}
+                  </span>
+                </template>
+              </USelect>
 
               <UPopover>
                 <UButton
@@ -493,6 +573,11 @@
             </template>
           </ModalGeneric>
 
+          <TabDrawToolVideoUploadModal v-model:open="es.showVideoUploadModal" />
+
+          <TabDrawToolRenameStatusModal v-model:open="isRenameModalOpen" />
+
+          <TabDrawToolThemeLocationModal v-model:open="isThemeLocationModalOpen" />
         </div>
       </template>
     </SectionCard>
@@ -502,7 +587,7 @@
       :class="toolbarContainerClass"
       :style="toolbarContainerStyle"
     >
-      <div class="flex max-w-[calc(100vw-2rem)] items-center gap-4 overflow-x-auto rounded-2xl p-2 ring-1 ring-glass bg-surface-container backdrop-blur-sm">
+      <div class="flex w-full flex-wrap items-center justify-center gap-4 rounded-2xl bg-surface-container p-2 ring-1 ring-glass backdrop-blur-sm max-md:flex-nowrap max-md:justify-start max-md:overflow-x-auto">
         <UPopover
           :content="{
             side: 'top',
@@ -721,7 +806,7 @@
                 :content="false"
                 color="neutral"
                 variant="link"
-                class="w-full mb-3"
+                class="mb-3 w-full"
               />
 
               <div class="h-36 overflow-y-auto">
@@ -736,7 +821,7 @@
                     data-draw-tool-preserve-selection
                     color="neutral"
                     variant="ghost"
-                    class="p-1 rounded-xl"
+                    class="rounded-xl p-1"
                     @click="insertDrawToolIcon(icon)"
                   >
                     <img
@@ -780,7 +865,89 @@
           </UButton>
         </UTooltip>
 
-        <div class="h-[calc(100%_-_1em)] w-0.5 shrink-0 bg-accented" />
+        <UTooltip
+          :delay-duration="80"
+          :content="{
+            side: 'top',
+            sideOffset: 16
+          }"
+          text="Video"
+        >
+          <UButton
+            color="neutral"
+            variant="ghost"
+            square
+            :class="toolbarIconButtonClass"
+            @click="() => { es.showVideoUploadModal = true; }"
+          >
+            <UIcon
+              name="i-bi-video"
+              class="size-6"
+            />
+          </UButton>
+        </UTooltip>
+
+        <USeparator
+          decorative
+          orientation="vertical"
+          class="my-2 h-auto shrink-0 self-stretch"
+          :ui="{ border: 'h-auto w-0.5 grow border-0 bg-accented' }"
+        />
+
+        <UTooltip
+          :delay-duration="80"
+          :content="{
+            side: 'top',
+            sideOffset: 16
+          }"
+          data-draw-tool-preserve-selection
+          text="Bring forward"
+        >
+          <UButton
+            color="neutral"
+            variant="ghost"
+            square
+            :class="toolbarIconButtonClass"
+            :disabled="!canMoveSelectedLayerUp"
+            @click="handleMoveLayerClick('up', $event)"
+          >
+            <UIcon
+              name="i-bi-layer-up"
+              class="size-6"
+            />
+          </UButton>
+        </UTooltip>
+
+        <UTooltip
+          :delay-duration="80"
+          :content="{
+            side: 'top',
+            sideOffset: 16
+          }"
+          data-draw-tool-preserve-selection
+          text="Send backward"
+        >
+          <UButton
+            color="neutral"
+            variant="ghost"
+            square
+            :class="toolbarIconButtonClass"
+            :disabled="!canMoveSelectedLayerDown"
+            @click="handleMoveLayerClick('down', $event)"
+          >
+            <UIcon
+              name="i-bi-layer-down"
+              class="size-6"
+            />
+          </UButton>
+        </UTooltip>
+
+        <USeparator
+          decorative
+          orientation="vertical"
+          class="my-2 h-auto shrink-0 self-stretch"
+          :ui="{ border: 'h-auto w-0.5 grow border-0 bg-accented' }"
+        />
 
         <UTooltip
           :delay-duration="80"
@@ -804,55 +971,12 @@
           </UButton>
         </UTooltip>
 
-        <UTooltip
-          :delay-duration="80"
-          :content="{
-            side: 'top',
-            sideOffset: 16
-          }"
-          data-draw-tool-preserve-selection
-          text="Move down"
-        >
-          <UButton
-            color="neutral"
-            variant="ghost"
-            square
-            :class="toolbarIconButtonClass"
-            :disabled="!canMoveSelectedLayerDown"
-            @click="handleMoveLayerClick('down', $event)"
-          >
-            <UIcon
-              name="i-bi-layer-down"
-              class="size-6"
-            />
-          </UButton>
-        </UTooltip>
-
-        <UTooltip
-          :delay-duration="80"
-          :content="{
-            side: 'top',
-            sideOffset: 16
-          }"
-          data-draw-tool-preserve-selection
-          text="Move up"
-        >
-          <UButton
-            color="neutral"
-            variant="ghost"
-            square
-            :class="toolbarIconButtonClass"
-            :disabled="!canMoveSelectedLayerUp"
-            @click="handleMoveLayerClick('up', $event)"
-          >
-            <UIcon
-              name="i-bi-layer-up"
-              class="size-6"
-            />
-          </UButton>
-        </UTooltip>
-
-        <div class="h-[calc(100%_-_1em)] w-0.5 shrink-0 bg-accented" />
+        <USeparator
+          decorative
+          orientation="vertical"
+          class="my-2 h-auto shrink-0 self-stretch"
+          :ui="{ border: 'h-auto w-0.5 grow border-0 bg-accented' }"
+        />
 
         <UTooltip
           :delay-duration="80"
@@ -942,8 +1066,13 @@ import {
 } from 'vue-konva';
 import drawToolIconsData from '@/generated/drawTool/icons.json';
 import { DRAW_TOOL_DISPLAY_PRIORITY, DRAW_TOOL_EXPORT_PIXEL_SIZE, pixelateImageData } from '@/util/drawTool';
+import { VIDEO_FPS_OPTIONS, VIDEO_MAX_FPS } from '@/util/videoLimits';
 import type { TransformerBox } from '@/util/drawTool';
+import { ANIM_FILE_EXTENSION, composeAnimationFromFrames } from '@/util/seq2anim';
+import { createAnimationFromFrames } from '@/util/anim2seq';
+import { encodeAnimationToGif } from '@/util/anim2gif';
 import type { DisplayDrawParams } from '@busy-app/busy-lib';
+import type { DropdownMenuItem } from '@nuxt/ui';
 
 type DrawToolIcon = {
   id: string;
@@ -960,32 +1089,47 @@ type ShortcutToken = {
   label: string;
 };
 
+type BusyBarSaveState = 'idle' | 'saving' | 'saved';
+
 const toast = useToast();
 const emit = defineEmits<{
   back: [];
 }>();
 
-const drawToolRootRef = ref<HTMLDivElement | null>(null);
+const drawToolRootRef = useTemplateRef<HTMLDivElement>('drawToolRootRef');
 const resizeObserver = ref<ResizeObserver | null>(null);
 const pixelatedDisplayFrame = ref<number | null>(null);
 const transformerFrame = ref<number | null>(null);
+const timelinePlaybackFrame = ref<number | null>(null);
+const timelinePlaybackLastTimestamp = ref<number | null>(null);
+const timelinePlaybackElapsed = ref(0);
 const stageContainerViewportTop = ref(0);
 const preserveSelectionUntilClick = ref(false);
 const isResizeAspectRatioUnlocked = ref(false);
-const toolbarContainerRef = ref<HTMLDivElement | null>(null);
+const toolbarContainerRef = useTemplateRef<HTMLDivElement>('toolbarContainerRef');
 const toolbarFixedTop = ref(0);
+const toolbarFixedLeft = ref(0);
+const toolbarFixedWidth = ref(0);
 const toolbarShouldStickToViewport = ref(true);
 const showGrid = ref(true);
 
 const es = useDrawToolEditorStore();
 const esRefs = storeToRefs(es);
-const { statusFileName, savedStatusFilePath, hasSavedStatusFile } = esRefs;
+const { statusFileName, hasSavedStatusFile } = esRefs;
 
 const FLOATING_TEXT_MENU_HEIGHT = 40;
 const FLOATING_TEXT_MENU_GAP = 8;
 const TOOLBAR_MAX_CANVAS_GAP = 48;
 const TOOLBAR_VIEWPORT_BOTTOM_OFFSET = 24;
 const OVERFLOW_PREVIEW_OPACITY = 0.18;
+const BUSY_BAR_SAVED_STATE_DURATION_MS = 700;
+const STATUS_FILE_NAME_TIMESTAMP_STEP_MS = 1000;
+const BUSY_BAR_SAVE_LABELS: Record<BusyBarSaveState, string> = {
+  idle: 'Save to BUSY Bar',
+  saving: 'Saving…',
+  saved: 'Saved'
+};
+let busyBarSavedStateTimeout: ReturnType<typeof setTimeout> | null = null;
 
 // const toolbarLabeledButtonClass = 'flex flex-col items-center gap-2 p-2 rounded-lg text-xs';
 const toolbarIconButtonClass = 'rounded-lg';
@@ -1045,7 +1189,20 @@ const toolbarKeyboardShortcuts: Array<{ label: string; tokens: ShortcutToken[] }
     ]
   },
   {
-    label: 'Save status to device',
+    label: 'Play/pause video',
+    tokens: [
+      { kind: 'key', label: 'space' }
+    ]
+  },
+  {
+    label: 'Previous/next frame',
+    tokens: [
+      { kind: 'key', label: ',' },
+      { kind: 'key', label: '.' }
+    ]
+  },
+  {
+    label: 'Save to draw tool',
     tokens: [
       { kind: 'key', label: 'meta' },
       { kind: 'key', label: 'S' }
@@ -1054,7 +1211,29 @@ const toolbarKeyboardShortcuts: Array<{ label: string; tokens: ShortcutToken[] }
 ];
 
 const isSavingStatus = ref(false);
+const busyBarSaveState = ref<BusyBarSaveState>('idle');
+const isRenameModalOpen = ref(false);
+const isThemeLocationModalOpen = ref(false);
+const busyBarSaveLabel = computed(() => BUSY_BAR_SAVE_LABELS[busyBarSaveState.value]);
+const saveMenuItems = computed<DropdownMenuItem[]>(() => [
+  {
+    label: 'Save',
+    description: 'Find it in the draw tool.',
+    icon: 'i-bi-checkmark',
+    onClick: saveStatus
+  },
+  ...createStatusDownloadMenuItems(es.hasVideoShapes, {
+    download: downloadImage,
+    downloadGif
+  })
+]);
 const isShowingStatusOnDevice = ref(false);
+const isExportingAnimation = ref(false);
+const exportProgress = ref(0);
+const EXPORT_YIELD_EVERY_FRAMES = 8;
+const dts = useDrawToolStore();
+const bts = useBusyThemeStore();
+const appConfig = useAppConfig();
 
 const isIconPickerOpen = ref(false);
 const isIconTooltipOpen = ref(false);
@@ -1103,8 +1282,8 @@ const activeIcons = computed<ResolvedDrawToolIcon[]>(() => {
 
 const toolbarContainerClass = computed(() => {
   return toolbarShouldStickToViewport.value
-    ? 'fixed inset-x-0 z-40 flex justify-center px-4'
-    : 'mt-6 flex justify-center px-4';
+    ? 'fixed z-40'
+    : 'mt-6';
 });
 const toolbarContainerStyle = computed(() => {
   if (!toolbarShouldStickToViewport.value) {
@@ -1112,7 +1291,9 @@ const toolbarContainerStyle = computed(() => {
   }
 
   return {
-    top: `${toolbarFixedTop.value}px`
+    top: `${toolbarFixedTop.value}px`,
+    left: `${toolbarFixedLeft.value}px`,
+    width: `${toolbarFixedWidth.value}px`
   };
 });
 
@@ -1156,6 +1337,14 @@ const workspaceGridGroupConfig = computed(() => ({
 }));
 
 const hasVisibleBackgroundColor = computed(() => !isColorFullyTransparent(es.backgroundColor));
+
+const timelineFpsOptions = computed(() => {
+  const values = [...new Set([...VIDEO_FPS_OPTIONS.filter(value => value <= VIDEO_MAX_FPS), es.timelineFps])]
+    .filter(value => value === es.timelineFps || es.canSetTimelineFps(value))
+    .sort((a, b) => a - b);
+
+  return values.map(value => ({ label: `${value} fps`, value }));
+});
 
 const workspaceBackgroundConfig = computed(() => ({
   x: 0,
@@ -1398,7 +1587,7 @@ const selectedTextEditorBounds = computed(() => {
 
   return {
     left: stageMetrics.value.workspaceX + (displayConfig.x * stageMetrics.value.cellSize),
-    top: stageMetrics.value.workspaceY + ((displayConfig.y + (font.fontSize - font.capHeight) / 2) * stageMetrics.value.cellSize),
+    top: stageMetrics.value.workspaceY + ((displayConfig.y + ((font.fontSize - font.capHeight) / 2)) * stageMetrics.value.cellSize),
     width: textConfig.width * stageMetrics.value.cellSize,
     height: textConfig.height * stageMetrics.value.cellSize,
     fontFamily: font.family,
@@ -1418,6 +1607,24 @@ const deleteButtonStyle = computed(() => {
     transform: 'translate(-50%, -50%)'
   };
 });
+const editButtonStyle = computed(() => {
+  if (!es.editButtonPosition) {
+    return '';
+  }
+
+  return {
+    left: `${es.editButtonPosition.x}px`,
+    top: `${es.editButtonPosition.y}px`,
+    transform: 'translate(-50%, -50%)'
+  };
+});
+
+function editSelectedVideo () {
+  if (es.selectedShapeId) {
+    es.requestVideoEdit(es.selectedShapeId);
+  }
+}
+
 const rotationHandleStyle = computed(() => {
   if (!es.rotationHandlePosition || selectedTextShape.value) {
     return '';
@@ -1510,11 +1717,15 @@ function updateStageContainerViewportTop () {
 
   if (!stageContainerRect || !componentRootRect) {
     toolbarFixedTop.value = Math.max(0, desiredToolbarTop);
+    toolbarFixedLeft.value = 0;
+    toolbarFixedWidth.value = window.innerWidth;
     toolbarShouldStickToViewport.value = true;
     return;
   }
 
   toolbarFixedTop.value = Math.max(componentRootRect.top, desiredToolbarTop);
+  toolbarFixedLeft.value = componentRootRect.left;
+  toolbarFixedWidth.value = componentRootRect.width;
   toolbarShouldStickToViewport.value = toolbarFixedTop.value - stageContainerRect.bottom <= TOOLBAR_MAX_CANVAS_GAP;
 }
 
@@ -1594,7 +1805,7 @@ function handleWindowKeyDown (event: KeyboardEvent) {
   if (isPrimaryModifierPressed && normalizedKey === 's' && !event.shiftKey) {
     event.preventDefault();
 
-    if (!isSavingStatus.value) {
+    if (!isSavingStatus.value && !bts.isThemeOperationRunning) {
       saveStatus();
     }
 
@@ -1627,6 +1838,21 @@ function handleWindowKeyDown (event: KeyboardEvent) {
     }
 
     return;
+  }
+
+  if (es.hasVideoShapes && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (event.code === 'Space') {
+      event.preventDefault();
+      es.toggleTimelinePlayback();
+      return;
+    }
+
+    if (event.code === 'Comma' || event.code === 'Period') {
+      event.preventDefault();
+      es.isTimelinePlaying = false;
+      es.stepPlayhead(event.code === 'Comma' ? -1 : 1);
+      return;
+    }
   }
 
   if (!es.selectedShapeId || event.ctrlKey || event.metaKey || event.altKey) {
@@ -1726,6 +1952,13 @@ async function insertImage () {
     return;
   }
 
+  if (es.imageUploadFile.type === 'image/gif' || /\.gif$/i.test(es.imageUploadFile.name)) {
+    es.pendingVideoUploadFile = es.imageUploadFile;
+    es.resetImageUploadModal();
+    es.showVideoUploadModal = true;
+    return;
+  }
+
   try {
     const imageElement = await loadImageFile(es.imageUploadFile);
     const pixelArt = es.imageUploadFile.type === 'image/svg+xml' ? false : undefined;
@@ -1789,6 +2022,57 @@ function getOverflowPreviewTextConfig (shape: Parameters<typeof getDisplayTextCo
     opacity: OVERFLOW_PREVIEW_OPACITY
   };
 }
+
+function getOverflowPreviewVideoConfig (shape: Parameters<typeof getDisplayVideoConfig>[0]) {
+  return {
+    ...getDisplayVideoConfig(shape),
+    opacity: OVERFLOW_PREVIEW_OPACITY
+  };
+}
+
+function stopTimelinePlaybackLoop () {
+  if (timelinePlaybackFrame.value !== null) {
+    cancelAnimationFrame(timelinePlaybackFrame.value);
+    timelinePlaybackFrame.value = null;
+  }
+
+  timelinePlaybackLastTimestamp.value = null;
+  timelinePlaybackElapsed.value = 0;
+}
+
+function timelinePlaybackTick (timestamp: number) {
+  timelinePlaybackFrame.value = null;
+
+  if (!es.isTimelinePlaying || !es.hasVideoShapes) {
+    stopTimelinePlaybackLoop();
+    return;
+  }
+
+  const frameDuration = 1000 / Math.max(1, es.timelineFps);
+
+  if (timelinePlaybackLastTimestamp.value !== null) {
+    timelinePlaybackElapsed.value += timestamp - timelinePlaybackLastTimestamp.value;
+  }
+
+  timelinePlaybackLastTimestamp.value = timestamp;
+
+  const framesToAdvance = Math.floor(timelinePlaybackElapsed.value / frameDuration);
+
+  if (framesToAdvance > 0) {
+    timelinePlaybackElapsed.value -= framesToAdvance * frameDuration;
+    es.stepPlayhead(framesToAdvance);
+  }
+
+  timelinePlaybackFrame.value = requestAnimationFrame(timelinePlaybackTick);
+}
+
+watch(() => es.isTimelinePlaying, playing => {
+  stopTimelinePlaybackLoop();
+
+  if (playing) {
+    timelinePlaybackFrame.value = requestAnimationFrame(timelinePlaybackTick);
+  }
+});
 
 async function insertDrawToolIcon (icon: ResolvedDrawToolIcon) {
   try {
@@ -1857,6 +2141,12 @@ function buildExportLayer (scale = 1): Konva.Layer {
       return;
     }
 
+    if (shape.type === 'video') {
+      displayGroup.add(new Konva.Image(getExportVideoConfig(shape)));
+
+      return;
+    }
+
     displayGroup.add(new Konva.Image(getExportImageConfig(shape)));
   });
 
@@ -1879,50 +2169,48 @@ function buildExportLayer (scale = 1): Konva.Layer {
   return layer;
 }
 
-function captureExportSourceCanvas () {
-  let exportStage: Konva.Stage | null = null;
-  let exportContainer: HTMLDivElement | null = null;
+function createExportRenderer () {
+  const exportCellSize = Math.max(1, stageMetrics.value.cellSize);
+  const { stage, container } = createExportStage(
+    WORKSPACE_WIDTH * exportCellSize,
+    WORKSPACE_HEIGHT * exportCellSize
+  );
+  const layer = buildExportLayer(exportCellSize);
 
-  try {
-    const exportCellSize = Math.max(1, stageMetrics.value.cellSize);
-    const exportSurface = createExportStage(
-      WORKSPACE_WIDTH * exportCellSize,
-      WORKSPACE_HEIGHT * exportCellSize
-    );
-    exportStage = exportSurface.stage;
-    exportContainer = exportSurface.container;
+  stage.add(layer);
 
-    const layer = buildExportLayer(exportCellSize);
-    exportStage.add(layer);
-    layer.draw();
+  return {
+    render (): ImageData {
+      layer.draw();
 
-    return exportStage.toCanvas({ pixelRatio: 1 });
-  } finally {
-    exportStage?.destroy();
-    exportContainer?.remove();
-  }
+      const sourceCanvas = stage.toCanvas({ pixelRatio: 1 });
+      const sourceContext = sourceCanvas.getContext('2d', { willReadFrequently: true });
+
+      if (!sourceContext) {
+        throw new Error('Could not read export canvas pixels');
+      }
+
+      const sourceImageData = sourceContext.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
+
+      return buildLogicalExportImageData(pixelateImageData(sourceImageData, DRAW_TOOL_EXPORT_PIXEL_SIZE));
+    },
+    destroy () {
+      stage.destroy();
+      container.remove();
+    }
+  };
 }
 
-function buildLogicalExportCanvas (sourceImageData: ImageData) {
-  const logicalCanvas = document.createElement('canvas');
-  const logicalContext = logicalCanvas.getContext('2d');
-
-  logicalCanvas.width = WORKSPACE_WIDTH;
-  logicalCanvas.height = WORKSPACE_HEIGHT;
-
-  if (!logicalContext) {
-    throw new Error('Could not create export canvas context');
-  }
-
-  const logicalImageData = logicalContext.createImageData(WORKSPACE_WIDTH, WORKSPACE_HEIGHT);
+function buildLogicalExportImageData (sourceImageData: ImageData) {
+  const logicalImageData = new ImageData(WORKSPACE_WIDTH, WORKSPACE_HEIGHT);
   const cellWidth = sourceImageData.width / WORKSPACE_WIDTH;
   const cellHeight = sourceImageData.height / WORKSPACE_HEIGHT;
 
   for (let y = 0; y < WORKSPACE_HEIGHT; y += 1) {
-    const sampleY = Math.min(sourceImageData.height - 1, Math.max(0, Math.round((y + 0.5) * cellHeight - 0.5)));
+    const sampleY = Math.min(sourceImageData.height - 1, Math.max(0, Math.round(((y + 0.5) * cellHeight) - 0.5)));
 
     for (let x = 0; x < WORKSPACE_WIDTH; x += 1) {
-      const sampleX = Math.min(sourceImageData.width - 1, Math.max(0, Math.round((x + 0.5) * cellWidth - 0.5)));
+      const sampleX = Math.min(sourceImageData.width - 1, Math.max(0, Math.round(((x + 0.5) * cellWidth) - 0.5)));
       const sourcePixelIndex = ((sampleY * sourceImageData.width) + sampleX) * 4;
       const logicalPixelIndex = ((y * WORKSPACE_WIDTH) + x) * 4;
 
@@ -1933,48 +2221,80 @@ function buildLogicalExportCanvas (sourceImageData: ImageData) {
     }
   }
 
-  logicalContext.putImageData(logicalImageData, 0, 0);
-
-  return logicalCanvas;
+  return logicalImageData;
 }
 
-function createExportImageData () {
-  const sourceCanvas = captureExportSourceCanvas();
-  const sourceContext = sourceCanvas.getContext('2d', { willReadFrequently: true });
+function renderExportImageData () {
+  const renderer = createExportRenderer();
 
-  if (!sourceContext) {
-    throw new Error('Could not read export canvas pixels');
+  try {
+    return renderer.render();
+  } finally {
+    renderer.destroy();
+  }
+}
+
+async function renderExportAnimationFrames () {
+  const frameCount = es.timelineFrameCount;
+  const renderer = createExportRenderer();
+  const frames: ImageData[] = [];
+  const wasPlaying = es.isTimelinePlaying;
+
+  es.isTimelinePlaying = false;
+  isExportingAnimation.value = true;
+  exportProgress.value = 0;
+
+  try {
+    for (let frame = 0; frame < frameCount; frame += 1) {
+      es.applyPlayheadToVideoShapes(frame);
+      frames.push(renderer.render());
+      exportProgress.value = frame + 1;
+
+      if (frame % EXPORT_YIELD_EVERY_FRAMES === 0) {
+        await new Promise(resolve => setTimeout(resolve));
+      }
+    }
+  } finally {
+    renderer.destroy();
+    es.applyPlayheadToVideoShapes(es.playheadFrame);
+    es.syncPixelatedDisplay();
+    isExportingAnimation.value = false;
+    es.isTimelinePlaying = wasPlaying && es.hasVideoShapes;
   }
 
-  const sourceImageData = sourceContext.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
-
-  return pixelateImageData(sourceImageData, DRAW_TOOL_EXPORT_PIXEL_SIZE);
+  return frames;
 }
 
-function createStatusTimestamp (date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  const hours = String(date.getHours()).padStart(2, '0');
-  const minutes = String(date.getMinutes()).padStart(2, '0');
-  const seconds = String(date.getSeconds()).padStart(2, '0');
-
-  return `${year}-${month}-${day}_${hours}-${minutes}-${seconds}`;
+function getStatusExportExtension () {
+  return es.hasVideoShapes ? ANIM_FILE_EXTENSION : '.png';
 }
 
 function createNextStatusFileName () {
-  let candidate = `${createStatusTimestamp()}.png`;
+  const extension = getStatusExportExtension();
+  const takenFileNames = new Set([statusFileName.value, ...dts.statusDirectoryFiles.map(file => file.name)]);
+  let timestampMs = Date.now();
+  let candidate = `${createStatusTimestamp(new Date(timestampMs))}${extension}`;
 
-  if (candidate === statusFileName.value) {
-    candidate = `${createStatusTimestamp(new Date(Date.now() + 1000))}.png`;
+  while (takenFileNames.has(candidate)) {
+    timestampMs += STATUS_FILE_NAME_TIMESTAMP_STEP_MS;
+    candidate = `${createStatusTimestamp(new Date(timestampMs))}${extension}`;
   }
 
   return candidate;
 }
 
 function renderExportPngDataUrl () {
-  const exportImageData = createExportImageData();
-  const logicalCanvas = buildLogicalExportCanvas(exportImageData);
+  const logicalCanvas = document.createElement('canvas');
+  const logicalContext = logicalCanvas.getContext('2d');
+
+  logicalCanvas.width = WORKSPACE_WIDTH;
+  logicalCanvas.height = WORKSPACE_HEIGHT;
+
+  if (!logicalContext) {
+    throw new Error('Could not create export canvas context');
+  }
+
+  logicalContext.putImageData(renderExportImageData(), 0, 0);
 
   return logicalCanvas.toDataURL('image/png');
 }
@@ -1985,6 +2305,19 @@ async function createExportPngFile (fileName: string) {
   const blob = await response.blob();
 
   return new File([blob], fileName, { type: 'image/png' });
+}
+
+async function createExportAnimationFile (fileName: string) {
+  const frames = await renderExportAnimationFrames();
+  const blob = composeAnimationFromFrames(frames, { fps: es.timelineFps, colorMode: 'rgb888' });
+
+  return new File([blob], fileName, { type: 'application/octet-stream' });
+}
+
+async function createExportFile (fileName: string) {
+  return es.hasVideoShapes
+    ? await createExportAnimationFile(fileName)
+    : await createExportPngFile(fileName);
 }
 
 async function clearStatusDisplay (): Promise<void> {
@@ -2044,100 +2377,106 @@ async function drawStatusOnBusyBar (fileName: string) {
     });
 }
 
-async function listSaveDirectory () {
-  const deviceStore = useDeviceStore();
-  const result = await deviceStore.busyBar.StorageListGet({ path: DRAW_TOOL_SAVE_DIR });
-
-  if (!result.list) {
-    throw new Error('Empty response');
-  }
-
-  return result.list;
+function isSavedStatusKindCurrent () {
+  return hasSavedStatusFile.value && statusFileName.value.toLowerCase().endsWith(getStatusExportExtension());
 }
 
-async function tryListSaveDirectory () {
-  try {
-    return await listSaveDirectory();
-  } catch {
-    return null;
-  }
+async function writeStatusToDrawTool () {
+  const fileName = isSavedStatusKindCurrent() ? statusFileName.value : createNextStatusFileName();
+  const file = await createExportFile(fileName);
+  const path = await dts.writeStatusFile(fileName, file);
+
+  es.markStatusSaved(fileName, path);
+  bts.rememberStatusName(fileName, es.statusName);
+
+  return { fileName, file };
 }
 
-async function ensureSaveDirectoryExists () {
-  const deviceStore = useDeviceStore();
-
-  try {
-    await deviceStore.busyBar.StorageMkdir({ path: DRAW_TOOL_SAVE_DIR });
-  } catch {
-    // Ignore mkdir failure here and let the follow-up list call decide whether the directory is usable.
-  }
-
-  return await listSaveDirectory();
-}
-
-async function writeStatusFile (path: string, file: File) {
-  const deviceStore = useDeviceStore();
-
-  await deviceStore.busyBar.StorageWrite({
-    path,
-    file
-  }, { timeout: 0 });
-}
-
-async function saveStatus (options?: { saveAsNew?: boolean }) {
-  if (!es.hasEditorContent) {
-    return false;
-  }
-
-  const saveAsNew = !!options?.saveAsNew;
-  const hadSavedStatusFile = hasSavedStatusFile.value;
-  const fileName = saveAsNew || !savedStatusFilePath.value
-    ? createNextStatusFileName()
-    : statusFileName.value;
-  const targetPath = saveAsNew || !savedStatusFilePath.value
-    ? `${DRAW_TOOL_SAVE_DIR}/${fileName}`
-    : savedStatusFilePath.value;
-
-  if (!targetPath) {
+async function saveStatus () {
+  if (!es.hasEditorContent || isSavingStatus.value) {
     return false;
   }
 
   isSavingStatus.value = true;
 
   try {
-    const file = await createExportPngFile(fileName);
+    const { fileName, file } = await writeStatusToDrawTool();
 
-    try {
-      await writeStatusFile(targetPath, file);
-    } catch (error) {
-      const listedFiles = await tryListSaveDirectory();
-
-      if (listedFiles) {
-        await handleHTTPError(error, `Couldn't save ${fileName}`, false, 10000);
-        return false;
-      }
-
-      try {
-        await ensureSaveDirectoryExists();
-        await writeStatusFile(targetPath, file);
-      } catch (retryError) {
-        await handleHTTPError(retryError, `Couldn't save ${fileName}`, false, 10000);
-        return false;
-      }
-    }
-
-    es.markStatusSaved(fileName, targetPath);
-    toast.add({
-      id: 'draw-tool-save-success',
-      title: saveAsNew || !hadSavedStatusFile ? 'Saved as new file' : 'Saved to device',
-      description: fileName /* `${DRAW_TOOL_SAVE_DIR}/${fileName}` */,
-      color: 'success'
-    });
+    await updateSavedBusyBarTheme(fileName, file);
 
     return true;
   } catch (error) {
-    await handleHTTPError(error, `Couldn't save ${fileName}`, false, 10000);
+    await handleHTTPError(error, 'Couldn’t save to the draw tool. Check the connection and try again.');
+
     return false;
+  } finally {
+    isSavingStatus.value = false;
+  }
+}
+
+async function saveBusyBarTheme (statusFileName: string, file: Blob) {
+  const themeName = await bts.saveStatusTheme({
+    statusFileName,
+    file,
+    themeName: createStatusApiName(es.statusName),
+    previousThemeName: es.savedThemeName
+  });
+
+  es.markThemeSaved(themeName);
+}
+
+async function updateSavedBusyBarTheme (statusFileName: string, file: Blob) {
+  if (!es.savedThemeName) {
+    toast.add({
+      title: 'Saved to the draw tool.',
+      icon: 'i-bi-checkmark-circle-fill',
+      color: 'success'
+    });
+    return;
+  }
+
+  try {
+    await saveBusyBarTheme(statusFileName, file);
+    toast.add({
+      title: 'Saved to the draw tool.',
+      icon: 'i-bi-checkmark-circle-fill',
+      color: 'success'
+    });
+  } catch (error) {
+    await handleHTTPError(error, 'Saved to the draw tool, but couldn’t update it on BUSY Bar. Check the connection and try again.');
+  }
+}
+
+function showBusyBarSavedState () {
+  busyBarSaveState.value = 'saved';
+
+  if (busyBarSavedStateTimeout) {
+    clearTimeout(busyBarSavedStateTimeout);
+  }
+
+  busyBarSavedStateTimeout = setTimeout(() => {
+    busyBarSaveState.value = 'idle';
+    busyBarSavedStateTimeout = null;
+  }, BUSY_BAR_SAVED_STATE_DURATION_MS);
+}
+
+async function saveStatusToBusyBar () {
+  if (!es.hasEditorContent || isSavingStatus.value) {
+    return;
+  }
+
+  isSavingStatus.value = true;
+  busyBarSaveState.value = 'saving';
+
+  try {
+    const { fileName, file } = await writeStatusToDrawTool();
+
+    await saveBusyBarTheme(fileName, file);
+    showBusyBarSavedState();
+    isThemeLocationModalOpen.value = !bts.isThemeLocationHintHidden;
+  } catch (error) {
+    busyBarSaveState.value = 'idle';
+    await handleHTTPError(error, 'Couldn’t save to BUSY Bar. Check the connection and try again.');
   } finally {
     isSavingStatus.value = false;
   }
@@ -2156,15 +2495,20 @@ async function showStatusOnBusyBar () {
   isShowingStatusOnDevice.value = true;
 
   try {
-    if (!hasSavedStatusFile.value || es.hasUnsavedChanges) {
-      const image = await createExportPngFile(DRAW_TOOL_TEMP_FILE_NAME);
+    if (!isSavedStatusKindCurrent() || es.hasUnsavedChanges) {
+      if (es.hasVideoShapes) {
+        const animation = await createExportAnimationFile(DRAW_TOOL_TEMP_ANIMATION_FILE_NAME);
 
-      await uploadStatusAsset(image);
-      await clearStatusDisplay();
-      await drawStatusOnBusyBar(DRAW_TOOL_TEMP_FILE_NAME);
+        await dts.showTempAnimationOnBusyBar(animation);
+      } else {
+        const image = await createExportPngFile(DRAW_TOOL_TEMP_FILE_NAME);
+
+        await uploadStatusAsset(image);
+        await clearStatusDisplay();
+        await drawStatusOnBusyBar(DRAW_TOOL_TEMP_FILE_NAME);
+      }
     } else {
-      await clearStatusDisplay();
-      await drawStatusOnBusyBar(statusFileName.value);
+      await dts.showSavedStatusOnBusyBar(statusFileName.value);
     }
 
     showStatusCheckmarkIcon.value = true;
@@ -2178,16 +2522,31 @@ async function showStatusOnBusyBar () {
   }
 }
 
+async function downloadGif () {
+  try {
+    const frames = await renderExportAnimationFrames();
+    const gif = encodeAnimationToGif(createAnimationFromFrames(frames, es.timelineFps));
+
+    downloadFile(gif, 'draw-tool.gif');
+  } catch (error) {
+    toast.add({
+      id: 'draw-tool-download-error',
+      title: 'Could not download GIF',
+      description: error instanceof Error ? error.message : String(error),
+      icon: 'i-bi-alert',
+      color: 'error',
+      duration: 0,
+      close: true,
+      closeIcon: 'i-bi-cross'
+    });
+  }
+}
+
 async function downloadImage () {
   try {
-    const file = await createExportPngFile('draw-tool.png');
-    const link = document.createElement('a');
-    const objectUrl = URL.createObjectURL(file);
+    const file = await createExportFile(`draw-tool${getStatusExportExtension()}`);
 
-    link.href = objectUrl;
-    link.download = file.name;
-    link.click();
-    URL.revokeObjectURL(objectUrl);
+    downloadFile(file, file.name);
   } catch (error) {
     toast.add({
       id: 'draw-tool-download-error',
@@ -2216,6 +2575,10 @@ onMounted(() => {
     resizeObserver.value.observe(es.stageContainerRef);
   }
 
+  if (drawToolRootRef.value) {
+    resizeObserver.value.observe(drawToolRootRef.value);
+  }
+
   window.addEventListener('scroll', updateStageContainerViewportTop, { passive: true });
   window.addEventListener('resize', updateStageContainerViewportTop);
   window.addEventListener('pointerdown', handleWindowPointerDown);
@@ -2232,6 +2595,11 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   es.registerSaveBeforeLeaveEditorHandler(null);
+
+  if (busyBarSavedStateTimeout) {
+    clearTimeout(busyBarSavedStateTimeout);
+  }
+
   es.stopSelectionHandleDrag(false);
   resizeObserver.value?.disconnect();
   window.removeEventListener('scroll', updateStageContainerViewportTop);
@@ -2249,5 +2617,8 @@ onBeforeUnmount(() => {
   if (transformerFrame.value !== null) {
     cancelAnimationFrame(transformerFrame.value);
   }
+
+  es.isTimelinePlaying = false;
+  stopTimelinePlaybackLoop();
 });
 </script>

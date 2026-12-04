@@ -1,12 +1,10 @@
 <template>
-  <UCard
-    :ui="resolvedCardUi"
-  >
+  <UCard :ui="resolvedCardUi">
     <template
       v-if="headerExists"
       #header
     >
-      <div class="w-full flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div class="flex w-full flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
         <div :class="resolvedUi.titleWrapper">
           <slot name="leading-actions" />
 
@@ -21,7 +19,9 @@
           </div>
 
           <div>
-            <div :class="resolvedUi.title">{{ title }}</div>
+            <div :class="resolvedUi.title">
+              <slot name="title">{{ title }}</slot>
+            </div>
             <div
               v-if="subtitle && !$slots.subtitle"
               :class="resolvedUi.subtitle"
@@ -44,13 +44,13 @@
     >
       <div
         v-if="!isEmptySlot('default')"
-        class="flex flex-col gap-1 rounded-group"
+        class="rounded-group flex flex-col gap-1"
         :class="headerExists ? '' : 'mt-4 sm:mt-6'"
       >
         <div
           v-for="(child, i) in $slots.default!()"
           :key="child.key ?? i"
-          class="bg-accented/25 dark:bg-elevated/75 p-4 rounded-xl"
+          class="rounded-xl bg-accented/25 p-4 dark:bg-elevated/75"
         >
           <component :is="child" />
         </div>
@@ -64,6 +64,8 @@
 </template>
 
 <script setup lang="ts">
+import { twMerge } from 'tailwind-merge';
+
 interface CardUi {
   root?: string;
   header?: string;
@@ -126,11 +128,11 @@ const resolvedUi = computed<Required<SectionCardCustomUi>>(() => ({
   actionsWrapper: mergeUiClass(DEFAULT_UI.actionsWrapper, props.ui?.actionsWrapper)
 }));
 
-const headerExists = computed(() => !!(props.title || props.subtitle || props.icon || !isEmptySlot('subtitle') || !isEmptySlot('leading-actions') || !isEmptySlot('actions')));
+const headerExists = computed(() => !!(props.title || props.subtitle || props.icon || !isEmptySlot('title') || !isEmptySlot('subtitle') || !isEmptySlot('leading-actions') || !isEmptySlot('actions')));
 const bodyExists = computed(() => isEmptySlot('default') === false || isEmptySlot('raw-body') === false);
 
 function mergeUiClass (defaultClass: string, overrideClass?: string): string {
-  return [defaultClass, overrideClass].filter(Boolean).join(' ');
+  return twMerge(defaultClass, overrideClass);
 }
 
 function isEmptySlot (slotName: string): boolean {

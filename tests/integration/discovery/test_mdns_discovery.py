@@ -13,6 +13,17 @@ from clients.api import SettingsAPI
 from zeroconf import IPVersion, ServiceBrowser, ServiceInfo, ServiceListener, Zeroconf
 
 
+pytestmark = [
+    pytest.mark.bsb_metadata(
+        suite="Integration",
+        level="Integration",
+        intent="Integration",
+        interfaces=("mDNS",),
+        transports=("mDNS",),
+    ),
+]
+
+
 _DISCOVERY_SERVICE_TYPE = "_http._tcp.local."
 _LOCAL_API_PORT = 80
 
@@ -94,7 +105,8 @@ def _discover(
         zeroconf.close()
 
 
-@allure.feature("5. Web Frontend")
+@allure.epic("Device Connectivity")
+@allure.feature("LAN REST transport")
 @allure.story("Local API discovery")
 @pytest.mark.frontend
 @pytest.mark.mdns
@@ -124,6 +136,7 @@ class TestMdnsDiscovery:
             )
 
     @allure.title("BusyBar discovery service uses the local API port")
+    @pytest.mark.regression
     def test_discovery_service_uses_local_api_port(
         self,
         mdns_interface_ip: str,
@@ -189,6 +202,7 @@ class TestMdnsDiscovery:
             )
 
     @allure.title("Discovery publishes the device name without display quoting")
+    @pytest.mark.regression
     def test_service_advertises_device_name(
         self,
         mdns_interface_ip: str,
@@ -214,6 +228,7 @@ class TestMdnsDiscovery:
 
     @allure.title("Changing the device name reannounces discovery metadata")
     @pytest.mark.usefixtures("preserve_device_name")
+    @pytest.mark.regression
     def test_name_change_is_reannounced(
         self,
         mdns_interface_ip: str,
@@ -252,6 +267,7 @@ class TestMdnsDiscovery:
 
     @allure.title("Discovery identity survives a device reboot")
     @pytest.mark.long_running
+    @pytest.mark.regression
     def test_identity_survives_reboot(
         self,
         mdns_interface_ip: str,
