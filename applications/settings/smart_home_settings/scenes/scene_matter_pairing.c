@@ -1,4 +1,4 @@
-#include "../matter_settings_i.h"
+#include "../smart_home_settings_i.h"
 #include "../widgets/matter_code_view.h"
 
 #include <gui/modules/status_view.h>
@@ -12,15 +12,16 @@ typedef struct {
 
     StatusView* front_prompt;
     MatterCodeView* back_codes;
-} MatterScenePairing;
+} SmartHomeSceneMatterPairing;
 
-static void matter_scene_pairing_on_enter(void* context) {
+static void smart_home_scene_matter_pairing_on_enter(void* context) {
     furi_assert(context);
-    MatterSettings* app = context;
-    MatterScenePairing* scene = scene_manager_get_scene_data(app->scene_manager, SceneIdPairing);
+    SmartHomeSettings* app = context;
+    SmartHomeSceneMatterPairing* scene =
+        scene_manager_get_scene_data(app->scene_manager, SceneIdMatterPairing);
 
     scene->ui_initialized = false;
-    if(!matter_settings_check_wifi_connectivity(app)) return;
+    if(!smart_home_settings_check_wifi_connectivity(app)) return;
 
     MatterCommissioningInfo info;
     const MatterStatus status = matter_enable_commissioning(app->matter, &info);
@@ -48,10 +49,11 @@ static void matter_scene_pairing_on_enter(void* context) {
     scene->ui_initialized = true;
 }
 
-static void matter_scene_pairing_on_exit(void* context) {
+static void smart_home_scene_matter_pairing_on_exit(void* context) {
     furi_assert(context);
-    MatterSettings* app = context;
-    MatterScenePairing* scene = scene_manager_get_scene_data(app->scene_manager, SceneIdPairing);
+    SmartHomeSettings* app = context;
+    SmartHomeSceneMatterPairing* scene =
+        scene_manager_get_scene_data(app->scene_manager, SceneIdMatterPairing);
 
     if(!scene->ui_initialized) return;
 
@@ -65,22 +67,23 @@ static void matter_scene_pairing_on_exit(void* context) {
         app->brightness_control, BrightnessControlModuleStatusLights);
 }
 
-static bool matter_scene_pairing_on_event(const SceneManagerEvent* event, void* context) {
+static bool
+    smart_home_scene_matter_pairing_on_event(const SceneManagerEvent* event, void* context) {
     furi_assert(context);
-    MatterSettings* app = context;
+    SmartHomeSettings* app = context;
 
     bool consumed = false;
 
     if(event->type == SceneManagerEventTypeBack) {
-        matter_settings_exit_if_last(app);
+        smart_home_settings_exit_if_last(app);
     }
 
     return consumed;
 }
 
-const Scene matter_scene_pairing = {
-    .enter_callback = matter_scene_pairing_on_enter,
-    .exit_callback = matter_scene_pairing_on_exit,
-    .event_callback = matter_scene_pairing_on_event,
-    .data_size = sizeof(MatterScenePairing),
+const Scene smart_home_scene_pairing = {
+    .enter_callback = smart_home_scene_matter_pairing_on_enter,
+    .exit_callback = smart_home_scene_matter_pairing_on_exit,
+    .event_callback = smart_home_scene_matter_pairing_on_event,
+    .data_size = sizeof(SmartHomeSceneMatterPairing),
 };
