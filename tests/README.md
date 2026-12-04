@@ -89,8 +89,8 @@ Use `test_wifi_network` to control when the BusyBar connects,
 HTTP requests over Wi-Fi.
 
 Install the shared Lab Wi-Fi RouterOS watchdog before running these tests.
-Use the `tools/render_wifi_watchdog.py` installer from Flipper One System
-Testing. Pytest renews its lease every 20 seconds. If the test process stops,
+Import `lease-watchdog.rsc` from Flipper One System Testing. Pytest renews
+its lease every 20 seconds. If the test process stops,
 the router removes the lease's AP after its 90-second deadline.
 
 ## Running tests
