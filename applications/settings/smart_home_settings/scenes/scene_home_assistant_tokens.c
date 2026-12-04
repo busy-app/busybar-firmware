@@ -88,7 +88,11 @@ static void smart_home_scene_home_assistant_tokens_on_enter(void* context) {
             Widget* window = (display == GuiDisplayIdFront) ? app->front_scene_window :
                                                               app->back_scene_window;
             scene->submenus[display] = submenu_alloc(window);
-            bool add_callback = display == GuiDisplayIdBack;
+
+            SubmenuItemCallback callback =
+                (display == GuiDisplayIdBack) ?
+                    smart_home_scene_home_assistant_tokens_submenu_item_callback :
+                    NULL;
 
             for(size_t i = 0; i != EntryArray_size(scene->entries); ++i) {
                 const SmartHomeSceneHomeAssistantTokensEntry* entry =
@@ -98,8 +102,7 @@ static void smart_home_scene_home_assistant_tokens_on_enter(void* context) {
                     furi_string_get_cstr(entry->owner),
                     NULL,
                     i,
-                    add_callback ? smart_home_scene_home_assistant_tokens_submenu_item_callback :
-                                   NULL,
+                    callback,
                     app);
             }
 
@@ -118,6 +121,7 @@ static void smart_home_scene_home_assistant_tokens_on_exit(void* context) {
         for(GuiDisplayId display = 0; display < GuiDisplayIdMax; display++) {
             if(scene->submenus[display]) {
                 submenu_free(scene->submenus[display]);
+                scene->submenus[display] = NULL;
             }
         }
     });
