@@ -3,8 +3,9 @@ import logging
 import os
 import tempfile
 import time
+from contextlib import contextmanager
 from datetime import datetime
-from typing import Iterator, Optional
+from typing import Iterator, Optional, cast
 
 import allure
 import pytest
@@ -22,7 +23,14 @@ from utils.crash_detector import (
     request_forced_trace_for_node,
 )
 from utils.device_flasher import DeviceFlasher
+from utils.lab_wifi import (
+    REST_ENV,
+    open_wifi_router,
+    preserve_wifi_profile,
+    temporary_wifi_network,
+)
 from utils.testops_metadata import case_labels, case_metadata
+from utils.wifi_helpers import LabWifiNetwork, connect_to_test_network_or_fail, wifi_external_url
 
 # API client imports
 from clients.api import (
@@ -40,6 +48,7 @@ from clients.api import (
     SmartHomeAPI,
     AppsAPI,
 )
+from clients.api.wifi import WifiSecurityMethod
 from clients.cli import SimpleCLIConnection
 from config.config import Config
 
@@ -172,9 +181,9 @@ def web_base_url() -> str:
     return os.getenv("WEB_BASE_URL", "http://10.0.4.20")
 
 
-@pytest.fixture
-def web_session() -> Iterator[requests.Session]:
-    """HTTP session for web frontend tests"""
+@contextmanager
+def _open_web_session() -> Iterator[requests.Session]:
+    """HTTP session with the usual device-test logging and timeouts."""
     logger = get_web_logger()
     logger.info("Creating web session")
 
@@ -234,6 +243,12 @@ def web_session() -> Iterator[requests.Session]:
     finally:
         logger.info("Closing web session")
         session.close()
+
+
+@pytest.fixture
+def web_session() -> Iterator[requests.Session]:
+    with _open_web_session() as session:
+        yield session
 
 
 @pytest.fixture
@@ -732,6 +747,58 @@ def system_api(api_factory):
 @pytest.fixture
 def wifi_api(api_factory):
     return api_factory(WifiAPI)
+
+
+def _require_wifi_settings(*names: str) -> None:
+    missing = [name for name in names if not os.getenv(name)]
+    if missing:
+        message = "Wi-Fi configuration is missing: " + ", ".join(missing)
+        if os.getenv("GITHUB_ACTIONS") == "true":
+            pytest.fail(message)
+        pytest.skip(message)
+
+
+@pytest.fixture(scope="session")
+def test_wifi_network(web_base_url):
+    """Use the lab's existing Wi-Fi network and restore the saved profile at session end."""
+    security = cast(WifiSecurityMethod, os.getenv("WIFI_SECURITY") or "WPA2")
+    if security != "Open":
+        _require_wifi_settings("WIFI_PASSWORD")
+    network = LabWifiNetwork(
+        ssid=os.getenv("WIFI_SSID") or "BusyBar-Lab",
+        bssid=None,
+        passphrase=os.getenv("WIFI_PASSWORD", ""),
+        security=security,
+    )
+    with _open_web_session() as session, preserve_wifi_profile(WifiAPI(session, web_base_url)):
+        yield network
+
+
+@pytest.fixture
+def temporary_test_wifi_network(wifi_api):
+    """Create an additional AP for the requesting test and restore the previous link."""
+    _require_wifi_settings(*REST_ENV)
+    with (
+        open_wifi_router() as router,
+        temporary_wifi_network(router) as network,
+        preserve_wifi_profile(wifi_api),
+    ):
+        yield network
+
+
+@pytest.fixture
+def connected_test_wifi(wifi_api, test_wifi_network):
+    with allure.step(f"Connect BusyBar to {test_wifi_network.ssid!r}"):
+        return connect_to_test_network_or_fail(wifi_api, test_wifi_network)
+
+
+@pytest.fixture
+def wifi_external_base_url(connected_test_wifi, web_base_url, api_session):
+    url = wifi_external_url(connected_test_wifi, web_base_url)
+    with allure.step("Verify that the external HTTP connection uses Wi-Fi"):
+        transport = SystemAPI(api_session, url).get_transport().type
+        assert transport == "wifi", f"Expected Wi-Fi transport at {url}, got {transport!r}"
+    return url
 
 
 @pytest.fixture

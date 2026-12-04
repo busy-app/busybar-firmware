@@ -10,10 +10,11 @@ Endpoints:
 
 from __future__ import annotations
 
-import os
 from typing import Literal
 
-from pydantic import BaseModel, field_validator
+import allure
+import requests
+from pydantic import BaseModel, Field, field_validator
 
 from .base import BaseAPI
 
@@ -32,12 +33,8 @@ WifiSecurityMethod = Literal[
 ]
 
 
-# === Test Network Configuration ===
-# Can be overridden via environment variables
-
-WIFI_SSID = os.environ.get("WIFI_SSID", "")
-WIFI_PASSWORD = os.environ.get("WIFI_PASSWORD", "")
-WIFI_SECURITY = os.environ.get("WIFI_SECURITY", "WPA2")
+# A disconnect can wait behind the firmware's 30-second DHCP attempt.
+WIFI_DISCONNECT_TIMEOUT_SECONDS = 40
 
 
 # === Response Models ===
@@ -109,9 +106,9 @@ class WifiIpConfig(BaseModel):
     """IP configuration for WiFi connection."""
 
     ip_method: Literal["dhcp", "static"] = "dhcp"
-    ip_address: str | None = None
+    ip_address: str | None = Field(default=None, serialization_alias="address")
     gateway: str | None = None
-    netmask: str | None = None
+    netmask: str | None = Field(default=None, serialization_alias="mask")
     dns: str | None = None
 
 
@@ -150,10 +147,12 @@ class WifiAPI(BaseAPI):
         self,
         ssid: str,
         password: str,
-        security: str = "WPA2",
+        security: WifiSecurityMethod = "WPA2",
         ip_method: str = "dhcp",
-        timeout: int = 30,
-    ):
+        timeout: float = 30,
+        *,
+        ip_config: WifiIpConfig | None = None,
+    ) -> requests.Response:
         """
         Connect to a WiFi network.
 
@@ -163,6 +162,7 @@ class WifiAPI(BaseAPI):
             security: Security type (default WPA2)
             ip_method: IP configuration method (dhcp or static)
             timeout: Request timeout in seconds
+            ip_config: Complete IP configuration, overriding ip_method when provided
 
         Returns:
             Raw response (may return 200 or 400 depending on network availability)
@@ -171,30 +171,18 @@ class WifiAPI(BaseAPI):
             ssid=ssid,
             password=password,
             security=security,
-            ip_config=WifiIpConfig(ip_method=ip_method),
+            ip_config=ip_config if ip_config is not None else WifiIpConfig(ip_method=ip_method),
         )
-        return self.post_raw(
-            "/api/wifi/connect",
-            json=req.model_dump(exclude_none=True),
-            timeout=timeout,
-        )
+        # The generic raw API client attaches the request body to Allure.
+        with allure.step("POST /api/wifi/connect"):
+            response = self.session.post(
+                f"{self.base_url}/api/wifi/connect",
+                json=req.model_dump(exclude_none=True, by_alias=True),
+                timeout=timeout,
+            )
+            self._attach_response(response)
+            return response
 
-    def disconnect(self) -> WifiResultResponse:
-        """Disconnect from WiFi."""
-        return self.post("/api/wifi/disconnect", WifiResultResponse, data=b"")
-
-    def connect_to_test_network(self, timeout: int = 30):
-        """
-        Connect to the test WiFi network.
-
-        Uses WIFI_SSID, WIFI_PASSWORD, WIFI_SECURITY env vars.
-
-        Returns:
-            Raw response from connect API
-        """
-        return self.connect(
-            ssid=WIFI_SSID,
-            password=WIFI_PASSWORD,
-            security=WIFI_SECURITY,
-            timeout=timeout,
-        )
+    def disconnect(self, timeout: float = WIFI_DISCONNECT_TIMEOUT_SECONDS) -> WifiResultResponse:
+        """Disconnect from Wi-Fi and wait for the firmware reply."""
+        return self.post("/api/wifi/disconnect", WifiResultResponse, data=b"", timeout=timeout)
