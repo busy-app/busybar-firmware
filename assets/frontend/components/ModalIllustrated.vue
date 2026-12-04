@@ -22,22 +22,26 @@
 
     <template #body>
       <div class="flex flex-col gap-6 p-5">
-        <img :src="colorMode.value === 'dark' ? props.images?.dark : props.images?.light">
+        <slot name="image">
+          <img :src="colorMode.value === 'dark' ? props.images?.dark : props.images?.light">
+        </slot>
 
         <div class="flex flex-col gap-5">
           <div class="flex flex-col gap-2">
-            <div
+            <h2
               :data-id="`${props.dataId}-title`"
               class="text-xl font-medium"
             >
               {{ props.title }}
-            </div>
-            <div
-              v-if="props.description"
+            </h2>
+            <p
+              v-if="props.description || $slots['body-description']"
               :data-id="`${props.dataId}-description`"
             >
-              {{ props.description }}
-            </div>
+              <slot name="body-description">
+                {{ props.description }}
+              </slot>
+            </p>
           </div>
 
           <slot />

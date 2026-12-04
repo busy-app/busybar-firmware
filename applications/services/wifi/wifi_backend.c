@@ -375,8 +375,7 @@ static bool wifi_start_reconnecting(Wifi* instance) {
 }
 
 static void wifi_log_unhandled_reason_code(uint8_t state_code, uint8_t reason_code) {
-    FURI_LOG_E(
-        TAG, "BUG: Unhandled module state 0x%hhX | 0x%hhX, please report", state_code, reason_code);
+    FURI_LOG_W(TAG, "Unhandled module state 0x%hhX | 0x%hhX", state_code, reason_code);
 }
 
 static void wifi_module_stats_event_handler(Wifi* instance, const WifiModuleStatsEvent* event) {
@@ -388,11 +387,15 @@ static void wifi_module_stats_event_handler(Wifi* instance, const WifiModuleStat
             wifi_net_tcpip_netif_up(instance);
             wifi_set_state(instance, WifiBackendStateConnected);
 
-        } else if(instance->state == WifiBackendStateDisconnected) {
-            FURI_LOG_W(TAG, "Association while disconnected");
-        }
+            wifi_start_info_polling(instance);
 
-        wifi_start_info_polling(instance);
+        } else if(instance->state == WifiBackendStateDisconnected) {
+            FURI_LOG_W(TAG, "Association while disconnected, bringing interface down");
+            wifi_disconnect(instance);
+
+        } else {
+            wifi_start_info_polling(instance);
+        }
 
     } else if(state_code == STATE_CODE_DEASSOCIATED) {
         if(reason_code == REASON_CODE_DEAUTH_USER) {
@@ -406,10 +409,7 @@ static void wifi_module_stats_event_handler(Wifi* instance, const WifiModuleStat
             FURI_LOG_D(TAG, "No response from AP, current state: %d", instance->state);
 
         } else if(reason_code == REASON_CODE_AP_NOT_FOUND) {
-            if(instance->state == WifiBackendStateReconnecting) {
-                wifi_set_state(instance, WifiBackendStateDisconnected);
-            }
-
+            /* Nothing, NWP keeps trying to rejoin indefinitely */
             FURI_LOG_D(TAG, "AP not found, current state: %d", instance->state);
 
         } else if(reason_code == REASON_CODE_ASSOC_DENIAL || reason_code == REASON_CODE_KEY_FAILURE) {
