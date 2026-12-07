@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import string
 import uuid
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
@@ -19,7 +18,7 @@ from utils.app_queue import (
     app_queue_assert_installed,
     app_queue_assert_snapshot,
 )
-from utils.js_app_package import build_app_package
+from utils.js_app_package import build_app_id, build_app_package
 
 
 PENDING_LIMIT = 100
@@ -271,18 +270,12 @@ class TestAppQueueEdges:
     @allure.title(
         "Application IDs at both documented length boundaries install successfully"
     )
-    @pytest.mark.parametrize("length", [1, 32])
+    @pytest.mark.parametrize("length", [5, 32, 33, 62, 63])
     def test_app_id_boundaries(self, app_queue, storage_api, length):
         existing = {item.id for item in app_queue.api.list_apps().apps}
-        app_id = (
-            next(
-                value
-                for value in string.ascii_lowercase + string.digits
-                if value not in existing
-            )
-            if length == 1
-            else ("test.queue." + uuid.uuid4().hex)[:length]
-        )
+        app_id = build_app_id(length)
+        while app_id in existing:
+            app_id = build_app_id(length)
         app = app_queue.package(app_id=app_id)
         _install(app_queue, app)
         app_queue_assert_installed(app_queue, storage_api, app)
@@ -350,9 +343,9 @@ class TestAppQueueEdges:
     @pytest.mark.parametrize(
         "prefix",
         [
-            pytest.param("_", marks=pytest.mark.regression),
-            pytest.param("-", marks=pytest.mark.regression),
-            "queue_1-a.b-",
+            pytest.param("_._.", marks=pytest.mark.regression),
+            pytest.param("-.-.", marks=pytest.mark.regression),
+            "queue_1-a.b-.",
         ],
     )
     def test_app_id_characters(self, app_queue, storage_api, prefix):
@@ -479,7 +472,7 @@ class TestAppQueueEdges:
 
     @allure.title("Queued update, remove and reinstall preserve persistent settings")
     def test_settings_survive_queue_lifecycle(self, app_queue):
-        app_id = "test.queue." + uuid.uuid4().hex[:12]
+        app_id = build_app_id(63)
         schema = {
             "format_version": 1,
             "version": 1,

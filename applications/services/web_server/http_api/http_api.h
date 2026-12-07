@@ -1,7 +1,13 @@
 #pragma once
 #include "../web_server_i.h"
 
-#define API_VERSION {28, 1, 0}
+#include <js_app/js_app_common.h>
+
+#define API_VERSION {29, 0, 0}
+
+#define APP_NAME_MAX_LENGTH 63
+
+static_assert(APP_NAME_MAX_LENGTH >= JS_APP_ID_LEN_MAX);
 
 // Access logging (also used by web_server.c for static-file requests)
 int http_api_extract_status(const struct mg_connection* conn);
