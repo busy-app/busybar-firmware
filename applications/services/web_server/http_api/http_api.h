@@ -3,7 +3,7 @@
 
 #include <js_app/js_app_common.h>
 
-#define API_VERSION {29, 0, 0}
+#define API_VERSION {29, 1, 0}
 
 #define APP_NAME_MAX_LENGTH 63
 
