@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia';
-import type { UpdateStatus } from '@busy-app/busy-lib';
+import type { StatusFirmware, UpdateStatus } from '@busy-app/busy-lib';
 
 type UpdateStatusCheckResult = NonNullable<UpdateStatus['check']>['status'];
+type UpdateInstallStatus = NonNullable<UpdateStatus['install']>;
 
 export enum UpdateStage {
   IDLE,
@@ -21,6 +22,8 @@ export const useFirmwareStore = defineStore('firmware', () => {
   const configStore = useConfigStore();
 
   const BACKGROUND_AUTO_UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
+  const UPDATE_STATUS_POLLING_INTERVAL_MS = 1000;
+  const UPDATE_STATUS_MAX_FAILED_REQUESTS = 10;
   const autoUpdate = ref({
     status: null as UpdateStatusCheckResult | null,
     availableVersion: null as string | null,
@@ -41,6 +44,7 @@ export const useFirmwareStore = defineStore('firmware', () => {
     stage: UpdateStage.IDLE as UpdateStage,
     progress: 0,
     progressPollingInterval: null as NodeJS.Timeout | null,
+    firmwareBeforeUpdate: null as string | null,
     error: {
       stage: UpdateStage.IDLE as UpdateStage,
       message: null as string | null
@@ -76,16 +80,28 @@ export const useFirmwareStore = defineStore('firmware', () => {
       });
   }
 
+  function stopAutoUpdateProgressPolling () {
+    if (autoUpdate.value.progressPollingInterval) {
+      clearInterval(autoUpdate.value.progressPollingInterval);
+      autoUpdate.value.progressPollingInterval = null;
+    }
+  }
+
+  function isAutoUpdateInProgress () {
+    return autoUpdate.value.stage === UpdateStage.LOADING || autoUpdate.value.stage === UpdateStage.UPDATING;
+  }
+
   function resetAutoUpdateState () {
+    if (isAutoUpdateInProgress()) {
+      return;
+    }
+
     autoUpdate.value.status = null;
     autoUpdate.value.availableVersion = null;
     autoUpdate.value.isAllowed = null;
     autoUpdate.value.changelog = null;
     autoUpdate.value.progress = 0;
-    if (autoUpdate.value.progressPollingInterval) {
-      clearInterval(autoUpdate.value.progressPollingInterval);
-      autoUpdate.value.progressPollingInterval = null;
-    }
+    stopAutoUpdateProgressPolling();
     autoUpdate.value.error.stage = UpdateStage.IDLE;
     autoUpdate.value.error.message = null;
   }
@@ -237,6 +253,7 @@ export const useFirmwareStore = defineStore('firmware', () => {
     await deviceStore.busyBar.UpdateAbort()
       .then(() => {
         console.debug('Auto-update download abort requested');
+        stopAutoUpdateProgressPolling();
         autoUpdate.value.modals.updating = false;
         autoUpdate.value.stage = UpdateStage.IDLE;
         autoUpdate.value.progress = 0;
@@ -245,103 +262,173 @@ export const useFirmwareStore = defineStore('firmware', () => {
         await handleHTTPError(error, 'Couldn\'t abort update download');
       });
   }
+  function getFirmwareFingerprint (firmware: StatusFirmware) {
+    return `${firmware.version}@${firmware.commit_hash}`;
+  }
+
+  async function isNewFirmwareInstalled () {
+    const firmware = await deviceStore.busyBar.SystemStatusFirmwareGet();
+
+    return getFirmwareFingerprint(firmware) !== autoUpdate.value.firmwareBeforeUpdate;
+  }
+
+  function failAutoUpdate (message: string) {
+    stopAutoUpdateProgressPolling();
+    autoUpdate.value.error.stage = autoUpdate.value.stage;
+    autoUpdate.value.error.message = message;
+    autoUpdate.value.stage = UpdateStage.ERROR;
+  }
+
+  function handleAutoUpdateSessionStop (install: UpdateInstallStatus) {
+    if (install.status === 'ok' || install.status === 'busy') {
+      if (install.status === 'busy') {
+        console.warn('Received session_stop event with status busy. Is this a firmware bug?');
+      }
+      autoUpdate.value.stage = UpdateStage.UPDATING;
+      autoUpdate.value.progress = 0;
+      return;
+    }
+
+    if (install.status === 'download_abort') {
+      console.warn('Update download was aborted');
+      stopAutoUpdateProgressPolling();
+      autoUpdate.value.modals.updating = false;
+      autoUpdate.value.stage = UpdateStage.IDLE;
+      autoUpdate.value.progress = 0;
+      toast.add({
+        title: 'Update aborted',
+        description: 'The update download has been aborted.',
+        icon: 'i-bi-alert',
+        color: 'error',
+        duration: 0,
+        close: true,
+        closeIcon: 'i-bi-cross'
+      });
+      return;
+    }
+
+    failAutoUpdate(`Update failed with status: ${install.status}`);
+  }
+
+  function handleAutoUpdateDownloadProgress (install: UpdateInstallStatus) {
+    let totalBytes = Number(install.download?.total_bytes);
+    if (isNaN(totalBytes)) {
+      console.warn('Received invalid total_bytes value in update status, defaulting to 0', install.download?.total_bytes);
+      totalBytes = 0;
+    }
+    let receivedBytes = Number(install.download?.received_bytes);
+    if (isNaN(receivedBytes)) {
+      console.warn('Received invalid received_bytes value in update status, defaulting to 0', install.download?.received_bytes);
+      receivedBytes = 0;
+    }
+
+    autoUpdate.value.stage = UpdateStage.LOADING;
+    if (install.event === 'action_begin') {
+      autoUpdate.value.progress = 0;
+    } else if (install.event === 'action_progress' && totalBytes > 0) {
+      autoUpdate.value.progress = Math.round((receivedBytes / totalBytes) * 100);
+    }
+  }
+
+  function handleAutoUpdateInstallStatus (install: UpdateInstallStatus, wasDeviceUnreachable: boolean) {
+    if (install.event === 'session_stop') {
+      handleAutoUpdateSessionStop(install);
+      return;
+    }
+
+    if (install.event === 'session_start') {
+      return;
+    }
+
+    if (install.event === 'none' && wasDeviceUnreachable) {
+      failAutoUpdate('The device restarted without installing the update');
+      return;
+    }
+
+    if (install.status !== 'ok' && install.status !== 'busy') {
+      console.error('Update failed with status:', install);
+      failAutoUpdate(`Update failed: ${install.status}`);
+      return;
+    }
+
+    if (install.action === 'download') {
+      handleAutoUpdateDownloadProgress(install);
+    } else if (install.action !== 'none') {
+      autoUpdate.value.stage = UpdateStage.UPDATING;
+      autoUpdate.value.progress = 0;
+    }
+  }
+
+  function startAutoUpdateProgressPolling () {
+    stopAutoUpdateProgressPolling();
+
+    let failedStatusRequests = 0;
+    let isStatusRequestPending = false;
+    const pollingInterval = setInterval(async () => {
+      if (isStatusRequestPending) {
+        return;
+      }
+
+      isStatusRequestPending = true;
+      try {
+        const status = await deviceStore.busyBar.UpdateStatusGet();
+        if (autoUpdate.value.progressPollingInterval !== pollingInterval) {
+          return;
+        }
+        if (!status.install) {
+          throw new Error('Invalid update status response: missing install info');
+        }
+
+        const wasDeviceUnreachable = failedStatusRequests > 0;
+        failedStatusRequests = 0;
+
+        if (wasDeviceUnreachable && await isNewFirmwareInstalled()) {
+          stopAutoUpdateProgressPolling();
+          autoUpdate.value.stage = UpdateStage.SUCCESS;
+          return;
+        }
+
+        handleAutoUpdateInstallStatus(status.install, wasDeviceUnreachable);
+      } catch (error) {
+        if (autoUpdate.value.progressPollingInterval !== pollingInterval) {
+          return;
+        }
+
+        failedStatusRequests++;
+        console.warn(`Couldn't fetch update status (${failedStatusRequests}/${UPDATE_STATUS_MAX_FAILED_REQUESTS})`, error);
+
+        if (failedStatusRequests === UPDATE_STATUS_MAX_FAILED_REQUESTS) {
+          autoUpdate.value.stage = UpdateStage.UPDATING;
+          autoUpdate.value.progress = 0;
+        }
+      } finally {
+        isStatusRequestPending = false;
+      }
+    }, UPDATE_STATUS_POLLING_INTERVAL_MS);
+    autoUpdate.value.progressPollingInterval = pollingInterval;
+  }
+
   async function startAutoUpdate () {
     console.debug('Starting auto-update process');
+    stopAutoUpdateProgressPolling();
     autoUpdate.value.progress = 0;
     autoUpdate.value.error.stage = UpdateStage.IDLE;
     autoUpdate.value.error.message = null;
 
-    // enable loading before sending the request
     autoUpdate.value.stage = UpdateStage.LOADING;
 
-    await requestAutoUpdateInstallation()
-      .catch(async error => {
-        await handleHTTPError(error, 'Update failed');
-        return;
-      });
+    try {
+      const firmware = await deviceStore.busyBar.SystemStatusFirmwareGet();
+      autoUpdate.value.firmwareBeforeUpdate = getFirmwareFingerprint(firmware);
 
-    autoUpdate.value.progressPollingInterval = setInterval(async () => {
-      await deviceStore.busyBar.UpdateStatusGet()
-        .then(status => {
-          if (!status.install) {
-            throw new Error('Invalid update status response: missing install info');
-          }
+      await requestAutoUpdateInstallation();
+    } catch (error) {
+      await handleHTTPError(error, 'Update failed');
+      autoUpdate.value.stage = UpdateStage.IDLE;
+      return;
+    }
 
-          // handle session stop event
-          if (status.install.event === 'session_stop') {
-            if (autoUpdate.value.progressPollingInterval) {
-              clearInterval(autoUpdate.value.progressPollingInterval);
-              autoUpdate.value.progressPollingInterval = null;
-            }
-
-            if (status.install.status === 'ok') {
-              // wait for device to complete the installation and reboot
-              return;
-            } else if (status.install.status === 'busy') {
-              console.warn('Received session_stop event with status busy. Is this a firmware bug?');
-              // ignore and wait for the device to reboot
-              return;
-            } else if (status.install.status === 'download_abort') {
-              console.warn('Update download was aborted');
-              autoUpdate.value.modals.updating = false;
-              autoUpdate.value.stage = UpdateStage.IDLE;
-              autoUpdate.value.progress = 0;
-              toast.add({
-                title: 'Update aborted',
-                description: 'The update download has been aborted.',
-                icon: 'i-bi-alert',
-                color: 'error',
-                duration: 0,
-                close: true,
-                closeIcon: 'i-bi-cross'
-              });
-              return;
-            }
-
-            // all other status codes indicate a failure
-            autoUpdate.value.error.stage = autoUpdate.value.stage;
-            autoUpdate.value.error.message = `Update failed with status: ${status.install.status}`;
-            autoUpdate.value.stage = UpdateStage.ERROR;
-            return;
-          }
-
-          if (status.install.status !== 'ok' && status.install.status !== 'busy') {
-            console.error('Update failed with status:', status);
-            autoUpdate.value.error.stage = autoUpdate.value.stage;
-            autoUpdate.value.error.message = `Update failed: ${status.install.status}`;
-            autoUpdate.value.stage = UpdateStage.ERROR;
-            clearInterval(autoUpdate.value.progressPollingInterval!);
-            return;
-          }
-
-          if (status.install.action === 'download') {
-            let totalBytes = Number(status.install.download?.total_bytes);
-            if (isNaN(totalBytes)) {
-              console.warn('Received invalid total_bytes value in update status, defaulting to 0', status.install.download?.total_bytes);
-              totalBytes = 0;
-            }
-            let receivedBytes = Number(status.install.download?.received_bytes);
-            if (isNaN(receivedBytes)) {
-              console.warn('Received invalid received_bytes value in update status, defaulting to 0', status.install.download?.received_bytes);
-              receivedBytes = 0;
-            }
-
-            autoUpdate.value.stage = UpdateStage.LOADING;
-            if (totalBytes > 0) {
-              autoUpdate.value.progress = Math.round((receivedBytes / totalBytes) * 100);
-            }
-          } else if (status.install.action !== 'none') {
-            autoUpdate.value.stage = UpdateStage.UPDATING;
-            autoUpdate.value.progress = 0;
-            clearInterval(autoUpdate.value.progressPollingInterval!);
-          }
-        })
-        .catch(async error => {
-          await handleHTTPError(error, 'Couldn\'t fetch update status');
-          autoUpdate.value.stage = UpdateStage.ERROR;
-          clearInterval(autoUpdate.value.progressPollingInterval!);
-        });
-    }, 1000);
+    startAutoUpdateProgressPolling();
 
     autoUpdate.value.modals.changelog = false;
     autoUpdate.value.modals.updating = true;
@@ -441,9 +528,9 @@ export const useFirmwareStore = defineStore('firmware', () => {
   watch(
     () => [autoUpdate.value.stage, fileUpdate.value.stage],
     ([autoStage, fileStage], [prevAutoStage, prevFileStage]) => {
-      const justSucceeded
-        = (autoStage === UpdateStage.SUCCESS && prevAutoStage !== UpdateStage.SUCCESS)
-          || (fileStage === UpdateStage.SUCCESS && prevFileStage !== UpdateStage.SUCCESS);
+      const justSucceeded =
+        (autoStage === UpdateStage.SUCCESS && prevAutoStage !== UpdateStage.SUCCESS)
+        || (fileStage === UpdateStage.SUCCESS && prevFileStage !== UpdateStage.SUCCESS);
 
       if (justSucceeded) {
         completeSuccessfulUpdate();

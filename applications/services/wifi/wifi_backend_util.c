@@ -21,7 +21,8 @@ WifiStatus wifi_decode_sl_status(sl_status_t sl_status) {
         status = WifiStatusAccessPointNotFound;
     } else if(
         sl_status == SL_STATUS_SI91X_DEAUTHENTICATION_RECEIVED_FROM_AP ||
-        sl_status == SL_STATUS_SI91X_INVALID_PSK_LENGTH) {
+        sl_status == SL_STATUS_SI91X_INVALID_PSK_LENGTH ||
+        sl_status == SL_STATUS_SI91X_JOIN_TIMEOUT) {
         status = WifiStatusAuthenticationFailed;
     } else {
         status = WifiStatusError;

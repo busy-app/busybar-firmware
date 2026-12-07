@@ -12,14 +12,20 @@ import requests
 import yaml
 
 from utils.fetch_http_server import (
+    CHUNKED_JSON_PAYLOAD,
+    FETCH_HTTP11_TIMEOUT_S,
     HEADERS_PAYLOAD,
+    HTTP11_ERROR_RESPONSES,
+    HTTP11_HEADER_ERROR_RESPONSES,
+    HTTP11_INCOMPLETE_TRAILER_CASES,
+    HTTP11_INFORMATIONAL_RESPONSES,
+    HTTP11_SUCCESS_RESPONSES,
     NON_BMP_UNICODE_TEXT,
     NOT_FOUND_PAYLOAD,
     REQUEST_RESPONSE,
     TEXT_PAYLOAD,
     UNICODE_TEXT,
 )
-
 
 pytestmark = [
     pytest.mark.cli,
@@ -232,6 +238,57 @@ def build_promise_rejection_check(
     return body
 
 
+def build_bytes_check(expression, payload):
+    return dedent(
+        f"""
+            const actual = {expression};
+            const expected = {json.dumps(list(payload))};
+            assert(actual.length === expected.length,
+                "byte count=" + actual.length + ", expected=" + expected.length);
+            for (let index = 0; index < expected.length; index++) {{
+                assert(actual[index] === expected[index],
+                    "byte " + index + "=" + actual[index] +
+                    ", expected=" + expected[index]);
+            }}
+        """
+    ).strip()
+
+
+def build_reader_completion_check(has_error):
+    return dedent(
+        f"""
+            const reader = response.body.getReader();
+            const closed = reader.closed.then(
+                function() {{ return {{rejected: false}}; }},
+                function(error) {{ return {{rejected: true, error: error}}; }}
+            );
+            const received = [];
+            let chunk;
+            do {{
+                chunk = await reader.read();
+                if (!chunk.done) {{
+                    assert(chunk.value instanceof Uint8Array,
+                        "expected Uint8Array, got=" + chunk.value);
+                    for (let index = 0; index < chunk.value.length; index++) {{
+                        received.push(chunk.value[index]);
+                    }}
+                }}
+            }} while (!chunk.done);
+            const outcome = await closed;
+            assert(outcome.rejected === {json.dumps(has_error)},
+                "reader.closed=" + JSON.stringify(outcome));
+            if (outcome.rejected) {{
+                assert(outcome.error instanceof TypeError,
+                    "expected TypeError, got=" + outcome.error);
+                assert(outcome.error.message === "Stream error",
+                    "reader.closed error=" + outcome.error.message);
+            }}
+            const end = await reader.read();
+            assert(end.done === true, "read after completion=" + JSON.stringify(end));
+        """
+    ).strip()
+
+
 @allure.epic("BusyBar & Local Control")
 @allure.feature("JavaScript applications")
 @allure.story("JavaScript Fetch API")
@@ -263,11 +320,13 @@ class TestJSFetch:
 
         with allure.step("Verify the host received a GET without a body"):
             captured = captured_request(http_server, output, "GET request")
+            assert captured["version"] == "HTTP/1.1", f"captured={captured!r}"
             assert captured["method"] == "GET", f"captured={captured!r}"
             assert captured["path"] == "/text", f"captured={captured!r}"
             assert captured["body"] == b"", f"captured={captured!r}"
 
     @allure.title("JavaScript fetch adds one reserved marker header.")
+    @pytest.mark.regression
     def test_adds_reserved_marker_header(self, js_case_runner, http_server):
         case_name = "reserved_marker_header"
         url = json.dumps(http_server.url("/request"))
@@ -335,6 +394,7 @@ class TestJSFetch:
                 assert_js_fetch_header(captured)
 
     @allure.title("JavaScript fetch permits a colon in a header value.")
+    @pytest.mark.regression
     def test_reserved_marker_value_allows_colon(self, js_case_runner, http_server):
         case_name = "reserved_marker_value_colon"
         url = json.dumps(http_server.url("/request"))
@@ -356,6 +416,7 @@ class TestJSFetch:
             assert_js_fetch_header(captured)
 
     @allure.title("JavaScript fetch rejects a colon in a header name.")
+    @pytest.mark.regression
     def test_header_name_with_colon_rejects(self, js_case_runner, http_server):
         case_name = "header_name_colon_rejects"
         url = json.dumps(http_server.url("/request"))
@@ -391,6 +452,7 @@ class TestJSFetch:
         ],
         ids=["path", "query"],
     )
+    @pytest.mark.regression
     def test_url_with_http_request_line_is_encoded(
         self, js_case_runner, http_server, request_target, encoded_target
     ):
@@ -414,6 +476,7 @@ class TestJSFetch:
             assert "x-junk" not in captured["headers"], f"captured={captured!r}"
 
     @allure.title("JavaScript fetch rejects an HTTP request line as a method.")
+    @pytest.mark.regression
     def test_method_with_http_request_line_rejects(self, js_case_runner):
         case_name = "method_with_request_line_rejects"
         method = "GET /api/apps/list HTTP/1.0\r\n"
@@ -471,6 +534,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript fetch preserves encoded query parameters.")
+    @pytest.mark.regression
     def test_get_query_parameters(self, js_case_runner, http_server):
         case_name = "get_query_parameters"
         request_path = (
@@ -500,6 +564,7 @@ class TestJSFetch:
             assert captured["path"] == request_path, f"captured={captured!r}"
 
     @allure.title("JavaScript fetch decodes a Unicode text response.")
+    @pytest.mark.regression
     def test_get_unicode_text_response(self, js_case_runner, http_server):
         case_name = "get_unicode_text_response"
         url = json.dumps(http_server.url("/unicode"))
@@ -516,6 +581,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript fetch decodes a non-BMP Unicode text response.")
+    @pytest.mark.regression
     def test_get_non_bmp_unicode_text_response(self, js_case_runner, http_server):
         case_name = "get_non_bmp_unicode_text_response"
         url = json.dumps(http_server.url("/unicode-non-bmp"))
@@ -532,6 +598,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript Request constructor requires new.")
+    @pytest.mark.regression
     def test_request_constructor_requires_new(self, js_case_runner):
         case_name = "request_requires_new"
         body = dedent(
@@ -549,6 +616,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript fetch init overrides a Request object.")
+    @pytest.mark.regression
     def test_request_init_overrides_request(self, js_case_runner, http_server):
         case_name = "request_init_override"
         url = json.dumps(http_server.url("/request"))
@@ -587,6 +655,7 @@ class TestJSFetch:
             assert "x-js-original" not in captured["headers"], f"captured={captured!r}"
 
     @allure.title("JavaScript fetch performs a POST without a body.")
+    @pytest.mark.regression
     def test_post_without_body(self, js_case_runner, http_server):
         case_name = "post_without_body"
         url = json.dumps(http_server.url("/request"))
@@ -649,6 +718,7 @@ class TestJSFetch:
             ), f"captured={captured!r}"
 
     @allure.title("JavaScript fetch sends a plain-text POST body.")
+    @pytest.mark.regression
     def test_post_text_request(self, js_case_runner, http_server):
         case_name = "post_text_request"
         url = json.dumps(http_server.url("/request"))
@@ -695,6 +765,7 @@ class TestJSFetch:
 
     @allure.title("JavaScript fetch reads the production update directory over HTTPS.")
     @pytest.mark.external_service
+    @pytest.mark.regression
     def test_https_get_json(
         self,
         js_case_runner,
@@ -748,6 +819,7 @@ class TestJSFetch:
         js_case_runner(case_name, body, timeout=60)
 
     @allure.title("JavaScript fetch rejects json() for malformed JSON.")
+    @pytest.mark.regression
     def test_invalid_json_rejects(self, js_case_runner, http_server):
         case_name = "invalid_json"
         url = json.dumps(http_server.url("/invalid-json"))
@@ -760,6 +832,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript fetch rejects text() for invalid UTF-8 with TypeError.")
+    @pytest.mark.regression
     def test_invalid_utf8_rejects(self, js_case_runner, http_server):
         url = json.dumps(http_server.url("/invalid-utf8"))
         body = (
@@ -774,6 +847,7 @@ class TestJSFetch:
 
     @allure.title("Unimplemented JavaScript response body methods reject with Error.")
     @pytest.mark.parametrize("method", ["blob", "formData"])
+    @pytest.mark.regression
     def test_unimplemented_body_method_rejects(
         self, js_case_runner, http_server, method
     ):
@@ -790,6 +864,7 @@ class TestJSFetch:
         js_case_runner(f"unimplemented_{method}", body)
 
     @allure.title("JavaScript fetch rejects a call without a URL.")
+    @pytest.mark.regression
     def test_missing_url_rejects(self, js_case_runner):
         case_name = "missing_url"
         body = build_promise_rejection_check(
@@ -800,6 +875,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript fetch rejects an invalid init argument.")
+    @pytest.mark.regression
     def test_invalid_init_rejects(self, js_case_runner, http_server):
         case_name = "invalid_init"
         url = json.dumps(http_server.url("/text"))
@@ -810,6 +886,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript fetch rejects a disconnect before response headers.")
+    @pytest.mark.regression
     def test_disconnect_before_headers_rejects(self, js_case_runner, http_server):
         case_name = "disconnect_before_headers"
         url = json.dumps(http_server.url("/disconnect"))
@@ -819,7 +896,12 @@ class TestJSFetch:
 
     @allure.title("JavaScript fetch supports multiple concurrent requests.")
     @allure.issue("https://flipper.atlassian.net/browse/FW-1102")
-    @pytest.mark.skip(reason="concurrent fetch returns socket error/inactivity timeout")
+    @pytest.mark.xfail(
+        reason="FW-1102: concurrent fetch returns socket error/inactivity timeout",
+        raises=AssertionError,
+        strict=False,
+    )
+    @pytest.mark.regression
     def test_concurrent_requests(self, js_case_runner, http_server):
         case_name = "concurrent_requests"
         text_url = json.dumps(http_server.url("/text"))
@@ -850,6 +932,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript response headers support entries, keys, and values.")
+    @pytest.mark.regression
     def test_headers_iterators(self, js_case_runner, http_server):
         case_name = "headers_iterators"
         url = json.dumps(http_server.url("/headers"))
@@ -892,6 +975,7 @@ class TestJSFetch:
         ],
         ids=["ok", "home-assistant-unauthorized", "no-content"],
     )
+    @pytest.mark.regression
     def test_empty_response_headers(
         self, js_case_runner, http_server, path, status, status_text, payload
     ):
@@ -965,6 +1049,7 @@ class TestJSFetch:
             "repeated-rejections",
         ],
     )
+    @pytest.mark.regression
     def test_malformed_response_headers_reject_fetch(
         self, js_case_runner, http_server, path, error_type, error_message, attempts
     ):
@@ -1007,6 +1092,7 @@ class TestJSFetch:
                 )
 
     @allure.title("JavaScript Headers.has is case-insensitive.")
+    @pytest.mark.regression
     def test_headers_has_is_case_insensitive(self, js_case_runner, http_server):
         case_name = "headers_has_case_insensitive"
         url = json.dumps(http_server.url("/headers"))
@@ -1023,6 +1109,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript Headers.forEach uses value-key-parent arguments.")
+    @pytest.mark.regression
     def test_headers_for_each_argument_order(self, js_case_runner, http_server):
         case_name = "headers_foreach_order"
         url = json.dumps(http_server.url("/headers"))
@@ -1048,6 +1135,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript Response.url contains the final request URL.")
+    @pytest.mark.regression
     def test_response_url(self, js_case_runner, http_server):
         case_name = "response_url"
         raw_url = http_server.url("/text")
@@ -1079,6 +1167,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript fetch exposes a successful HTTP 201 response.")
+    @pytest.mark.regression
     def test_http_201_created(self, js_case_runner, http_server):
         case_name = "http_201_created"
         url = json.dumps(http_server.url("/created"))
@@ -1097,6 +1186,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript fetch resolves an HTTP 500 response.")
+    @pytest.mark.regression
     def test_http_500_resolves(self, js_case_runner, http_server):
         case_name = "http_500"
         url = json.dumps(http_server.url("/server-error"))
@@ -1115,6 +1205,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript fetch exposes an HTTP 204 response with an empty body.")
+    @pytest.mark.regression
     def test_empty_body(self, js_case_runner, http_server):
         case_name = "empty_body"
         url = json.dumps(http_server.url("/empty"))
@@ -1165,6 +1256,7 @@ class TestJSFetch:
         js_case_runner(case_name, body)
 
     @allure.title("JavaScript fetch rejects inactivity after response headers.")
+    @pytest.mark.regression
     def test_inactivity_after_headers_rejects(self, js_case_runner, http_server):
         case_name = "inactivity_after_headers"
         url = json.dumps(http_server.url("/stall"))
@@ -1183,6 +1275,7 @@ class TestJSFetch:
         [("/text", False), ("/truncated", True)],
         ids=["complete", "truncated"],
     )
+    @pytest.mark.regression
     def test_reader_closed(self, js_case_runner, http_server, path, has_error):
         url = json.dumps(http_server.url(path))
         body = dedent(
@@ -1230,6 +1323,7 @@ class TestJSFetch:
         js_case_runner("reader_closed", body)
 
     @allure.title("JavaScript fetch accepts the documented ten request headers.")
+    @pytest.mark.regression
     def test_ten_request_headers(self, js_case_runner, http_server):
         case_name = "ten_request_headers"
         url = json.dumps(http_server.url("/request"))
@@ -1376,6 +1470,7 @@ class TestJSFetch:
 
     @allure.title("JavaScript fetch releases resources across repeated requests.")
     @pytest.mark.long_running
+    @pytest.mark.regression
     def test_repeated_requests(self, js_case_runner, http_server):
         case_name = "repeated_requests"
         url = json.dumps(http_server.url("/text"))
@@ -1392,3 +1487,268 @@ class TestJSFetch:
         ).strip()
 
         js_case_runner(case_name, body, timeout=60)
+
+    @allure.title("JavaScript fetch decodes HTTP/1.1 data: {case_name}, {consumer}.")
+    @pytest.mark.parametrize(
+        "case_name",
+        [
+            pytest.param(
+                case_name,
+                marks=pytest.mark.regression if case_name != "simple" else (),
+            )
+            for case_name in HTTP11_SUCCESS_RESPONSES
+        ],
+    )
+    @pytest.mark.parametrize("consumer", ["bytes", "reader"])
+    def test_http11_response(self, js_case_runner, http_server, case_name, consumer):
+        case = HTTP11_SUCCESS_RESPONSES[case_name]
+        path = f"/http11/{case_name}"
+        url = json.dumps(http_server.url(path))
+        body = (
+            f"const response = await fetch({url});\n"
+            'assert(response.status === 200, "status=" + response.status);\n'
+        )
+        if consumer == "reader":
+            body += build_reader_completion_check(False) + "\n"
+            body += build_bytes_check("received", case.payload)
+        else:
+            body += build_bytes_check("await response.bytes()", case.payload)
+            body += '\nassert(actual instanceof Uint8Array, "bytes type=" + actual);'
+
+        output = js_case_runner("http11_response", body, timeout=FETCH_HTTP11_TIMEOUT_S)
+        with allure.step("Verify HTTP/1.1 and the trusted JS request marker"):
+            captured = captured_request(http_server, output, "HTTP/1.1 request")
+            assert captured["version"] == "HTTP/1.1", f"captured={captured!r}"
+            assert captured["path"] == path, f"captured={captured!r}"
+            assert_js_fetch_header(captured)
+
+    @allure.title("JavaScript fetch consumes chunked UTF-8 JSON with {method}.")
+    @pytest.mark.parametrize(
+        "method",
+        [
+            "text",
+            "json",
+            pytest.param("arrayBuffer", marks=pytest.mark.regression),
+        ],
+    )
+    def test_http11_body_methods(self, js_case_runner, http_server, method):
+        url = json.dumps(http_server.url("/http11/utf8-and-json"))
+        body = f"const response = await fetch({url});\n"
+        if method == "text":
+            expected = json.dumps(CHUNKED_JSON_PAYLOAD.decode("utf-8"))
+            body += (
+                "const text = await response.text();\n"
+                f'assert(text === {expected}, "decoded text=" + text);'
+            )
+        elif method == "json":
+            body += dedent(
+                f"""
+                    const value = await response.json();
+                    assert(value.message === {json.dumps(NON_BMP_UNICODE_TEXT)},
+                        "message=" + value.message);
+                    assert(value.value === 42, "value=" + value.value);
+                """
+            ).strip()
+        else:
+            body += (
+                "const buffer = await response.arrayBuffer();\n"
+                'assert(buffer instanceof ArrayBuffer, "buffer type=" + buffer);\n'
+                + build_bytes_check("new Uint8Array(buffer)", CHUNKED_JSON_PAYLOAD)
+            )
+        body += '\nassert(response.bodyUsed === true, "bodyUsed after read");'
+        js_case_runner("http11_body_method", body, timeout=FETCH_HTTP11_TIMEOUT_S)
+
+    @allure.title(
+        "JavaScript fetch rejects broken chunked data: {case_name}, {consumer}."
+    )
+    @pytest.mark.parametrize(
+        "case_name",
+        [
+            (
+                pytest.param(
+                    case_name,
+                    marks=(
+                        pytest.mark.regression,
+                        pytest.mark.xfail(
+                            reason="FW-1313", raises=AssertionError, strict=False
+                        ),
+                    ),
+                )
+                if case_name in HTTP11_INCOMPLETE_TRAILER_CASES
+                else pytest.param(
+                    case_name,
+                    marks=pytest.mark.regression if case_name != "invalid-size" else (),
+                )
+            )
+            for case_name in HTTP11_ERROR_RESPONSES
+        ],
+    )
+    @pytest.mark.parametrize("consumer", ["text", "reader"])
+    def test_http11_response_error(
+        self, js_case_runner, http_server, case_name, consumer
+    ):
+        case = HTTP11_ERROR_RESPONSES[case_name]
+        path = f"/http11/{case_name}"
+        url = json.dumps(http_server.url(path))
+        recovery_url = json.dumps(http_server.url("/http11/simple"))
+        body = (
+            f"const response = await fetch({url});\n"
+            'assert(response.status === 200, "status=" + response.status);\n'
+        )
+        if consumer == "reader":
+            body += build_reader_completion_check(True)
+        else:
+            body += build_promise_rejection_check(
+                "response.text()", expected_message=case.expected_error
+            )
+        body += dedent(
+            f"""
+
+                const recovery = await fetch({recovery_url});
+                assert(recovery.status === 200, "recovery status=" + recovery.status);
+                const text = await recovery.text();
+                assert(text === "hello", "recovery body=" + text);
+            """
+        )
+        output = js_case_runner(
+            "http11_response_error", body, timeout=FETCH_HTTP11_TIMEOUT_S
+        )
+        with allure.step("Verify the failed request and successful recovery request"):
+            for expected_path in (path, "/http11/simple"):
+                captured = captured_request(http_server, output, expected_path)
+                assert captured["version"] == "HTTP/1.1", f"captured={captured!r}"
+                assert captured["path"] == expected_path, f"captured={captured!r}"
+                assert_js_fetch_header(captured)
+
+    @allure.title("JavaScript fetch rejects a 1xx response: {case_name}, {method}.")
+    @pytest.mark.parametrize("case_name", HTTP11_INFORMATIONAL_RESPONSES)
+    @pytest.mark.parametrize("method", ["GET", "HEAD"])
+    @pytest.mark.regression
+    def test_http11_informational_response(
+        self, js_case_runner, http_server, case_name, method
+    ):
+        case = HTTP11_INFORMATIONAL_RESPONSES[case_name]
+        path = f"/http11/{case_name}"
+        url = json.dumps(http_server.url(path))
+        recovery_url = json.dumps(http_server.url("/http11/simple"))
+        body = build_promise_rejection_check(
+            f"fetch({url}, {{method: {json.dumps(method)}}})",
+            expected_message=case.expected_error,
+        )
+        body += dedent(
+            f"""
+
+                const recovery = await fetch({recovery_url});
+                assert(recovery.status === 200, "recovery status=" + recovery.status);
+                const text = await recovery.text();
+                assert(text === "hello", "recovery body=" + text);
+            """
+        )
+        output = js_case_runner(
+            "http11_informational", body, timeout=FETCH_HTTP11_TIMEOUT_S
+        )
+        with allure.step("Verify the rejected request and successful recovery"):
+            for expected_method, expected_path in (
+                (method, path),
+                ("GET", "/http11/simple"),
+            ):
+                captured = captured_request(http_server, output, expected_path)
+                assert captured["version"] == "HTTP/1.1", f"captured={captured!r}"
+                assert captured["method"] == expected_method, f"captured={captured!r}"
+                assert captured["path"] == expected_path, f"captured={captured!r}"
+                assert_js_fetch_header(captured)
+        if case.keep_open:
+            with allure.step("Verify Fetch closed the keep-alive connection"):
+                try:
+                    closed_path = http_server.closed_requests.get(timeout=1)
+                except queue.Empty:
+                    pytest.fail(f"Rejected connection remains open; output={output!r}")
+                assert closed_path == path, f"Closed {closed_path!r}, expected {path!r}"
+
+    @allure.title("JavaScript fetch completes a bodyless HTTP/1.1 response.")
+    @pytest.mark.parametrize(
+        "method,status",
+        [("HEAD", 200), ("GET", 204), ("GET", 304)],
+        ids=["head", "no-content", "not-modified"],
+    )
+    @pytest.mark.parametrize("framing", ["absent", "content-length", "chunked"])
+    @pytest.mark.parametrize("connection", ["close", "keep-alive"])
+    @pytest.mark.regression
+    def test_http11_bodyless_response(
+        self, js_case_runner, http_server, method, status, framing, connection
+    ):
+        path = f"/http11/bodyless/{status}/{framing}/{connection}"
+        url = json.dumps(http_server.url(path))
+        body = dedent(
+            f"""
+                const response = await fetch({url}, {{method: {json.dumps(method)}}});
+                assert(response.status === {status}, "status=" + response.status);
+                assert(response.ok === {json.dumps(200 <= status < 300)},
+                    "ok=" + response.ok);
+                const text = await response.text();
+                assert(text === "", "bodyless response=" + JSON.stringify(text));
+                assert(response.bodyUsed === true, "bodyUsed after read");
+            """
+        ).strip()
+        output = js_case_runner("http11_bodyless", body, timeout=FETCH_HTTP11_TIMEOUT_S)
+        with allure.step("Verify the captured bodyless request"):
+            captured = captured_request(http_server, output, "bodyless request")
+            assert captured["version"] == "HTTP/1.1", f"captured={captured!r}"
+            assert captured["method"] == method, f"captured={captured!r}"
+            assert captured["path"] == path, f"captured={captured!r}"
+            assert_js_fetch_header(captured)
+
+    @allure.title("JavaScript fetch rejects contradictory HTTP/1.1 framing headers.")
+    @pytest.mark.parametrize("case_name", HTTP11_HEADER_ERROR_RESPONSES)
+    @pytest.mark.regression
+    def test_http11_response_headers_error(
+        self, js_case_runner, http_server, case_name
+    ):
+        path = f"/http11/{case_name}"
+        url = json.dumps(http_server.url(path))
+        recovery_url = json.dumps(http_server.url("/http11/simple"))
+        body = build_promise_rejection_check(f"fetch({url})")
+        body += dedent(
+            f"""
+
+                const recovery = await fetch({recovery_url});
+                const text = await recovery.text();
+                assert(text === "hello", "recovery body=" + text);
+            """
+        )
+        output = js_case_runner(
+            "http11_headers_error", body, timeout=FETCH_HTTP11_TIMEOUT_S
+        )
+        with allure.step("Verify rejection and the following successful request"):
+            for expected_path in (path, "/http11/simple"):
+                captured = captured_request(http_server, output, expected_path)
+                assert captured["path"] == expected_path, f"captured={captured!r}"
+                assert_js_fetch_header(captured)
+
+    @allure.title(
+        "JavaScript fetch cancels a chunked transfer and releases the connection."
+    )
+    @pytest.mark.regression
+    def test_http11_cancel(self, js_case_runner, http_server):
+        url = json.dumps(http_server.url("/http11/stalled-data"))
+        recovery_url = json.dumps(http_server.url("/http11/simple"))
+        body = dedent(
+            f"""
+                const response = await fetch({url});
+                assert(response.status === 200, "status=" + response.status);
+                await response.body.cancel();
+                const recovery = await fetch({recovery_url});
+                const text = await recovery.text();
+                assert(text === "hello", "recovery body=" + text);
+            """
+        ).strip()
+        output = js_case_runner("http11_cancel", body, timeout=FETCH_HTTP11_TIMEOUT_S)
+        with allure.step("Verify cancellation closed the unfinished server connection"):
+            try:
+                closed_path = http_server.closed_requests.get(timeout=1)
+            except queue.Empty:
+                pytest.fail(f"Cancelled connection remains open; JS output={output!r}")
+            assert closed_path == "/http11/stalled-data", (
+                f"Expected the cancelled connection to close, got {closed_path!r}; "
+                f"JS output={output!r}"
+            )

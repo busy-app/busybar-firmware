@@ -3,8 +3,7 @@
     <SectionCard
       data-id="draw-tool-section-primary"
       class="overflow-visible"
-      :title="statusFileName"
-      :subtitle="isExportingAnimation ? `Rendering frames ${exportProgress} / ${es.timelineFrameCount}` : es.hasUnsavedChanges ? 'Unsaved changes' : statusFileName !== DEFAULT_STATUS_FILE_NAME ? 'Saved to file' : undefined"
+      :subtitle="isExportingAnimation ? `Rendering frames ${exportProgress} / ${es.timelineFrameCount}` : `API: ${es.statusApiName}`"
       :ui="{
         title: 'text-lg',
         subtitle: 'text-sm',
@@ -18,72 +17,29 @@
         />
       </template>
 
-      <template #actions>
-        <UTooltip
-          :delay-duration="80"
-          :text="!es.hasEditorContent ? 'Nothing to save' : undefined"
-        >
-          <UButtonGroup>
+      <template #title>
+        <span class="flex items-center gap-1">
+          <span class="truncate">{{ es.statusName }}</span>
+          <UTooltip
+            :delay-duration="80"
+            text="Rename status"
+          >
             <UButton
-              label="Save"
+              data-id="draw-tool-editor-rename"
+              icon="i-bi-edit"
               color="neutral"
-              variant="outline"
-              class="w-full justify-center sm:justify-start"
-              :disabled="!es.hasEditorContent"
-              :ui="{
-                label: 'relative -right-4 sm:static'
-              }"
-              @click="() => { saveStatus(); }"
+              variant="ghost"
+              size="sm"
+              square
+              aria-label="Rename status"
+              :disabled="isSavingStatus"
+              @click="() => { isRenameModalOpen = true; }"
             />
-            <UDropdownMenu
-              :items="[
-                ...(hasSavedStatusFile
-                  ? [
-                    {
-                      label: 'Save as new file',
-                      icon: 'i-bi-plus',
-                      disabled: !es.hasEditorContent,
-                      onClick: () => saveStatus({ saveAsNew: true })
-                    }
-                  ]
-                  : []),
-                {
-                  label: es.hasVideoShapes ? 'Download animation' : 'Download PNG',
-                  icon: 'i-bi-download',
-                  onClick: downloadImage
-                },
-                ...(es.hasVideoShapes
-                  ? [
-                    {
-                      label: 'Download GIF',
-                      icon: 'i-bi-download',
-                      onClick: downloadGif
-                    }
-                  ]
-                  : [])
-              ]"
-              :content="{
-                align: 'end',
-                side: 'bottom',
-                sideOffset: 8
-              }"
-              :ui="{
-                content: 'min-w-40 bg-elevated ring-accented/50',
-                group: 'border-accented/50',
-                item: 'data-[state=open]:before:bg-accented/50 data-highlighted:before:bg-accented/50',
-                itemLabelExternalIcon: 'hidden'
-              }"
-            >
-              <UButton
-                icon="i-bi-chevron-down"
-                color="neutral"
-                variant="outline"
-                :disabled="!es.hasEditorContent"
-              />
-            </UDropdownMenu>
-          </UButtonGroup>
-        </UTooltip>
+          </UTooltip>
+        </span>
+      </template>
 
+      <template #actions>
         <UTooltip
           :delay-duration="80"
           :text="!es.hasEditorContent ? 'Nothing to show' : undefined"
@@ -91,7 +47,7 @@
           <UButton
             label="Show on BUSY Bar"
             color="neutral"
-            variant="solid"
+            variant="outline"
             class="justify-center sm:justify-start"
             :icon="showStatusCheckmarkIcon ? 'i-bi-checkmark' : 'i-bi-play-fill'"
             :disabled="!es.hasEditorContent"
@@ -102,18 +58,67 @@
             @click="showStatusOnBusyBar"
           />
         </UTooltip>
+
+        <UTooltip
+          :delay-duration="80"
+          :text="!es.hasEditorContent ? 'Nothing to save' : undefined"
+        >
+          <UButtonGroup>
+            <UButton
+              data-id="draw-tool-editor-save-to-busy-bar"
+              :color="busyBarSaveState === 'saved' ? 'success' : 'neutral'"
+              variant="solid"
+              class="w-full justify-center"
+              :disabled="!es.hasEditorContent || busyBarSaveState === 'saving'"
+              @click="saveStatusToBusyBar"
+            >
+              <span class="grid">
+                <span
+                  class="invisible col-start-1 row-start-1"
+                  aria-hidden="true"
+                >
+                  Save to BUSY Bar
+                </span>
+                <span class="col-start-1 row-start-1 flex items-center justify-center gap-1.5">
+                  <UIcon
+                    v-if="busyBarSaveState === 'saving'"
+                    :name="appConfig.ui.icons.loading"
+                    class="size-5 animate-spin"
+                  />
+                  <UIcon
+                    v-else-if="busyBarSaveState === 'saved'"
+                    name="i-bi-checkmark"
+                    class="size-5"
+                  />
+                  <span>{{ busyBarSaveLabel }}</span>
+                </span>
+              </span>
+            </UButton>
+            <TabDrawToolActionMenu :items="saveMenuItems">
+              <UButton
+                data-id="draw-tool-editor-save-menu"
+                icon="i-bi-chevron-down"
+                :color="busyBarSaveState === 'saved' ? 'success' : 'neutral'"
+                variant="solid"
+                class="border-s border-muted"
+                aria-label="More save options"
+                :disabled="!es.hasEditorContent || busyBarSaveState === 'saving'"
+              />
+            </TabDrawToolActionMenu>
+          </UButtonGroup>
+        </UTooltip>
       </template>
 
       <template #raw-body>
         <div class="flex flex-col gap-4">
           <div
             :ref="esRefs.stageContainerRef"
-            class="relative w-full min-h-[400px] rounded-[28px]"
+            class="relative min-h-100 w-full rounded-[28px]"
           >
             <div class="relative w-full overflow-hidden rounded-2xl bg-neutral-500 dark:bg-neutral-950">
               <div
                 v-if="es.hasVideoShapes"
-                class="absolute right-2 top-2 z-40"
+                class="absolute top-2 right-2 z-40"
               >
                 <UTooltip
                   :delay-duration="80"
@@ -141,7 +146,7 @@
                 </UTooltip>
               </div>
 
-              <div class="absolute left-2 top-2 z-40">
+              <div class="absolute top-2 left-2 z-40">
                 <UPopover
                   :content="{
                     side: 'right',
@@ -164,7 +169,7 @@
                       color="neutral"
                       variant="soft"
                       square
-                      class="hidden sm:block rounded-xl bg-accented/25 size-9"
+                      class="hidden size-9 rounded-xl bg-accented/25 sm:block"
                     >
                       <UIcon
                         name="i-bi-info"
@@ -174,7 +179,7 @@
                   </UTooltip>
 
                   <template #content>
-                    <div class="w-[20rem] max-w-[calc(100vw-2rem)] p-2">
+                    <div class="w-xs max-w-[calc(100vw-2rem)] p-2">
                       <div class="px-2 py-1.5 text-sm font-medium text-muted">
                         Keyboard shortcuts
                       </div>
@@ -182,7 +187,7 @@
                       <div
                         v-for="shortcut in toolbarKeyboardShortcuts"
                         :key="shortcut.label"
-                        class="flex items-center gap-6 px-2 py-2"
+                        class="flex items-center gap-6 p-2"
                       >
                         <div class="min-w-0 flex-1 text-sm text-default">
                           {{ shortcut.label }}
@@ -201,7 +206,7 @@
                             </span>
                             <UKbd
                               v-else
-                              class="h-6 min-w-6 justify-center px-1.5 bg-accented/25"
+                              class="h-6 min-w-6 justify-center bg-accented/25 px-1.5"
                               :value="token.label"
                             />
                           </template>
@@ -570,6 +575,9 @@
 
           <TabDrawToolVideoUploadModal v-model:open="es.showVideoUploadModal" />
 
+          <TabDrawToolRenameStatusModal v-model:open="isRenameModalOpen" />
+
+          <TabDrawToolThemeLocationModal v-model:open="isThemeLocationModalOpen" />
         </div>
       </template>
     </SectionCard>
@@ -579,7 +587,7 @@
       :class="toolbarContainerClass"
       :style="toolbarContainerStyle"
     >
-      <div class="flex w-full items-center gap-4 overflow-x-auto rounded-2xl p-2 ring-1 ring-glass bg-surface-container backdrop-blur-sm">
+      <div class="flex w-full flex-wrap items-center justify-center gap-4 rounded-2xl bg-surface-container p-2 ring-1 ring-glass backdrop-blur-sm max-md:flex-nowrap max-md:justify-start max-md:overflow-x-auto">
         <UPopover
           :content="{
             side: 'top',
@@ -798,7 +806,7 @@
                 :content="false"
                 color="neutral"
                 variant="link"
-                class="w-full mb-3"
+                class="mb-3 w-full"
               />
 
               <div class="h-36 overflow-y-auto">
@@ -813,7 +821,7 @@
                     data-draw-tool-preserve-selection
                     color="neutral"
                     variant="ghost"
-                    class="p-1 rounded-xl"
+                    class="rounded-xl p-1"
                     @click="insertDrawToolIcon(icon)"
                   >
                     <img
@@ -1064,6 +1072,7 @@ import { ANIM_FILE_EXTENSION, composeAnimationFromFrames } from '@/util/seq2anim
 import { createAnimationFromFrames } from '@/util/anim2seq';
 import { encodeAnimationToGif } from '@/util/anim2gif';
 import type { DisplayDrawParams } from '@busy-app/busy-lib';
+import type { DropdownMenuItem } from '@nuxt/ui';
 
 type DrawToolIcon = {
   id: string;
@@ -1080,12 +1089,14 @@ type ShortcutToken = {
   label: string;
 };
 
+type BusyBarSaveState = 'idle' | 'saving' | 'saved';
+
 const toast = useToast();
 const emit = defineEmits<{
   back: [];
 }>();
 
-const drawToolRootRef = ref<HTMLDivElement | null>(null);
+const drawToolRootRef = useTemplateRef<HTMLDivElement>('drawToolRootRef');
 const resizeObserver = ref<ResizeObserver | null>(null);
 const pixelatedDisplayFrame = ref<number | null>(null);
 const transformerFrame = ref<number | null>(null);
@@ -1095,20 +1106,30 @@ const timelinePlaybackElapsed = ref(0);
 const stageContainerViewportTop = ref(0);
 const preserveSelectionUntilClick = ref(false);
 const isResizeAspectRatioUnlocked = ref(false);
-const toolbarContainerRef = ref<HTMLDivElement | null>(null);
+const toolbarContainerRef = useTemplateRef<HTMLDivElement>('toolbarContainerRef');
 const toolbarFixedTop = ref(0);
+const toolbarFixedLeft = ref(0);
+const toolbarFixedWidth = ref(0);
 const toolbarShouldStickToViewport = ref(true);
 const showGrid = ref(true);
 
 const es = useDrawToolEditorStore();
 const esRefs = storeToRefs(es);
-const { statusFileName, savedStatusFilePath, hasSavedStatusFile } = esRefs;
+const { statusFileName, hasSavedStatusFile } = esRefs;
 
 const FLOATING_TEXT_MENU_HEIGHT = 40;
 const FLOATING_TEXT_MENU_GAP = 8;
 const TOOLBAR_MAX_CANVAS_GAP = 48;
 const TOOLBAR_VIEWPORT_BOTTOM_OFFSET = 24;
 const OVERFLOW_PREVIEW_OPACITY = 0.18;
+const BUSY_BAR_SAVED_STATE_DURATION_MS = 700;
+const STATUS_FILE_NAME_TIMESTAMP_STEP_MS = 1000;
+const BUSY_BAR_SAVE_LABELS: Record<BusyBarSaveState, string> = {
+  idle: 'Save to BUSY Bar',
+  saving: 'Saving…',
+  saved: 'Saved'
+};
+let busyBarSavedStateTimeout: ReturnType<typeof setTimeout> | null = null;
 
 // const toolbarLabeledButtonClass = 'flex flex-col items-center gap-2 p-2 rounded-lg text-xs';
 const toolbarIconButtonClass = 'rounded-lg';
@@ -1181,7 +1202,7 @@ const toolbarKeyboardShortcuts: Array<{ label: string; tokens: ShortcutToken[] }
     ]
   },
   {
-    label: 'Save status to device',
+    label: 'Save to draw tool',
     tokens: [
       { kind: 'key', label: 'meta' },
       { kind: 'key', label: 'S' }
@@ -1190,11 +1211,29 @@ const toolbarKeyboardShortcuts: Array<{ label: string; tokens: ShortcutToken[] }
 ];
 
 const isSavingStatus = ref(false);
+const busyBarSaveState = ref<BusyBarSaveState>('idle');
+const isRenameModalOpen = ref(false);
+const isThemeLocationModalOpen = ref(false);
+const busyBarSaveLabel = computed(() => BUSY_BAR_SAVE_LABELS[busyBarSaveState.value]);
+const saveMenuItems = computed<DropdownMenuItem[]>(() => [
+  {
+    label: 'Save',
+    description: 'Find it in the draw tool.',
+    icon: 'i-bi-checkmark',
+    onClick: saveStatus
+  },
+  ...createStatusDownloadMenuItems(es.hasVideoShapes, {
+    download: downloadImage,
+    downloadGif
+  })
+]);
 const isShowingStatusOnDevice = ref(false);
 const isExportingAnimation = ref(false);
 const exportProgress = ref(0);
 const EXPORT_YIELD_EVERY_FRAMES = 8;
 const dts = useDrawToolStore();
+const bts = useBusyThemeStore();
+const appConfig = useAppConfig();
 
 const isIconPickerOpen = ref(false);
 const isIconTooltipOpen = ref(false);
@@ -1243,7 +1282,7 @@ const activeIcons = computed<ResolvedDrawToolIcon[]>(() => {
 
 const toolbarContainerClass = computed(() => {
   return toolbarShouldStickToViewport.value
-    ? 'fixed inset-x-0 z-40'
+    ? 'fixed z-40'
     : 'mt-6';
 });
 const toolbarContainerStyle = computed(() => {
@@ -1252,7 +1291,9 @@ const toolbarContainerStyle = computed(() => {
   }
 
   return {
-    top: `${toolbarFixedTop.value}px`
+    top: `${toolbarFixedTop.value}px`,
+    left: `${toolbarFixedLeft.value}px`,
+    width: `${toolbarFixedWidth.value}px`
   };
 });
 
@@ -1546,7 +1587,7 @@ const selectedTextEditorBounds = computed(() => {
 
   return {
     left: stageMetrics.value.workspaceX + (displayConfig.x * stageMetrics.value.cellSize),
-    top: stageMetrics.value.workspaceY + ((displayConfig.y + (font.fontSize - font.capHeight) / 2) * stageMetrics.value.cellSize),
+    top: stageMetrics.value.workspaceY + ((displayConfig.y + ((font.fontSize - font.capHeight) / 2)) * stageMetrics.value.cellSize),
     width: textConfig.width * stageMetrics.value.cellSize,
     height: textConfig.height * stageMetrics.value.cellSize,
     fontFamily: font.family,
@@ -1676,11 +1717,15 @@ function updateStageContainerViewportTop () {
 
   if (!stageContainerRect || !componentRootRect) {
     toolbarFixedTop.value = Math.max(0, desiredToolbarTop);
+    toolbarFixedLeft.value = 0;
+    toolbarFixedWidth.value = window.innerWidth;
     toolbarShouldStickToViewport.value = true;
     return;
   }
 
   toolbarFixedTop.value = Math.max(componentRootRect.top, desiredToolbarTop);
+  toolbarFixedLeft.value = componentRootRect.left;
+  toolbarFixedWidth.value = componentRootRect.width;
   toolbarShouldStickToViewport.value = toolbarFixedTop.value - stageContainerRect.bottom <= TOOLBAR_MAX_CANVAS_GAP;
 }
 
@@ -1760,7 +1805,7 @@ function handleWindowKeyDown (event: KeyboardEvent) {
   if (isPrimaryModifierPressed && normalizedKey === 's' && !event.shiftKey) {
     event.preventDefault();
 
-    if (!isSavingStatus.value) {
+    if (!isSavingStatus.value && !bts.isThemeOperationRunning) {
       saveStatus();
     }
 
@@ -2162,10 +2207,10 @@ function buildLogicalExportImageData (sourceImageData: ImageData) {
   const cellHeight = sourceImageData.height / WORKSPACE_HEIGHT;
 
   for (let y = 0; y < WORKSPACE_HEIGHT; y += 1) {
-    const sampleY = Math.min(sourceImageData.height - 1, Math.max(0, Math.round((y + 0.5) * cellHeight - 0.5)));
+    const sampleY = Math.min(sourceImageData.height - 1, Math.max(0, Math.round(((y + 0.5) * cellHeight) - 0.5)));
 
     for (let x = 0; x < WORKSPACE_WIDTH; x += 1) {
-      const sampleX = Math.min(sourceImageData.width - 1, Math.max(0, Math.round((x + 0.5) * cellWidth - 0.5)));
+      const sampleX = Math.min(sourceImageData.width - 1, Math.max(0, Math.round(((x + 0.5) * cellWidth) - 0.5)));
       const sourcePixelIndex = ((sampleY * sourceImageData.width) + sampleX) * 4;
       const logicalPixelIndex = ((y * WORKSPACE_WIDTH) + x) * 4;
 
@@ -2226,10 +2271,13 @@ function getStatusExportExtension () {
 
 function createNextStatusFileName () {
   const extension = getStatusExportExtension();
-  let candidate = `${createStatusTimestamp()}${extension}`;
+  const takenFileNames = new Set([statusFileName.value, ...dts.statusDirectoryFiles.map(file => file.name)]);
+  let timestampMs = Date.now();
+  let candidate = `${createStatusTimestamp(new Date(timestampMs))}${extension}`;
 
-  if (candidate === statusFileName.value) {
-    candidate = `${createStatusTimestamp(new Date(Date.now() + 1000))}${extension}`;
+  while (takenFileNames.has(candidate)) {
+    timestampMs += STATUS_FILE_NAME_TIMESTAMP_STEP_MS;
+    candidate = `${createStatusTimestamp(new Date(timestampMs))}${extension}`;
   }
 
   return candidate;
@@ -2329,101 +2377,106 @@ async function drawStatusOnBusyBar (fileName: string) {
     });
 }
 
-async function listSaveDirectory () {
-  const deviceStore = useDeviceStore();
-  const result = await deviceStore.busyBar.StorageListGet({ path: DRAW_TOOL_SAVE_DIR });
-
-  if (!result.list) {
-    throw new Error('Empty response');
-  }
-
-  return result.list;
+function isSavedStatusKindCurrent () {
+  return hasSavedStatusFile.value && statusFileName.value.toLowerCase().endsWith(getStatusExportExtension());
 }
 
-async function tryListSaveDirectory () {
-  try {
-    return await listSaveDirectory();
-  } catch {
-    return null;
-  }
+async function writeStatusToDrawTool () {
+  const fileName = isSavedStatusKindCurrent() ? statusFileName.value : createNextStatusFileName();
+  const file = await createExportFile(fileName);
+  const path = await dts.writeStatusFile(fileName, file);
+
+  es.markStatusSaved(fileName, path);
+  bts.rememberStatusName(fileName, es.statusName);
+
+  return { fileName, file };
 }
 
-async function ensureSaveDirectoryExists () {
-  const deviceStore = useDeviceStore();
-
-  try {
-    await deviceStore.busyBar.StorageMkdir({ path: DRAW_TOOL_SAVE_DIR });
-  } catch {
-    // Ignore mkdir failure here and let the follow-up list call decide whether the directory is usable.
-  }
-
-  return await listSaveDirectory();
-}
-
-async function writeStatusFile (path: string, file: File) {
-  const deviceStore = useDeviceStore();
-
-  await deviceStore.busyBar.StorageWrite({
-    path,
-    file
-  }, { timeout: 0 });
-}
-
-async function saveStatus (options?: { saveAsNew?: boolean }) {
-  if (!es.hasEditorContent) {
-    return false;
-  }
-
-  const hadSavedStatusFile = hasSavedStatusFile.value;
-  const savedKindMatches = !!savedStatusFilePath.value && savedStatusFilePath.value.toLowerCase().endsWith(getStatusExportExtension());
-  const saveAsNew = !!options?.saveAsNew || !savedKindMatches;
-  const fileName = saveAsNew || !savedStatusFilePath.value
-    ? createNextStatusFileName()
-    : statusFileName.value;
-  const targetPath = saveAsNew || !savedStatusFilePath.value
-    ? `${DRAW_TOOL_SAVE_DIR}/${fileName}`
-    : savedStatusFilePath.value;
-
-  if (!targetPath) {
+async function saveStatus () {
+  if (!es.hasEditorContent || isSavingStatus.value) {
     return false;
   }
 
   isSavingStatus.value = true;
 
   try {
-    const file = await createExportFile(fileName);
+    const { fileName, file } = await writeStatusToDrawTool();
 
-    try {
-      await writeStatusFile(targetPath, file);
-    } catch (error) {
-      const listedFiles = await tryListSaveDirectory();
-
-      if (listedFiles) {
-        await handleHTTPError(error, `Couldn't save ${fileName}`, false, 10000);
-        return false;
-      }
-
-      try {
-        await ensureSaveDirectoryExists();
-        await writeStatusFile(targetPath, file);
-      } catch (retryError) {
-        await handleHTTPError(retryError, `Couldn't save ${fileName}`, false, 10000);
-        return false;
-      }
-    }
-
-    es.markStatusSaved(fileName, targetPath);
-    toast.add({
-      id: 'draw-tool-save-success',
-      title: saveAsNew || !hadSavedStatusFile ? 'Saved as new file' : 'Saved to device',
-      description: fileName /* `${DRAW_TOOL_SAVE_DIR}/${fileName}` */,
-      color: 'success'
-    });
+    await updateSavedBusyBarTheme(fileName, file);
 
     return true;
   } catch (error) {
-    await handleHTTPError(error, `Couldn't save ${fileName}`, false, 10000);
+    await handleHTTPError(error, 'Couldn’t save to the draw tool. Check the connection and try again.');
+
     return false;
+  } finally {
+    isSavingStatus.value = false;
+  }
+}
+
+async function saveBusyBarTheme (statusFileName: string, file: Blob) {
+  const themeName = await bts.saveStatusTheme({
+    statusFileName,
+    file,
+    themeName: createStatusApiName(es.statusName),
+    previousThemeName: es.savedThemeName
+  });
+
+  es.markThemeSaved(themeName);
+}
+
+async function updateSavedBusyBarTheme (statusFileName: string, file: Blob) {
+  if (!es.savedThemeName) {
+    toast.add({
+      title: 'Saved to the draw tool.',
+      icon: 'i-bi-checkmark-circle-fill',
+      color: 'success'
+    });
+    return;
+  }
+
+  try {
+    await saveBusyBarTheme(statusFileName, file);
+    toast.add({
+      title: 'Saved to the draw tool.',
+      icon: 'i-bi-checkmark-circle-fill',
+      color: 'success'
+    });
+  } catch (error) {
+    await handleHTTPError(error, 'Saved to the draw tool, but couldn’t update it on BUSY Bar. Check the connection and try again.');
+  }
+}
+
+function showBusyBarSavedState () {
+  busyBarSaveState.value = 'saved';
+
+  if (busyBarSavedStateTimeout) {
+    clearTimeout(busyBarSavedStateTimeout);
+  }
+
+  busyBarSavedStateTimeout = setTimeout(() => {
+    busyBarSaveState.value = 'idle';
+    busyBarSavedStateTimeout = null;
+  }, BUSY_BAR_SAVED_STATE_DURATION_MS);
+}
+
+async function saveStatusToBusyBar () {
+  if (!es.hasEditorContent || isSavingStatus.value) {
+    return;
+  }
+
+  isSavingStatus.value = true;
+  busyBarSaveState.value = 'saving';
+
+  try {
+    const { fileName, file } = await writeStatusToDrawTool();
+
+    await saveBusyBarTheme(fileName, file);
+    showBusyBarSavedState();
+    isThemeLocationModalOpen.value = !bts.isThemeLocationHintHidden;
+  } catch (error) {
+    busyBarSaveState.value = 'idle';
+    await handleHTTPError(error, 'Couldn’t save to BUSY Bar. Check the connection and try again.');
   } finally {
     isSavingStatus.value = false;
   }
@@ -2442,9 +2495,7 @@ async function showStatusOnBusyBar () {
   isShowingStatusOnDevice.value = true;
 
   try {
-    const savedKindMatches = hasSavedStatusFile.value && statusFileName.value.toLowerCase().endsWith(getStatusExportExtension());
-
-    if (!savedKindMatches || es.hasUnsavedChanges) {
+    if (!isSavedStatusKindCurrent() || es.hasUnsavedChanges) {
       if (es.hasVideoShapes) {
         const animation = await createExportAnimationFile(DRAW_TOOL_TEMP_ANIMATION_FILE_NAME);
 
@@ -2524,6 +2575,10 @@ onMounted(() => {
     resizeObserver.value.observe(es.stageContainerRef);
   }
 
+  if (drawToolRootRef.value) {
+    resizeObserver.value.observe(drawToolRootRef.value);
+  }
+
   window.addEventListener('scroll', updateStageContainerViewportTop, { passive: true });
   window.addEventListener('resize', updateStageContainerViewportTop);
   window.addEventListener('pointerdown', handleWindowPointerDown);
@@ -2540,6 +2595,11 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   es.registerSaveBeforeLeaveEditorHandler(null);
+
+  if (busyBarSavedStateTimeout) {
+    clearTimeout(busyBarSavedStateTimeout);
+  }
+
   es.stopSelectionHandleDrag(false);
   resizeObserver.value?.disconnect();
   window.removeEventListener('scroll', updateStageContainerViewportTop);

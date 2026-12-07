@@ -43,9 +43,9 @@ The firmware will look for these hardcoded file names when looking for applicati
 
 ### Root directory
 
-Required. The name must be at most 32 characters long and contain only ASCII alphanumeric characters.
+Required. The name must be at most 63 characters long and contain only lowercase ASCII letters and digits.
 
-The only allowed special characters are: `_` (underscore), `-` (minus) and `.` (period). The name cannot start with a period.
+The only allowed special characters are: `_` (underscore), `-` (minus) and `.` (period). The name must contain at least two periods, i.e. at least three parts such as `app.author.example_app`. It cannot start or end with a period and cannot contain two consecutive periods.
 
 To improve the name uniqueness, a reverse domain name scheme is recommended, but is not required.
 
@@ -125,8 +125,8 @@ An arbitrary number of settings is supported, each of which can be any of the su
 settings can be grouped via the `group` directive, with a maximum of 4 nested levels.
 
 The graphical interface for viewing and editing the settings is handled by the firmware, so the application
-does not need to implement it by itself. However, not all settings types (namely, `color` and `geolocation`)
-can be edited via @bsb graphical interface due to display and input limitations. Full editing capability is
+does not need to implement it by itself. However, not all settings types (namely, `string`, `color`, `time`
+and `geolocation`) can be edited via @bsb graphical interface due to display and input limitations. Full editing capability is
 available from the Web UI or programmaticaly via the HTTP API.
 
 While running, the application only has the ability to read its settings via the `GET /api/apps/settings` HTTP request.
@@ -267,9 +267,9 @@ A long press of the Back button is handled outside of the application and is use
         },
         "id": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 32,
-            "pattern": "^[a-zA-Z0-9_\\-][a-zA-Z0-9_\\-.]{0,31}$",
+            "minLength": 5,
+            "maxLength": 63,
+            "pattern": "^[a-z0-9_-]+(\\.[a-z0-9_-]+){2,}$",
             "description": "Unique application ID (must match the root directory name)"
         },
         "name": {
