@@ -43,6 +43,7 @@ DICT_DEF2(CanvasWidgetsDict, const char*, M_CSTR_DUP_OPLIST, CanvasWidget, M_POD
 
 static void canvas_screen_open(CanvasSrv* canvas);
 static void canvas_screen_close(CanvasSrv* canvas);
+static void canvas_screen_close_if_empty(CanvasSrv* canvas);
 static void canvas_loader_pubsub_callback(const void* message, void* context);
 
 struct CanvasSrv {
@@ -108,9 +109,7 @@ static void canvas_element_timeout(void* context) {
     free(id);
     free(context);
 
-    if(CanvasWidgetsDict_empty_p(canvas->widgets)) {
-        canvas_screen_close(canvas);
-    }
+    canvas_screen_close_if_empty(canvas);
 }
 
 // Must be called from `with_gui` section
@@ -193,10 +192,7 @@ static CanvasResult canvas_srv_clear(CanvasSrv* canvas, const char* const* eleme
 
     with_gui(canvas->gui, { canvas_update_mirror_visibility(canvas); });
 
-    if(CanvasWidgetsDict_empty_p(canvas->widgets)) {
-        canvas_screen_close(canvas);
-    }
-
+    canvas_screen_close_if_empty(canvas);
     return result;
 }
 
@@ -292,7 +288,6 @@ static void canvas_reorder_elements(CanvasSrv* canvas) {
 
 static CanvasResult canvas_update_all(CanvasSrv* canvas, CanvasElementsArray_t elements) {
     CanvasResult result = CanvasResultOk;
-
     // All elements are updated inside a single GUI lock to improve
     // performance and prevent showing partially drawn frames
     with_gui(canvas->gui, {
@@ -314,9 +309,7 @@ static CanvasResult canvas_update_all(CanvasSrv* canvas, CanvasElementsArray_t e
         canvas_update_mirror_visibility(canvas);
     });
 
-    if(CanvasWidgetsDict_empty_p(canvas->widgets)) {
-        canvas_screen_close(canvas);
-    }
+    canvas_screen_close_if_empty(canvas);
     return result;
 }
 
@@ -580,6 +573,12 @@ static void canvas_screen_close(CanvasSrv* canvas) {
     canvas->gui = NULL;
     canvas->priority = 0;
     low_power_unlock(canvas->low_power);
+}
+
+static void canvas_screen_close_if_empty(CanvasSrv* canvas) {
+    if(CanvasWidgetsDict_empty_p(canvas->widgets)) {
+        canvas_screen_close(canvas);
+    }
 }
 
 static void canvas_loader_pubsub_callback(const void* message, void* context) {
