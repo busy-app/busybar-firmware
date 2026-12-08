@@ -260,6 +260,40 @@ static bool canvas_element_update(CanvasSrv* canvas, const CanvasElement* elemen
     return true;
 }
 
+static bool canvas_is_display_ordered(
+    CanvasWidget* const* sorted_widgets,
+    size_t widgets_count,
+    GuiDisplayId display) {
+    bool is_ordered = true;
+    CanvasWidget* previous = NULL;
+
+    for(size_t i = 0; (i < widgets_count) && is_ordered; i++) {
+        CanvasWidget* current = sorted_widgets[i];
+        if(current->display != display) {
+            continue;
+        }
+        if(previous) {
+            is_ordered = canvas_widget_get_index(previous) < canvas_widget_get_index(current);
+        }
+        previous = current;
+    }
+
+    return is_ordered;
+}
+
+// Must be called from `with_gui` section
+static int canvas_compare_widget_z_index(const void* a, const void* b) {
+    CanvasWidget* widget_a = *(CanvasWidget**)a;
+    CanvasWidget* widget_b = *(CanvasWidget**)b;
+
+    int result = widget_a->z_index - widget_b->z_index;
+    if(result == 0) {
+        // Keep the current order of widgets with equal z-index, qsort() is not stable
+        result = canvas_widget_get_index(widget_a) - canvas_widget_get_index(widget_b);
+    }
+    return result;
+}
+
 // Must be called from `with_gui` section
 static void canvas_reorder_elements(CanvasSrv* canvas) {
     furi_assert(canvas);
@@ -274,15 +308,17 @@ static void canvas_reorder_elements(CanvasSrv* canvas) {
         widgets[i++] = &item->value;
     }
 
-    int compare_z_index(const void* untyped_a, const void* untyped_b) {
-        CanvasWidget* const* a = untyped_a;
-        CanvasWidget* const* b = untyped_b;
-        return (*a)->z_index - (*b)->z_index;
-    }
-    qsort(widgets, COUNT_OF(widgets), sizeof(widgets[0]), compare_z_index);
+    qsort(widgets, COUNT_OF(widgets), sizeof(widgets[0]), canvas_compare_widget_z_index); // NOLINT
 
-    for(size_t i = 0; i < COUNT_OF(widgets); i++) {
-        canvas_widget_to_front(widgets[i]);
+    // Moving a widget invalidates the whole display, so only displays out of order are touched
+    for(GuiDisplayId display = 0; display < GuiDisplayIdMax; display++) {
+        if(!canvas_is_display_ordered(widgets, COUNT_OF(widgets), display)) {
+            for(size_t i = 0; i < COUNT_OF(widgets); i++) {
+                if(widgets[i]->display == display) {
+                    canvas_widget_to_front(widgets[i]);
+                }
+            }
+        }
     }
 }
 

@@ -232,8 +232,16 @@ void canvas_widget_delete(CanvasWidget* widget) {
     canvas_widgets[widget->type].delete(widget);
 }
 
-void canvas_widget_to_front(CanvasWidget* widget) {
+static Widget* canvas_widget_get_base(CanvasWidget* widget) {
     furi_assert(widget);
-    Widget* base = canvas_widgets[widget->type].update(widget, NULL, NULL);
+    return canvas_widgets[widget->type].update(widget, NULL, NULL);
+}
+
+int32_t canvas_widget_get_index(CanvasWidget* widget) {
+    return lv_obj_get_index((lv_obj_t*)canvas_widget_get_base(widget));
+}
+
+void canvas_widget_to_front(CanvasWidget* widget) {
+    Widget* base = canvas_widget_get_base(widget);
     widget_move_to_foreground(base);
 }
