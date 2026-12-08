@@ -21,6 +21,7 @@ from utils.js_app_package import (
     APP_AUTHOR,
     APP_DESCRIPTION,
     APP_NAME,
+    build_app_id,
     build_app_package as _build_app_package,
     build_non_app_package as _build_non_app_package,
 )
@@ -38,9 +39,29 @@ pytestmark = [
 ]
 
 
-APP_ID_PATTERN = re.compile(r"^[a-z0-9_\-][a-z0-9_\-.]{0,31}$")
+APP_ID_PATTERN = re.compile(r"^[a-z0-9_-]+(\.[a-z0-9_-]+){2,}$")
 APP_EXIT_RENDER_TIMEOUT = 15
 JS_APP_LAUNCHER_APP_ID = "js_app_launcher"
+
+# Archive roots must survive filesystem extraction without changing the ID.
+INVALID_ARCHIVE_APP_IDS = [
+    pytest.param("aa.bb", id="one-dot"),
+    pytest.param("abcde", id="no-dots"),
+    pytest.param(".a.b.c", id="leading-dot"),
+    pytest.param("a..b.c", id="empty-segment"),
+    pytest.param("a.B.c", id="uppercase"),
+    pytest.param("a.b. c", id="space"),
+    pytest.param("a.b." + "c" * 60, id="64-characters"),
+]
+
+INVALID_APP_IDS = [
+    *INVALID_ARCHIVE_APP_IDS,
+    pytest.param("", id="empty"),
+    pytest.param("a.b.c.", id="trailing-dot"),
+    pytest.param("a.b.c/", id="slash"),
+    pytest.param("a.b.c\\", id="backslash"),
+    pytest.param("a.b.\u00e9", id="non-ascii"),
+]
 
 
 def _find_app(apps: list[AppInfo], app_id: str) -> AppInfo | None:
@@ -253,8 +274,12 @@ def _cleanup_observable_app(
 
 
 @pytest.fixture
-def test_app_id(apps_api: AppsAPI):
-    app_id = f"test.{uuid.uuid4().hex[:12]}"
+def test_app_id(apps_api: AppsAPI, request):
+    app_id = (
+        build_app_id(request.param)
+        if hasattr(request, "param")
+        else f"test.apps.{uuid.uuid4().hex[:12]}"
+    )
     yield app_id
 
     response = apps_api.delete_app_raw(app_id)
@@ -394,6 +419,7 @@ class TestAppsAPI:
                 )
 
     @allure.title("Stage, install, list and delete a JavaScript app")
+    @pytest.mark.parametrize("test_app_id", [33, 63], indirect=True)
     def test_app_lifecycle(
         self,
         apps_api: AppsAPI,
@@ -596,6 +622,7 @@ class TestAppsAPI:
             _wait_for_launcher_start(persistent_cli_connection)
 
     @allure.title("POST /api/apps/launch starts and quit stops a JS app")
+    @pytest.mark.parametrize("test_app_id", [63], indirect=True)
     def test_launch_and_quit_app(
         self,
         apps_api: AppsAPI,
@@ -846,10 +873,8 @@ class TestAppsAPI:
     @allure.title("POST /api/apps/launch validates application IDs")
     @pytest.mark.parametrize(
         "app_id",
-        [None, "", ".invalid", "invalid/id", "a" * 33],
-        ids=["missing", "empty", "leading-dot", "slash", "too-long"],
+        [pytest.param(None, id="missing"), *INVALID_APP_IDS],
     )
-    @pytest.mark.regression
     def test_launch_validation(
         self,
         apps_api: AppsAPI,
@@ -878,7 +903,7 @@ class TestAppsAPI:
                 f"{response.text[:200]!r}"
             )
 
-    @allure.title("POST /api/apps/launch accepts a 32-character app id")
+    @allure.title("POST /api/apps/launch accepts a 63-character app id")
     @pytest.mark.regression
     def test_launch_max_length_app_id(
         self,
@@ -886,17 +911,15 @@ class TestAppsAPI:
         streaming_api,
         persistent_cli_connection: SimpleCLIConnection,
     ):
-        control_app_id = f"t{uuid.uuid4().hex[:30]}"
-        max_length_app_id = f"t{uuid.uuid4().hex[:31]}"
-        assert len(control_app_id) == 31, (
-            f"Unexpected control id: {control_app_id!r}"
-        )
-        assert len(max_length_app_id) == 32, (
-            f"Unexpected boundary id: {max_length_app_id!r}"
-        )
+        control_app_id = build_app_id(62)
+        max_length_app_id = control_app_id + "b"
+        assert len(control_app_id) == 62, f"Unexpected control id: {control_app_id!r}"
+        assert (
+            len(max_length_app_id) == 63
+        ), f"Unexpected boundary id: {max_length_app_id!r}"
 
         try:
-            with allure.step("Install equivalent 31- and 32-character apps"):
+            with allure.step("Install equivalent 62- and 63-character apps"):
                 _install_app(
                     apps_api,
                     control_app_id,
@@ -915,17 +938,15 @@ class TestAppsAPI:
                     f"Unexpected control launch: {control_launch.result!r}"
                 )
                 control_frame = wait_for_stable(
-                    "stable running screen for the 31-character app",
+                    "stable running screen for the 62-character app",
                     streaming_api.front_frame,
                     lambda frame: frame.digest(),
-                    predicate=lambda frame: (
-                        frame.digest() != initial_frame.digest()
-                    ),
+                    predicate=lambda frame: (frame.digest() != initial_frame.digest()),
                     stable_samples=4,
                     timeout=5,
                     interval=0.2,
                 )
-                control_frame.attach("31-character app running")
+                control_frame.attach("62-character app running")
                 _assert_running_app(apps_api, control_app_id)
                 control_stop = apps_api.quit()
                 assert control_stop.result == "OK", (
@@ -940,17 +961,15 @@ class TestAppsAPI:
                     f"Unexpected launch result: {launched.result!r}"
                 )
                 boundary_frame = wait_for_stable(
-                    "stable running screen for the 32-character app",
+                    "stable running screen for the 63-character app",
                     streaming_api.front_frame,
                     lambda frame: frame.digest(),
-                    predicate=lambda frame: (
-                        frame.digest() != initial_frame.digest()
-                    ),
+                    predicate=lambda frame: (frame.digest() != initial_frame.digest()),
                     stable_samples=4,
                     timeout=5,
                     interval=0.2,
                 )
-                boundary_frame.attach("32-character app launch result")
+                boundary_frame.attach("63-character app launch result")
                 assert boundary_frame.digest() == control_frame.digest(), (
                     "The maximum-length app did not reach the running screen: "
                     f"control={control_frame.digest()}, "
@@ -980,8 +999,8 @@ class TestAppsAPI:
         storage_api: StorageAPI,
         persistent_cli_connection: SimpleCLIConnection,
     ):
-        first_app_id = f"test.{uuid.uuid4().hex[:12]}"
-        second_app_id = f"test.{uuid.uuid4().hex[:12]}"
+        first_app_id = f"test.apps.{uuid.uuid4().hex[:12]}"
+        second_app_id = f"test.apps.{uuid.uuid4().hex[:12]}"
         first_token = uuid.uuid4().hex
         second_token = uuid.uuid4().hex
         first_storage_path = _local_storage_path(first_app_id)
@@ -1540,7 +1559,7 @@ class TestAppsAPI:
         elif case == "mismatched_id":
             package, _ = _build_app_package(
                 valid_id,
-                manifest_id=f"other.{uuid.uuid4().hex[:10]}",
+                manifest_id=f"other.apps.{uuid.uuid4().hex[:10]}",
             )
             expected_error_code = "manifest_error"
         elif case == "invalid_id":
@@ -1692,26 +1711,25 @@ class TestAppsAPI:
             storage_api.remove_raw(marker_path)
             apps_api.stage_raw(b"cleanup invalid archive")
 
-    @allure.title("Application IDs enforce the documented 32-char limit")
-    @pytest.mark.regression
+    @allure.title("Application IDs enforce the documented 63-char limit")
     def test_app_id_length_boundary(self, apps_api: AppsAPI):
-        valid_id = "t" + uuid.uuid4().hex[:31]
+        valid_id = build_app_id(63)
         invalid_id = f"{valid_id}x"
         valid_package, _ = _build_app_package(valid_id)
         invalid_package, _ = _build_app_package(invalid_id)
 
         try:
-            with allure.step("Accept a 32-character application ID"):
+            with allure.step("Accept a 63-character application ID"):
                 accepted = apps_api.stage(valid_package)
                 assert accepted.staged.id == valid_id, (
                     f"Unexpected staged ID: {accepted.staged.id!r}"
                 )
                 apps_api.install(accepted.install_key)
 
-            with allure.step("Reject a 33-character application ID"):
+            with allure.step("Reject a 64-character application ID"):
                 rejected = apps_api.stage_raw(invalid_package)
                 assert rejected.status_code == 400, (
-                    f"33-character ID returned HTTP "
+                    f"64-character ID returned HTTP "
                     f"{rejected.status_code}: {rejected.text[:200]!r}"
                 )
                 assert rejected.json().get("error_code") == (
@@ -1725,6 +1743,24 @@ class TestAppsAPI:
                 f"body={cleanup.text[:200]!r}"
             )
 
+    @allure.title("Staging rejects invalid IDs with matching archive roots")
+    @pytest.mark.parametrize("app_id", INVALID_ARCHIVE_APP_IDS)
+    def test_stage_rejects_invalid_app_id(self, apps_api: AppsAPI, app_id: str):
+        package, _ = _build_app_package(app_id)
+        response = apps_api.stage_raw(package)
+        try:
+            with allure.step(f"Reject manifest ID {app_id!r}"):
+                assert response.status_code == 400, (
+                    f"Staging ID {app_id!r} returned HTTP "
+                    f"{response.status_code}: {response.text[:200]!r}"
+                )
+                assert (
+                    response.json().get("error_code") == "manifest_error"
+                ), f"Unexpected stage rejection: {response.text[:200]!r}"
+        finally:
+            if response.status_code == 200:
+                apps_api.stage_raw(b"cleanup invalid archive")
+
     @allure.title("DELETE /api/apps validates IDs and missing applications")
     @pytest.mark.regression
     def test_delete_validation(self, apps_api: AppsAPI):
@@ -1732,7 +1768,7 @@ class TestAppsAPI:
             (None, 400, "missing id"),
             (".hidden", 404, "leading period"),
             ("bad/id", 404, "path separator"),
-            ("x" * 33, 404, "id longer than 32 characters"),
+            ("a.b." + "x" * 60, 404, "id longer than 63 characters"),
             (
                 f"test.absent.{uuid.uuid4().hex[:10]}",
                 404,

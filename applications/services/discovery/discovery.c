@@ -32,8 +32,13 @@ typedef enum {
     DiscoveryApiMessageTypeDeviceName,
     DiscoveryApiMessageTypeUsbNetwork,
     DiscoveryApiMessageTypeWifiNetwork,
+    DiscoveryApiMessageTypeConflict,
     DiscoveryApiMessageTypeMax,
 } DiscoveryApiMessageType;
+
+typedef struct DiscoveryApiMessageConflict {
+    struct netif* netif;
+} DiscoveryApiMessageConflict;
 
 typedef struct {
     DiscoveryApiMessageType type;
@@ -42,6 +47,7 @@ typedef struct {
         DeviceNameInfo device_name_info;
         UsbNetworkState usb_network_state;
         WifiState wifi_network_state;
+        DiscoveryApiMessageConflict conflict;
     };
 } DiscoveryApiMessage;
 
@@ -76,6 +82,21 @@ static bool
     return success;
 }
 
+static bool discovery_send_api_message_no_timeout(
+    Discovery* discovery,
+    const DiscoveryApiMessage* api_message) {
+    bool success = true;
+
+    const FuriStatus status = furi_message_queue_put(discovery->api_queue, api_message, 0);
+
+    if(status != FuriStatusOk) {
+        furi_check(status == FuriStatusErrorResource);
+        success = false;
+    }
+
+    return success;
+}
+
 static enum mdns_sd_proto discovery_transport_to_lwip(DiscoveryTransportType transport) {
     if(transport == DiscoveryTransportTypeTcp) {
         return DNSSD_PROTO_TCP;
@@ -86,7 +107,22 @@ static enum mdns_sd_proto discovery_transport_to_lwip(DiscoveryTransportType tra
     }
 }
 
-static const char* discovery_device_name_to_hostname(const char* dev_name, FuriString* buffer) {
+static FuriString* discovery_hwaddr_to_suffix(const u8_t hwaddr[6]) {
+    FuriString* result = furi_string_alloc_printf(
+        "-%02hhX%02hhX%02hhX%02hhX%02hhX%02hhX",
+        hwaddr[0],
+        hwaddr[1],
+        hwaddr[2],
+        hwaddr[3],
+        hwaddr[4],
+        hwaddr[5]);
+    return result;
+}
+
+static const char* discovery_device_name_to_hostname(
+    const char* dev_name,
+    const char* suffix,
+    FuriString* buffer) {
     furi_assert(buffer);
 
     furi_string_reset(buffer);
@@ -102,9 +138,12 @@ static const char* discovery_device_name_to_hostname(const char* dev_name, FuriS
         if(strcmp(dev_name, DEVICE_NAME_DEFAULT) == 0) {
             furi_crash("Default device name has no alphanumeric characters");
         }
-        return discovery_device_name_to_hostname(DEVICE_NAME_DEFAULT, buffer);
+        return discovery_device_name_to_hostname(DEVICE_NAME_DEFAULT, suffix, buffer);
     }
 
+    if(suffix) {
+        furi_string_cat(buffer, suffix);
+    }
     return furi_string_get_cstr(buffer);
 }
 
@@ -132,6 +171,35 @@ static void discovery_mdns_txt_callback(struct mdns_service* lwip_srv, void* con
 
         furi_string_free(txt);
         index++;
+    }
+}
+
+static void discovery_mdns_name_result_callback(
+    struct netif* netif,
+    u8_t result,
+    s8_t slot,
+    void* context) {
+    furi_assert(context);
+
+    Discovery* discovery = context;
+
+    if(result == MDNS_PROBING_CONFLICT) {
+        if(slot == 0) {
+            FURI_LOG_I(TAG, "Probing conflict on interface %c%c", netif->name[0], netif->name[1]);
+
+            const DiscoveryApiMessage msg = {
+                .type = DiscoveryApiMessageTypeConflict,
+                .conflict =
+                    {
+                        .netif = netif,
+                    },
+            };
+            if(!discovery_send_api_message_no_timeout(discovery, &msg)) {
+                FURI_LOG_W(TAG, "Probing conflict dropped");
+            }
+        } else {
+            FURI_LOG_E(TAG, "Service name conflict - should never happen");
+        }
     }
 }
 
@@ -184,7 +252,7 @@ static void discovery_netif_up(Discovery* discovery, NetworkNetif netif_id) {
 
         FuriString* hostname_buf = furi_string_alloc();
         const char* hostname = discovery_device_name_to_hostname(
-            furi_string_get_cstr(discovery->device_name), hostname_buf);
+            furi_string_get_cstr(discovery->device_name), NULL, hostname_buf);
 
         LOCK_TCPIP_CORE();
 
@@ -240,7 +308,7 @@ static void
     }
 
     FuriString* hostname_buf = furi_string_alloc();
-    const char* hostname = discovery_device_name_to_hostname(new_device_name, hostname_buf);
+    const char* hostname = discovery_device_name_to_hostname(new_device_name, NULL, hostname_buf);
 
     LOCK_TCPIP_CORE();
 
@@ -287,12 +355,28 @@ static void
     }
 }
 
-static const DiscoveryApiMessageHandler discovery_api_handlers[DiscoveryApiMessageTypeMax] = {
+static void
+    discovery_conflict_handler(Discovery* discovery, const DiscoveryApiMessage* api_message) {
+    const DiscoveryApiMessageConflict* conflict = &api_message->conflict;
+    FuriString* hostname_buf = furi_string_alloc();
+    FuriString* suffix = discovery_hwaddr_to_suffix(conflict->netif->hwaddr);
+    const char* hostname = discovery_device_name_to_hostname(
+        furi_string_get_cstr(discovery->device_name), furi_string_get_cstr(suffix), hostname_buf);
+    furi_string_free(suffix);
+    FURI_LOG_I(TAG, "Using unique hostname: %s", hostname);
+    LOCK_TCPIP_CORE();
+    mdns_resp_rename_netif(conflict->netif, hostname);
+    UNLOCK_TCPIP_CORE();
+}
+
+static const DiscoveryApiMessageHandler discovery_api_handlers[] = {
     [DiscoveryApiMessageTypeAddService] = discovery_add_service_handler,
     [DiscoveryApiMessageTypeDeviceName] = discovery_device_name_handler,
     [DiscoveryApiMessageTypeUsbNetwork] = discovery_usb_network_handler,
     [DiscoveryApiMessageTypeWifiNetwork] = discovery_wifi_network_handler,
+    [DiscoveryApiMessageTypeConflict] = discovery_conflict_handler,
 };
+static_assert(COUNT_OF(discovery_api_handlers) == DiscoveryApiMessageTypeMax);
 
 static void discovery_api_message_queue_callback(FuriEventLoopObject* object, void* context) {
     furi_assert(context);
@@ -345,13 +429,12 @@ static void discovery_usb_network_state_callback(const void* item, void* context
 }
 
 static void discovery_init_mdns(Discovery* discovery) {
-    UNUSED(discovery);
-
     Network* network = furi_record_open(RECORD_NETWORK);
     network_init_current_thread(network);
 
     LOCK_TCPIP_CORE();
     mdns_resp_init();
+    mdns_resp_register_name_result_cb(discovery_mdns_name_result_callback, discovery);
     UNLOCK_TCPIP_CORE();
 }
 
