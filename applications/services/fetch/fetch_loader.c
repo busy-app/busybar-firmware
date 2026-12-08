@@ -117,10 +117,10 @@ FetchLoader* fetch_loader_alloc(void) {
 void fetch_loader_free(FetchLoader* instance) {
     furi_check(instance);
 
-    temp_file_free(instance->file);
     if(instance->handle) {
         fetch_join(instance->handle, FuriWaitForever);
     }
+    temp_file_free(instance->file);
     furi_string_free(instance->remote_url);
     furi_string_free(instance->file_path);
 
@@ -180,6 +180,7 @@ void fetch_loader_start(FetchLoader* instance, const char* remote_url, const cha
     furi_check(instance);
     furi_check(remote_url);
     furi_check(file_path);
+    furi_check(instance->handle == NULL);
 
     fetch_loader_reset(instance);
 

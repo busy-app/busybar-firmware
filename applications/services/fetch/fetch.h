@@ -26,6 +26,8 @@ typedef struct FetchHandle FetchHandle;
 /**
  * @brief Received HTTP data callback function type.
  *
+ * Fetch callbacks are called on the mongoose thread. User should not stall a callback.
+ *
  * @param[in] data pointer to received data
  * @param[in] data_size length of the received data
  * @param[in] context pointer to a user-specific object (may be @c NULL)
@@ -34,6 +36,8 @@ typedef void (*FetchRxDataCallback)(const void* data, size_t data_size, void* co
 
 /**
  * @brief Received HTTP headers callback function type.
+ *
+ * Fetch callbacks are called on the mongoose thread. User should not stall a callback.
  *
  * @param[in] data pointer to header data
  * @param[in] data_size length of the header data
@@ -44,6 +48,8 @@ typedef void (*FetchHeaderCallback)(const void* data, size_t data_size, void* co
 /**
  * @brief Progress reporting callback function type.
  *
+ * Fetch callbacks are called on the mongoose thread. User should not stall a callback.
+ *
  * @param[in] progress pointer to a structure containing the current progress information
  * @param[in] context pointer to a user-specific object (may be @c NULL)
  */
@@ -52,6 +58,8 @@ typedef void (*FetchProgressCallback)(const FetchProgress* progress, void* conte
 /**
  * @brief Error reporting callback function type.
  *
+ * Fetch callbacks are called on the mongoose thread. User should not stall a callback.
+ *
  * @param[in] error pointer to a zero-terminated string containing the error description
  * @param[in] context pointer to a user-specific object (may be @c NULL)
  */
@@ -59,6 +67,8 @@ typedef void (*FetchErrorCallback)(const char* error, void* context);
 
 /**
  * @brief Fetch done callback function type.
+ *
+ * Fetch callbacks are called on the mongoose thread. User should not stall a callback.
  *
  * @param[in] handle handle of the fetch process
  * @param[in] status operation status
@@ -101,8 +111,8 @@ void fetch_start(FetchHandle* handle);
 /**
  * @brief Wait until fetch request execution stops and free the handle.
  *
- * @param handle fetch handle
- * @param timeout operation timeout in ticks.
+ * @param[in] handle fetch handle
+ * @param[in] timeout operation timeout in ticks.
  *
  * @return operation result. If FetchStatusTimeout is returned, handle remains valid.
  */
@@ -111,10 +121,9 @@ FetchStatus fetch_join(FetchHandle* handle, uint32_t timeout);
 /**
  * @brief Request the ongoing fetch process to stop.
  *
- * This function is non-blocking. The execution thread must
- * wait until `fetch_exec()` returns.
+ * This function is non-blocking.
  *
- * @param handle fetch handle.
+ * @param[in] handle fetch handle.
  */
 void fetch_stop(FetchHandle* handle);
 

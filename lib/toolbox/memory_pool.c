@@ -18,7 +18,10 @@ typedef struct MemoryPool {
 
 typedef struct MemoryPoolBlockHeader {
     union {
-        MemoryPoolBlockHeader* next;
+        struct {
+            MemoryPoolBlockHeader* next;
+            bool is_allocated;
+        };
         max_align_t _ensure_alignment;
     };
 } MemoryPoolBlockHeader;
@@ -64,11 +67,13 @@ MemoryPool* memory_pool_alloc(size_t object_size, size_t capacity) {
 }
 
 void memory_pool_free(MemoryPool* instance) {
+    furi_check(instance);
     free(instance->pool);
     free(instance);
 }
 
 void* memory_pool_alloc_object(MemoryPool* instance) {
+    furi_check(instance);
     MemoryPoolBlockHeader* head = instance->first_free_block;
 
     if(head == NULL) {
@@ -76,13 +81,18 @@ void* memory_pool_alloc_object(MemoryPool* instance) {
     }
 
     instance->first_free_block = head->next;
+    head->is_allocated = true;
     return (uint8_t*)head + sizeof(MemoryPoolBlockHeader);
 }
 
 void memory_pool_free_object(MemoryPool* instance, void* object) {
+    furi_check(instance);
+    furi_check(object);
     MemoryPoolBlockHeader* header =
         (MemoryPoolBlockHeader*)((uint8_t*)object - sizeof(MemoryPoolBlockHeader));
     memory_pool_check_object(instance, object);
+    furi_check(header->is_allocated);
     header->next = instance->first_free_block;
+    header->is_allocated = false;
     instance->first_free_block = header;
 }

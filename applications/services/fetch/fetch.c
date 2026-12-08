@@ -68,11 +68,22 @@ struct Fetch {
     MemoryPool* jobs_pool;
     FetchJobSlot* jobs_head;
     FetchJobSlot* jobs_tail;
+
+    struct mg_mgr mgr;
+    unsigned long api_connection_id;
+};
+
+struct FetchHandle {
+    Fetch* instance;
+
+    FetchJobSlot* job_slot;
 };
 
 typedef struct FetchJob {
     FetchJobState state;
     FuriEventFlag* event_flag_done;
+
+    struct mg_connection* connection;
 
     const FetchRequest* request;
     FetchProgress progress;
@@ -87,26 +98,19 @@ typedef struct FetchJob {
 
     FetchCallbacks callbacks;
 
-    bool is_running;
     bool is_error_occurred;
     _Atomic bool is_stop_requested;
     FetchJobRef refs;
 
     FetchStatus status;
+    FetchHandle handle;
 } FetchJob;
-
-struct FetchHandle {
-    Fetch* instance;
-
-    FetchJobSlot* job_slot;
-};
 
 struct FetchJobSlot {
     FetchJobSlot* next;
     FetchJobSlot* prev;
 
     FetchJob job;
-    FetchHandle handle;
 };
 
 // ============================
@@ -114,6 +118,10 @@ struct FetchJobSlot {
 // ============================
 static void fetch_on_data(SizedBufferConst data, void* context);
 static void fetch_on_data_error(void* context);
+static bool fetch_verify_response_body_size(FetchJob* job);
+static void fetch_job_deref(FetchJob* job, FetchJobRef ref);
+static FetchStatus fetch_get_status(const FetchJob* job);
+static void fetch_event_callback(struct mg_connection* connection, int event, void* event_data);
 
 static bool fetch_is_expecting_headers(const struct mg_connection* conn) {
     return conn->pfn != NULL;
@@ -180,14 +188,18 @@ static void fetch_free_job(Fetch* instance, FetchJobSlot* slot) {
     memory_pool_free_object(instance->jobs_pool, slot);
 }
 
-static FetchJobSlot* fetch_take_job(Fetch* instance) {
-    FetchJobSlot* result = NULL;
-    furi_check(furi_semaphore_acquire(instance->jobs_semaphore, FuriWaitForever) == FuriStatusOk);
+static FetchJob* fetch_take_job(Fetch* instance) {
+    FetchJob* result = NULL;
+    FuriStatus status = furi_semaphore_acquire(instance->jobs_semaphore, 0);
+    if(status == FuriStatusErrorResource) {
+        return NULL;
+    }
+    furi_check(status == FuriStatusOk);
     furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
     for(FetchJobSlot* slot = instance->jobs_head; slot; slot = slot->next) {
         FetchJob* job = &slot->job;
         if(job->state == FetchJobStateScheduled) {
-            result = slot;
+            result = job;
             job->state = FetchJobStateRunning;
             break;
         }
@@ -202,6 +214,8 @@ static void fetch_schedule_job(Fetch* instance, FetchJobSlot* slot) {
     slot->job.state = FetchJobStateScheduled;
     furi_mutex_release(instance->jobs_mutex);
     furi_check(furi_semaphore_release(instance->jobs_semaphore) == FuriStatusOk);
+
+    mg_wakeup(&instance->mgr, instance->api_connection_id, NULL, 0);
 }
 
 static bool fetch_is_rx_complete(const FetchJob* job) {
@@ -465,6 +479,19 @@ static bool fetch_process_packet(FetchJob* job, SizedBufferConst packet) {
     }
 }
 
+static void fetch_complete_job(FetchJob* job) {
+    Fetch* instance = job->handle.instance;
+    furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
+    job->state = FetchJobStateDone;
+    furi_mutex_release(instance->jobs_mutex);
+    job->status = fetch_get_status(job);
+    if(job->callbacks.done_callback) {
+        job->callbacks.done_callback(&job->handle, job->status, job->callbacks.callback_context);
+    }
+    furi_event_flag_set(job->event_flag_done, FETCH_JOB_EVENT_FLAG_DONE);
+    fetch_job_deref(job, FetchJobRefService);
+}
+
 static FURI_ALWAYS_INLINE void fetch_read_event(FetchJob* job, struct mg_connection* conn) {
     FETCH_LOG_I(TAG, "MG_EV_READ");
 
@@ -531,7 +558,12 @@ static FURI_ALWAYS_INLINE void fetch_close_event(FetchJob* job, struct mg_connec
     }
 
     conn->is_draining = 1;
-    job->is_running = false;
+    job->connection = NULL;
+
+    if(!fetch_verify_response_body_size(job)) {
+        fetch_raise_error(job, "Incomplete response body");
+    }
+    fetch_complete_job(job);
 }
 
 static FURI_ALWAYS_INLINE void
@@ -547,11 +579,19 @@ static FURI_ALWAYS_INLINE void
     }
 
     fetch_raise_error(job, error_msg);
-    job->is_running = false;
 }
 
 static void fetch_mg_handler(struct mg_connection* conn, int event, void* ev_data) {
     FetchJob* job = conn->fn_data;
+
+    if(event == MG_EV_OPEN) {
+        job->connection = conn;
+    }
+
+    if(job->connection != conn) {
+        FURI_LOG_E(TAG, "Rogue event (%d)", event);
+        return;
+    }
 
     if(event == MG_EV_CONNECT) {
         fetch_connect_event(job, conn);
@@ -619,95 +659,107 @@ static Fetch* fetch_alloc(void) {
     instance->network = furi_record_open(RECORD_NETWORK);
     network_init_current_thread(instance->network);
 
-    return instance;
-}
-
-static void fetch_process_job(FetchJob* job) {
-    if(job->is_stop_requested) {
-        job->status = FetchStatusAborted;
-        return;
-    }
-
-    const FetchRequest* request = job->request;
 #ifdef FETCH_DEBUG
     mg_log_set(MG_LL_VERBOSE);
 #endif
 
-    struct mg_mgr mgr;
-    mg_mgr_init(&mgr);
-    mongoose_dns_init(&mgr);
-    FETCH_LOG_D(TAG, "job: %s", request->url);
+    mg_mgr_init(&instance->mgr);
+    mongoose_dns_init(&instance->mgr);
+    mg_wakeup_init(&instance->mgr);
+    const struct mg_connection* api_connection =
+        mg_wrapfd(&instance->mgr, MG_INVALID_SOCKET, fetch_event_callback, instance);
+    instance->api_connection_id = api_connection->id;
 
-    struct mg_connection* conn = mg_http_connect(&mgr, request->url, fetch_mg_handler, job);
-
-    if(conn != NULL) {
-        job->activity_timer = coarse_timer_create(FETCH_INACTIVITY_TIMEOUT_MS);
-
-        job->is_running = true;
-
-        while(job->is_running) {
-            if(coarse_timer_is_expired(job->activity_timer)) {
-                fetch_raise_error(job, "Inactivity timeout");
-                conn->is_draining = 1;
-                break;
-            }
-
-            if(job->is_stop_requested) {
-                FETCH_LOG_I(TAG, "Force stopped");
-                conn->is_draining = 1;
-                FETCH_LOG_I(TAG, "Connection closed");
-            }
-
-            mg_mgr_poll(&mgr, 1000);
-        }
-
-        if(!fetch_verify_response_body_size(job)) {
-            fetch_raise_error(job, "Incomplete response body");
-        }
-
-    } else {
-        fetch_raise_error(job, "Failed to connect to server");
-    }
-
-    mongoose_dns_deinit(&mgr);
-    mg_mgr_free(&mgr);
-
-    if(job->chunked) {
-        fetch_chunked_free(job->chunked);
-        job->chunked = NULL;
-    }
-    job->status = fetch_get_status(job);
+    return instance;
 }
 
-static void fetch_job_deref(FetchJobSlot* slot, FetchJobRef ref) {
-    Fetch* instance = slot->handle.instance;
+static void fetch_job_deref(FetchJob* job, FetchJobRef ref) {
+    Fetch* instance = job->handle.instance;
     furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
-    slot->job.refs &= ~ref;
-    if(slot->job.refs == 0) {
-        fetch_free_job(instance, slot);
+    job->refs &= ~ref;
+    if(job->refs == 0) {
+        fetch_free_job(instance, job->handle.job_slot);
     }
     furi_mutex_release(instance->jobs_mutex);
 }
 
-static void fetch_loop(Fetch* instance) {
-    while(true) {
-        FetchJobSlot* slot = fetch_take_job(instance);
-        if(!slot) {
-            FETCH_LOG_D(TAG, "no job");
+static void fetch_start_new_jobs(Fetch* instance) {
+    FetchJob* job = NULL;
+    while((job = fetch_take_job(instance))) {
+        if(job->is_stop_requested) {
+            fetch_complete_job(job);
             continue;
         }
-        FetchJob* job = &slot->job;
-        FETCH_LOG_D(TAG, "got job");
-        fetch_process_job(job);
-        furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
-        job->state = FetchJobStateDone;
-        furi_event_flag_set(job->event_flag_done, FETCH_JOB_EVENT_FLAG_DONE);
-        furi_mutex_release(instance->jobs_mutex);
-        if(job->callbacks.done_callback) {
-            job->callbacks.done_callback(
-                &slot->handle, job->status, job->callbacks.callback_context);
+
+        const FetchRequest* request = job->request;
+
+        FETCH_LOG_D(TAG, "job: %s", request->url);
+
+        struct mg_connection* conn =
+            mg_http_connect(&instance->mgr, request->url, fetch_mg_handler, job);
+
+        if(conn != NULL) {
+            job->activity_timer = coarse_timer_create(FETCH_INACTIVITY_TIMEOUT_MS);
+        } else {
+            fetch_raise_error(job, "Failed to connect to server");
+            fetch_complete_job(job);
         }
-        fetch_job_deref(slot, FetchJobRefService);
+    }
+}
+
+static void fetch_disconnect_stopped_jobs(Fetch* instance) {
+    furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
+    for(FetchJobSlot* slot = instance->jobs_head; slot; slot = slot->next) {
+        FetchJob* job = &slot->job;
+        if(job->state == FetchJobStateRunning && job->is_stop_requested) {
+            FETCH_LOG_I(TAG, "Force stopped");
+            job->connection->is_draining = 1;
+        }
+    }
+    furi_mutex_release(instance->jobs_mutex);
+}
+
+static void fetch_event_callback(struct mg_connection* connection, int event, void* event_data) {
+    UNUSED(event_data);
+    if(event == MG_EV_WAKEUP) {
+        Fetch* instance = connection->fn_data;
+        furi_assert(instance);
+
+        fetch_start_new_jobs(instance);
+        fetch_disconnect_stopped_jobs(instance);
+    }
+}
+
+static FetchJob* fetch_get_stale_job(Fetch* instance) {
+    FetchJob* result = NULL;
+    furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
+    for(FetchJobSlot* slot = instance->jobs_head; slot; slot = slot->next) {
+        FetchJob* job = &slot->job;
+        if(job->state == FetchJobStateRunning && !job->is_error_occurred &&
+           coarse_timer_is_expired(job->activity_timer)) {
+            result = job;
+            break;
+        }
+    }
+    furi_mutex_release(instance->jobs_mutex);
+    return result;
+}
+
+static void fetch_stop_stale_jobs(Fetch* instance) {
+    FetchJob* job = NULL;
+    while((job = fetch_get_stale_job(instance))) {
+        fetch_raise_error(job, "Inactivity timeout");
+        job->connection->is_draining = 1;
+    }
+}
+
+static void fetch_loop(Fetch* instance) {
+    while(true) {
+        mg_mgr_poll(&instance->mgr, 1000);
+
+        fetch_stop_stale_jobs(instance);
+        fetch_start_new_jobs(instance);
+        fetch_disconnect_stopped_jobs(instance);
     }
 }
 
@@ -718,14 +770,15 @@ static void fetch_loop(Fetch* instance) {
 FetchHandle*
     fetch_init(Fetch* instance, const FetchRequest* request, const FetchCallbacks* callbacks) {
     furi_check(instance);
+    furi_check(callbacks);
 
     furi_check(request);
     furi_check(request->url);
     furi_check(request->headers.count <= FETCH_HEADERS_COUNT_MAX);
 
-    FETCH_LOG_D(TAG, "run %s", request->url);
-
     FetchJobSlot* job_slot = fetch_alloc_job(instance);
+
+    FETCH_LOG_D(TAG, "run %s -> %p", request->url, job_slot);
 
     if(!job_slot) {
         FETCH_LOG_D(TAG, "no slots");
@@ -744,7 +797,7 @@ FetchHandle*
 
     job->callbacks = *callbacks;
 
-    FetchHandle* handle = &job_slot->handle;
+    FetchHandle* handle = &job->handle;
     handle->instance = instance;
     handle->job_slot = job_slot;
 
@@ -760,7 +813,7 @@ void fetch_start(FetchHandle* handle) {
 
 FetchStatus fetch_join(FetchHandle* handle, uint32_t timeout) {
     furi_check(handle);
-    FETCH_LOG_D(TAG, "join %p", handle);
+    FETCH_LOG_D(TAG, "join %p", handle->job_slot);
 
     Fetch* instance = handle->instance;
     FetchJob* job = &handle->job_slot->job;
@@ -777,27 +830,39 @@ FetchStatus fetch_join(FetchHandle* handle, uint32_t timeout) {
 
     FetchStatus job_status = job->status;
 
+    FETCH_LOG_D(TAG, "joined %p", handle->job_slot);
+
     furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
     furi_check(job->state == FetchJobStateDone);
     furi_mutex_release(instance->jobs_mutex);
-    fetch_job_deref(handle->job_slot, FetchJobRefUser);
-
+    fetch_job_deref(job, FetchJobRefUser);
     return job_status;
 }
 
 void fetch_stop(FetchHandle* handle) {
     furi_check(handle);
-    FETCH_LOG_D(TAG, "stop %p", handle);
+    FETCH_LOG_D(TAG, "stop %p", handle->job_slot);
 
     Fetch* instance = handle->instance;
     FetchJob* job = &handle->job_slot->job;
 
+    bool deref = false;
     furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
-    furi_check(job->state != FetchJobStateFree);
-    if(job->state != FetchJobStateDone) {
+    if(job->state == FetchJobStateFree) {
+        furi_event_flag_set(job->event_flag_done, FETCH_JOB_EVENT_FLAG_DONE);
+        deref = true;
+        job->status = FetchStatusAborted;
+        job->state = FetchJobStateDone;
+    } else if(job->state != FetchJobStateDone) {
         job->is_stop_requested = true;
     }
     furi_mutex_release(instance->jobs_mutex);
+
+    if(deref) {
+        fetch_job_deref(job, FetchJobRefService);
+    } else {
+        mg_wakeup(&instance->mgr, instance->api_connection_id, NULL, 0);
+    }
 }
 
 int32_t fetch_srv(void* p) {
