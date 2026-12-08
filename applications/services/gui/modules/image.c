@@ -13,11 +13,15 @@ typedef struct {
     bool is_valid;
 } ImageStorageTimestamp;
 
+typedef struct {
+    lv_image_dsc_t dsc;
+    uint8_t data[];
+} ImageRaw;
+
 struct Image {
     Widget base;
     lv_obj_t* image;
-    lv_image_dsc_t* raw_source_dsc;
-    void* raw_source_buffer;
+    ImageRaw* image_raw;
     ImageStorageTimestamp timestamp;
 };
 
@@ -33,21 +37,14 @@ static const lv_color_format_t image_color_format_map[] = {
 static_assert(COUNT_OF(image_color_format_map) == ImageColorFormatsCount);
 
 static void image_clear_raw_source(Image* instance) {
-    if(instance->raw_source_dsc) {
-        lv_free(instance->raw_source_dsc);
-        instance->raw_source_dsc = NULL;
-    }
-
-    if(instance->raw_source_buffer) {
-        lv_free(instance->raw_source_buffer);
-        instance->raw_source_buffer = NULL;
-    }
+    lv_free(instance->image_raw);
+    instance->image_raw = NULL;
 }
 
 static void image_clear_source(Image* instance) {
     lv_image_set_src(instance->image, NULL);
     image_clear_raw_source(instance);
-    memset(&instance->timestamp, 0, sizeof(ImageStorageTimestamp));
+    instance->timestamp = (ImageStorageTimestamp){0};
 }
 
 static bool image_shows_source_file(const Image* instance, const char* file_path) {
@@ -75,7 +72,7 @@ static ImageStorageTimestamp image_get_storage_timestamp(const char* file_path) 
 static bool image_is_storage_timestamp_equal(
     const ImageStorageTimestamp* a,
     const ImageStorageTimestamp* b) {
-    return a->is_valid && b->is_valid && (a->access_time == b->access_time);
+    return (a->is_valid && b->is_valid) && (a->access_time == b->access_time);
 }
 
 static bool image_is_raw_source_equal(
@@ -85,7 +82,7 @@ static bool image_is_raw_source_equal(
     size_t height,
     const void* data,
     size_t data_size) {
-    const lv_image_dsc_t* dsc = instance->raw_source_dsc;
+    const lv_image_dsc_t* dsc = &instance->image_raw->dsc;
     return (dsc != NULL) && (dsc->header.cf == color_format) && (dsc->header.w == width) &&
            (dsc->header.h == height) && (dsc->data_size == data_size) &&
            (memcmp(dsc->data, data, data_size) == 0);
@@ -98,8 +95,6 @@ static void image_lvgl_constructor(const lv_obj_class_t* class_p, lv_obj_t* obj)
 
     Image* instance = (Image*)obj;
     instance->image = lv_image_create(obj);
-    instance->raw_source_dsc = NULL;
-    instance->raw_source_buffer = NULL;
 }
 
 static void image_lvgl_destructor(const lv_obj_class_t* class_p, lv_obj_t* obj) {
@@ -190,10 +185,10 @@ void image_set_source_raw(
         return;
     }
 
-    void* buffer = lv_malloc(data_size);
-    memcpy(buffer, data, data_size);
+    ImageRaw* image_raw = lv_malloc(sizeof(ImageRaw) + data_size);
+    memcpy(image_raw->data, data, data_size);
 
-    lv_image_dsc_t* lv_dsc = lv_malloc(sizeof(*lv_dsc));
+    lv_image_dsc_t* lv_dsc = &image_raw->dsc;
     lv_dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
     lv_dsc->header.cf = color_format;
     lv_dsc->header.flags = 0;
@@ -202,15 +197,14 @@ void image_set_source_raw(
     lv_dsc->header.stride = width * pixel_size;
     lv_dsc->header.reserved_2 = 0;
     lv_dsc->data_size = data_size;
-    lv_dsc->data = buffer;
+    lv_dsc->data = image_raw->data;
     lv_dsc->reserved = NULL;
     lv_dsc->reserved_2 = NULL;
 
     image_clear_source(instance);
     lv_image_set_src(instance->image, lv_dsc);
 
-    instance->raw_source_dsc = lv_dsc;
-    instance->raw_source_buffer = buffer;
+    instance->image_raw = image_raw;
 }
 
 void image_set_opacity(Image* instance, uint8_t opacity) {
