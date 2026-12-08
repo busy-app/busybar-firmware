@@ -9,7 +9,7 @@ static Widget*
     if(!widget->image) {
         widget->image = image_alloc(root);
     }
-    image_set_source_no_cache(widget->image, furi_string_get_cstr(element->image.file_path));
+    image_set_source_if_changed(widget->image, furi_string_get_cstr(element->image.file_path));
     image_set_opacity(widget->image, element->image.opacity);
 
     return image_get_base(widget->image);
