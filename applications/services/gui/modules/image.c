@@ -57,7 +57,7 @@ static ImageStorageTimestamp image_get_storage_timestamp(const char* file_path) 
     const uint32_t current_time = furi_hal_rtc_get_timestamp();
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    uint32_t access_time;
+    uint32_t access_time = 0;
     const FS_Error error = storage_common_timestamp(storage, file_path, &access_time);
     furi_record_close(RECORD_STORAGE);
 
