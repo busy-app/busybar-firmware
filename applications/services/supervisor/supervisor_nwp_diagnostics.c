@@ -14,11 +14,17 @@
 #include <sli_hal_si91x.h>
 
 // Mirrors TA_PKT_TX_DONE, private to WiseConnect's rsi_hal_mcu_m4_rom.c. The HAL thread waits for it
-// forever after every frame it hands to the NWP, so a flag that stays set points to a lost wake-up.
+// after every frame it hands to the NWP, so a flag that stays set points to a lost wake-up.
 #define SUPERVISOR_NWP_TA_PKT_TX_DONE_FLAG (1UL << 1)
+
+// The U5 receives these logs over a 230400 baud UART into a 256 byte buffer, which a burst of
+// diagnostic lines overruns unless each line has time to drain
+#define SUPERVISOR_NWP_DIAGNOSTICS_LINE_DELAY_MS (50)
 
 // Defined in WiseConnect's rsi_hal_mcu_m4_rom.c, which has no public declaration for it
 extern osEventFlagsId_t ta_events;
+
+typedef void (*SupervisorNwpDiagnosticsSection)(void);
 
 static const char* const supervisor_nwp_command_type_names[] = {
     [SLI_WIFI_COMMAND_ENGINE_COMMON_COMMAND_PACKET] = "Common",
@@ -78,6 +84,64 @@ static void supervisor_nwp_diagnostics_log_registers(void) {
         is_tx_done_pending);
 }
 
+static void supervisor_nwp_diagnostics_log_interrupts(void) {
+    const uint32_t nwp_intr_status = TASS_P2P_INTR_CLEAR;
+    const uint32_t nwp_intr_mask = TASS_P2P_INTR_MASK_SET;
+    const uint32_t m4_intr_status = M4SS_P2P_INTR_SET_REG;
+
+    FURI_LOG_W(
+        TAG,
+        "P2P: nwp_intr=0x%08lX tx_done=%u rx_done=%u nwp_mask=0x%08lX m4_intr=0x%08lX tx_pending=%u rx_buffer_valid=%u irq_enabled=%lu irq_pending=%lu irq_prio=%lu",
+        nwp_intr_status,
+        (nwp_intr_status & TX_PKT_TRANSFER_DONE_INTERRUPT) != 0,
+        (nwp_intr_status & RX_PKT_TRANSFER_DONE_INTERRUPT) != 0,
+        nwp_intr_mask,
+        m4_intr_status,
+        (m4_intr_status & TX_PKT_PENDING_INTERRUPT) != 0,
+        (m4_intr_status & RX_BUFFER_VALID) != 0,
+        NVIC_GetEnableIRQ(TASS_P2P_IRQn),
+        NVIC_GetPendingIRQ(TASS_P2P_IRQn),
+        NVIC_GetPriority(TASS_P2P_IRQn));
+}
+
+static void supervisor_nwp_diagnostics_log_m4_interface(void) {
+    sli_si91x_m4_interface_diagnostics_t diagnostics;
+    sli_si91x_get_m4_interface_diagnostics(&diagnostics);
+
+    uint32_t wait_ticks = 0;
+
+    if(diagnostics.is_waiting_for_tx_done) {
+        wait_ticks = furi_get_tick() - diagnostics.tx_done_wait_start_tick;
+    }
+
+    FURI_LOG_W(
+        TAG,
+        "M4IF: tx_raised=%lu tx_done_isr=%lu rx_done_isr=%lu buf_clear_isr=%lu other_isr=%lu invalid_isr=%lu set_fail=%lu stale=%lu timeouts=%lu late=%lu polled=%lu lost=%lu waiting=%u/%luticks",
+        diagnostics.tx_pending_raised_count,
+        diagnostics.tx_done_isr_count,
+        diagnostics.rx_done_isr_count,
+        diagnostics.buffer_full_clear_isr_count,
+        diagnostics.other_isr_count,
+        diagnostics.invalid_isr_count,
+        diagnostics.tx_done_set_failure_count,
+        diagnostics.stale_tx_done_count,
+        diagnostics.tx_done_timeout_count,
+        diagnostics.tx_done_late_count,
+        diagnostics.tx_done_polled_count,
+        diagnostics.tx_done_lost_count,
+        diagnostics.is_waiting_for_tx_done,
+        wait_ticks);
+
+    if(diagnostics.tx_done_timeout_count > 0) {
+        FURI_LOG_W(
+            TAG,
+            "M4IF last timeout: nwp_intr=0x%08lX m4_intr=0x%08lX p2p_status=0x%08lX",
+            diagnostics.last_timeout_tass_intr_status,
+            diagnostics.last_timeout_m4_intr_set,
+            diagnostics.last_timeout_p2p_status);
+    }
+}
+
 static void supervisor_nwp_diagnostics_log_hal(void) {
     sli_hal_si91x_diagnostics_t diagnostics;
     const sl_status_t status = sli_hal_si91x_get_diagnostics(&diagnostics);
@@ -85,12 +149,16 @@ static void supervisor_nwp_diagnostics_log_hal(void) {
     if(status == SL_STATUS_OK) {
         FURI_LOG_W(
             TAG,
-            "HAL: wifi_tx=%lu ble_tx=%lu rx=%lu events=0x%08lX global_frame_pending=%u",
+            "HAL: wifi_tx=%lu ble_tx=%lu rx=%lu events=0x%08lX global_frame_pending=%u tx_in_progress=%u frame=0x%04X len=%u queue=%u",
             diagnostics.wifi_tx_queue_count,
             diagnostics.ble_tx_queue_count,
             diagnostics.rx_queue_count,
             diagnostics.pending_events,
-            diagnostics.is_global_frame_pending);
+            diagnostics.is_global_frame_pending,
+            diagnostics.is_tx_in_progress,
+            diagnostics.tx_frame_type,
+            diagnostics.tx_length,
+            diagnostics.tx_queue_id);
     } else {
         FURI_LOG_W(TAG, "HAL: failed to get diagnostics: 0x%lX", status);
     }
@@ -166,6 +234,7 @@ static void supervisor_nwp_diagnostics_log_command_engine(void) {
 
     for(size_t i = 0; i < SLI_WIFI_COMMAND_ENGINE_MAX_PACKET_TYPES; ++i) {
         supervisor_nwp_diagnostics_log_command_type(i, now_ticks);
+        furi_delay_ms(SUPERVISOR_NWP_DIAGNOSTICS_LINE_DELAY_MS);
     }
 }
 
@@ -240,10 +309,19 @@ static void supervisor_nwp_diagnostics_log_threads(void) {
     furi_thread_list_free(thread_list);
 }
 
+static const SupervisorNwpDiagnosticsSection supervisor_nwp_diagnostics_sections[] = {
+    supervisor_nwp_diagnostics_log_registers,
+    supervisor_nwp_diagnostics_log_interrupts,
+    supervisor_nwp_diagnostics_log_m4_interface,
+    supervisor_nwp_diagnostics_log_hal,
+    supervisor_nwp_diagnostics_log_command_engine,
+    supervisor_nwp_diagnostics_log_pools,
+    supervisor_nwp_diagnostics_log_threads,
+};
+
 void supervisor_nwp_diagnostics_log(void) {
-    supervisor_nwp_diagnostics_log_registers();
-    supervisor_nwp_diagnostics_log_hal();
-    supervisor_nwp_diagnostics_log_command_engine();
-    supervisor_nwp_diagnostics_log_pools();
-    supervisor_nwp_diagnostics_log_threads();
+    for(size_t i = 0; i < COUNT_OF(supervisor_nwp_diagnostics_sections); ++i) {
+        supervisor_nwp_diagnostics_sections[i]();
+        furi_delay_ms(SUPERVISOR_NWP_DIAGNOSTICS_LINE_DELAY_MS);
+    }
 }
