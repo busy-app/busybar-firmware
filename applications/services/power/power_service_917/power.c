@@ -1,4 +1,3 @@
-#include "power.h"
 #include "../power_intercom_i.h"
 
 #include <furi_hal_power.h>
