@@ -200,6 +200,28 @@ static void power_handle_pd_update(Power* power, uint32_t voltage, uint32_t curr
     furi_hal_i2c_release(POWER_I2C);
 }
 
+#if defined(SRV_INTERCOM)
+static void power_handle_deep_sleep(Power* power) {
+    const PowerIntercomMessage intercom_msg = {
+        .type = PowerIntercomMessageTypeDeepSleep,
+    };
+
+    const size_t tx_size = intercom_tx(
+        power->intercom_power, &intercom_msg, sizeof(intercom_msg), INTERCOM_TX_TIMEOUT);
+
+    if(tx_size == sizeof(intercom_msg)) {
+        FURI_LOG_I(TAG, "Going to deep sleep with wakeup on 917 irq");
+
+        furi_hal_power_sleep_wakeup_clear();
+        furi_hal_power_sleep_wakeup_gpio(&gpio_917_irq, GpioModeInterruptFall);
+        furi_hal_power_deep_sleep();
+
+    } else {
+        FURI_LOG_E(TAG, "Failed to initiate deep sleep: 917 unresponsive");
+    }
+}
+#endif // SRV_INTERCOM
+
 static void power_set_charger_enable(Power* power, bool enable) {
     furi_assert(power);
 
@@ -249,21 +271,10 @@ static void power_message_callback(FuriEventLoopObject* object, void* context) {
 
 #if defined(SRV_INTERCOM)
     case PowerMessageTypeDeepSleep: {
-        static const PowerIntercomMessage intercom_msg = {
-            .type = PowerIntercomMessageTypeSleep,
-        };
-        size_t size = sizeof(intercom_msg);
-        furi_check(
-            intercom_tx(power->intercom_power, &intercom_msg, size, INTERCOM_TX_TIMEOUT) == size);
-
-        FURI_LOG_I(TAG, "Going to deep sleep with wakeup on 917 irq");
-        furi_hal_power_sleep_wakeup_clear();
-        furi_hal_power_sleep_wakeup_gpio(&gpio_917_irq, GpioModeInterruptFall);
-        furi_hal_power_deep_sleep();
-
+        power_handle_deep_sleep(power);
         break;
     }
-#endif
+#endif // SRV_INTERCOM
 
     case PowerMessageTypeIsUsbConnected:
         *(msg.param_bool) = power->state.usb_connected;

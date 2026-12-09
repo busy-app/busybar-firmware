@@ -13,7 +13,7 @@ static void power_intercom_rx(const void* data, size_t data_size, void* context)
     furi_check(data_size == sizeof(PowerIntercomMessage));
     const PowerIntercomMessage* message = data;
 
-    if(message->type == PowerIntercomMessageTypeSleep) {
+    if(message->type == PowerIntercomMessageTypeDeepSleep) {
         bool mode_switch_is_already_out_of_off_position = furi_hal_gpio_read(&gpio_sw_off);
         if(mode_switch_is_already_out_of_off_position) {
             FURI_LOG_I(TAG, "Not going to sleep, resetting instead");
