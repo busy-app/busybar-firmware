@@ -98,6 +98,10 @@ SKIP_OPERATION_IDS: frozenset[str] = frozenset(
         # and vice versa — both AcceptedNegativeData and RejectedPositiveData seen.
         # Tested explicitly in test_api_assets.py.
         "playAudio",
+        # Drawing needs existing image assets and per-example canvas cleanup.
+        # Generated paths can return 400 despite matching the schema; covered by
+        # test_api_display_draw.py until the generator handles these dependencies.
+        "drawOnDisplay",
         # setTimeTimezone: schemathesis generates strings that match the
         # ^[A-Za-z][A-Za-z0-9 _+\-]{0,50}$ pattern (e.g. "ucn") but are not in
         # the firmware's compiled timezone list — RejectedPositiveData.  The full
