@@ -15,9 +15,9 @@ App(
     name="Supervisor",
     apptype=FlipperAppType.SERVICE,
     entry_point="supervisor_srv",
-    stack_size=2*1024,
+    stack_size=3*1024,
     order=100,
     requires=["tls_crypto"],
-    sources=["supervisor_backend.c"],
+    sources=["supervisor_backend.c", "supervisor_nwp_diagnostics.c"],
     targets=["f64", "f65"],
 )
