@@ -250,7 +250,7 @@ static void power_message_callback(FuriEventLoopObject* object, void* context) {
 #if defined(SRV_INTERCOM)
     case PowerMessageTypeDeepSleep: {
         static const PowerIntercomMessage intercom_msg = {
-            .type = PowerIntercomMessageTypeDeepSleepWithWakeupOnModeSwitchOutOfOffPosition,
+            .type = PowerIntercomMessageTypeSleep,
         };
         size_t size = sizeof(intercom_msg);
         furi_check(
