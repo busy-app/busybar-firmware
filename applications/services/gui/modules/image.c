@@ -75,17 +75,20 @@ static bool image_is_storage_timestamp_equal(
     return (a->is_valid && b->is_valid) && (a->access_time == b->access_time);
 }
 
-static bool image_is_raw_source_equal(
-    const Image* instance,
+static bool image_raw_is_source_equal(
+    const ImageRaw* image_raw,
     lv_color_format_t color_format,
     size_t width,
     size_t height,
     const void* data,
     size_t data_size) {
-    const lv_image_dsc_t* dsc = &instance->image_raw->dsc;
-    return (dsc != NULL) && (dsc->header.cf == color_format) && (dsc->header.w == width) &&
-           (dsc->header.h == height) && (dsc->data_size == data_size) &&
-           (memcmp(dsc->data, data, data_size) == 0);
+    furi_assert(image_raw);
+
+    const lv_image_dsc_t* dsc = &image_raw->dsc;
+    const lv_image_header_t* header = &dsc->header;
+
+    return (header->cf == color_format) && (header->w == width) && (header->h == height) &&
+           (dsc->data_size == data_size) && (memcmp(dsc->data, data, data_size) == 0);
 }
 
 // LVGL-specific functions
@@ -181,7 +184,9 @@ void image_set_source_raw(
 
     furi_check(data_size == width * height * pixel_size);
 
-    if(image_is_raw_source_equal(instance, color_format, width, height, data, data_size)) {
+    const ImageRaw* prev_image_raw = instance->image_raw;
+    if(prev_image_raw != NULL &&
+       image_raw_is_source_equal(prev_image_raw, color_format, width, height, data, data_size)) {
         return;
     }
 
