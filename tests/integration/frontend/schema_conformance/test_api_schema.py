@@ -44,26 +44,6 @@ pytestmark = [
 ]
 
 
-def _call_schema_case(case: schemathesis.Case, web_session):
-    original_request = web_session.request
-
-    def request_without_generated_auth(*args, **kwargs):
-        headers = kwargs.get("headers")
-        if headers:
-            # Auth is optional in the schema; dedicated auth tests cover token behavior.
-            headers = dict(headers)
-            headers.pop("X-API-Token", None)
-            headers.pop("x-api-token", None)
-            kwargs["headers"] = headers
-        return original_request(*args, **kwargs)
-
-    web_session.request = request_without_generated_auth
-    try:
-        return case.call(session=web_session)
-    finally:
-        web_session.request = original_request
-
-
 # ---------------------------------------------------------------------------
 # 1. GET conformance — all read-only operations
 # ---------------------------------------------------------------------------
@@ -89,7 +69,7 @@ def test_get_conformance(case: schemathesis.Case, web_session) -> None:
     allure.dynamic.parameter("method", case.method.upper())
     allure.dynamic.parameter("path", case.formatted_path)
 
-    response = _call_schema_case(case, web_session)
+    response = case.call(session=web_session)
 
     allure.attach(
         f"query: {case.query!r}\nstatus: {response.status_code}",
@@ -127,7 +107,7 @@ def test_post_conformance(case: schemathesis.Case, web_session) -> None:
     allure.dynamic.parameter("method", case.method.upper())
     allure.dynamic.parameter("path", case.formatted_path)
 
-    response = _call_schema_case(case, web_session)
+    response = case.call(session=web_session)
 
     allure.attach(
         f"body: {case.body!r}\nstatus: {response.status_code}",

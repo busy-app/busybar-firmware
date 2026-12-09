@@ -27,10 +27,6 @@ SKIP_OPERATION_IDS: frozenset[str] = frozenset(
         "installFirmwareUpdate",
         "abortFirmwareDownload",
         "updateFirmware",
-        # Starts a stateful asynchronous update check; repeated valid calls may
-        # return 409 while a previous check is still running. Covered in
-        # test_api_update.py.
-        "checkFirmwareUpdate",
         # Changelog requires a specific version that exists on the device —
         # tested separately in test_api_update.py with a known version
         "getUpdateChangelog",
@@ -50,14 +46,13 @@ SKIP_OPERATION_IDS: frozenset[str] = frozenset(
         "uploadAssetWithAppId",
         "deleteAppAssets",
         # JS application lifecycle is stateful: stage requires a valid archive,
-        # install requires the key returned by stage, launch requires an installed
-        # app, and quit requires a running app. Stateless positive fuzz cases receive
-        # documented 400/409 responses that Schemathesis reports as
-        # RejectedPositiveData. Covered as a full lifecycle in test_api_apps.py.
+        # install requires the key returned by stage, and launch requires an installed
+        # app. Stateless positive fuzz cases receive documented 400 responses that
+        # Schemathesis reports as RejectedPositiveData. Covered as a full lifecycle
+        # in test_api_apps.py.
         "stageApp",
         "installApp",
         "launchApp",
-        "quitApp",
         # Queue mutations need controlled downloads, final WS events and cleanup;
         # arbitrary fuzz cases can leave operations running across test cases.
         # Covered by test_api_app_queue.py.
@@ -103,10 +98,6 @@ SKIP_OPERATION_IDS: frozenset[str] = frozenset(
         # and vice versa — both AcceptedNegativeData and RejectedPositiveData seen.
         # Tested explicitly in test_api_assets.py.
         "playAudio",
-        # drawOnDisplay: a 409 (priority too low) is a valid documented response but
-        # schemathesis treats it as RejectedPositiveData when the busy timer is
-        # active during the test run.  Tested explicitly in the display test suite.
-        "drawOnDisplay",
         # setTimeTimezone: schemathesis generates strings that match the
         # ^[A-Za-z][A-Za-z0-9 _+\-]{0,50}$ pattern (e.g. "ucn") but are not in
         # the firmware's compiled timezone list — RejectedPositiveData.  The full
