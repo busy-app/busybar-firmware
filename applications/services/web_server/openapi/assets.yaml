@@ -230,7 +230,7 @@ paths:
 schemas:
   ApplicationName:
     type: string
-    maxLength: 32
+    maxLength: 63
     pattern: "^[a-zA-Z0-9._-]+$"
     example: "my_app"
 
@@ -255,13 +255,16 @@ schemas:
         minimum: 1
         maximum: 100
         description: >-
-          Draw priority in the range [1, 100] inclusive. A draw request is
-          accepted when its priority is greater than or equal to (>=) the
-          priority of the currently running system app. Equal-priority requests
-          from a different application_name override whatever is on screen.
-          System app priority levels: stub/poweroff apps = 0 (always
-          preemptable), any standard built-in app = 10, active BUSY/CUSTOM
-          work session = 90. The draw API only accepts values 1–100; 0 is
+          Draw priority in the range [1, 100] inclusive. When nothing is drawn
+          through this API, a draw request is accepted if its priority is
+          greater than or equal to (>=) the priority of the currently running
+          system app: stub/poweroff apps = 0, any standard built-in app = 10.
+          A request with the same application_name as the current drawing
+          updates it at an equal or higher priority. A request from a different
+          application_name replaces the current drawing only with a strictly
+          higher (>) priority; an equal priority is rejected. During a BUSY or
+          CUSTOM session (work, rest or pause), no draw request is accepted,
+          whatever its priority. The draw API only accepts values 1–100; 0 is
           reserved for internal use.
         default: 50
       led_notification_color:
