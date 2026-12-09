@@ -345,6 +345,7 @@ static CanvasResult canvas_update_all(CanvasSrv* canvas, CanvasElementsArray_t e
         canvas_update_mirror_visibility(canvas);
     });
 
+    gui_request_refresh(canvas->gui);
     canvas_screen_close_if_empty(canvas);
     return result;
 }
@@ -585,6 +586,9 @@ static void canvas_screen_open(CanvasSrv* canvas) {
         widget_set_align(mirror_base, AlignCenter);
         widget_set_margin(mirror_base, 0, 0, 2, 2);
         widget_set_visible(mirror_base, false);
+
+        // Canvas covers the Main layer completely, don't render it
+        gui_layer_set_visible(gui_get_layer(canvas->gui, GuiLayerIdMain), false);
     });
 
     low_power_lock(canvas->low_power);
@@ -595,6 +599,8 @@ static void canvas_screen_close(CanvasSrv* canvas) {
     with_gui(canvas->gui, {
         GuiLayer* input_layer = gui_get_layer(canvas->gui, GuiLayerIdSystem);
         gui_layer_remove_input_callback(input_layer, canvas_srv_input_callback);
+
+        gui_layer_set_visible(gui_get_layer(canvas->gui, GuiLayerIdMain), true);
 
         mirror_card_free(canvas->display_mirror);
         canvas->display_mirror = NULL;
