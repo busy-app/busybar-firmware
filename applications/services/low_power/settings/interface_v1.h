@@ -1,12 +1,12 @@
 #pragma once
 
-#include <setting_provider.h>
-#include "../low_power.h"
+#include <setting_provider/setting_provider.h>
+
+#include "../low_power_common.h"
 
 typedef enum {
     LowPowerSleepSettingsV1IdxSleepMode,
     LowPowerSleepSettingsV1IdxSleepHoldoffDuration,
-
     LowPowerSleepSettingsV1IdxMAX,
 } LowPowerSleepSettingsV1Idx;
 
@@ -14,7 +14,6 @@ typedef LowPowerSleepSettings LowPowerSleepSettingsV1;
 
 typedef enum {
     LowPowerSettingV1IdxSleep,
-
     LowPowerSettingV1IdxMAX,
 } LowPowerSettingV1Idx;
 
