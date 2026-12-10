@@ -10,6 +10,8 @@
 #define INPUT_QUEUE_SIZE (8)
 #define EVENT_QUEUE_SIZE (8)
 
+#define APPS_MENU_CONTROL_MUTEX_TIMEOUT_MS (1500)
+
 #define APPS_MENU_ACTIVE_APP_NONE ""
 
 static bool apps_menu_thread_signal_callback(uint32_t signal, void* arg, void* context) {
@@ -81,53 +83,48 @@ static bool apps_menu_gui_input_callback(const InputEvent* event, void* context)
     return consumed;
 }
 
-static AppsMenuMode apps_menu_get_mode(void) {
-    AppsMenuControl* control = furi_record_open(RECORD_APPS_MENU_CONTROL);
-
-    const uint32_t flags = furi_event_flag_wait(
-        control->flags, AppsMenuControlFlagResetCurrentApp, FuriFlagWaitAny, 0);
-
-    furi_record_close(RECORD_APPS_MENU_CONTROL);
-
-    AppsMenuMode mode = AppsMenuModeResume;
-
-    if(flags & FuriFlagError) {
-        furi_check(flags == FuriFlagErrorResource);
-        // mode is kept at default value
-    } else if(flags & AppsMenuControlFlagResetCurrentApp) {
-        mode = AppsMenuModeShowMenu;
-    }
-
-    return mode;
-}
-
 static bool apps_menu_has_active_application(const AppsMenuSettings* settings) {
     return strnlen(settings->active_application, sizeof(settings->active_application)) > 0;
 }
 
-static void apps_menu_reset_active_application(AppsMenuSettings* settings) {
-    apps_menu_set_active_application(settings, APPS_MENU_ACTIVE_APP_NONE);
+static void apps_menu_set_active_application(const char* app_id) {
+    AppsMenuSettings settings;
+    apps_menu_settings_load(&settings);
+
+    strlcpy(settings.active_application, app_id, sizeof(settings.active_application));
+    apps_menu_settings_save(&settings);
+}
+
+static AppsMenuMode apps_menu_read_startup_state(AppsMenuSettings* settings) {
+    AppsMenuControl* control = furi_record_open(RECORD_APPS_MENU_CONTROL);
+    furi_check(
+        furi_mutex_acquire(control->mutex, furi_ms_to_ticks(APPS_MENU_CONTROL_MUTEX_TIMEOUT_MS)) ==
+        FuriStatusOk);
+
+    const AppsMenuMode mode = control->do_show_menu ? AppsMenuModeShowMenu : AppsMenuModeResume;
+    control->do_show_menu = false;
+
+    apps_menu_settings_load(settings);
+
+    furi_check(furi_mutex_release(control->mutex) == FuriStatusOk);
+    furi_record_close(RECORD_APPS_MENU_CONTROL);
+
+    return mode;
 }
 
 static AppsMenu* apps_menu_alloc(void) {
     FuriThread* thread = furi_thread_get_current();
-    const AppsMenuMode mode = apps_menu_get_mode();
 
     AppsMenuSettings settings;
-    apps_menu_settings_load(&settings);
+    const AppsMenuMode mode = apps_menu_read_startup_state(&settings);
 
-    if(mode == AppsMenuModeShowMenu) {
-        apps_menu_reset_active_application(&settings);
-
-    } else if(apps_menu_has_active_application(&settings)) {
+    if(mode == AppsMenuModeResume && apps_menu_has_active_application(&settings)) {
         if(apps_menu_start_application(settings.active_application, AppsMenuModeResume)) {
             return NULL;
         }
     }
 
     AppsMenu* instance = malloc(sizeof(*instance));
-
-    instance->settings = settings;
 
     instance->event_loop = furi_event_loop_alloc();
     instance->input_queue = furi_message_queue_alloc(INPUT_QUEUE_SIZE, sizeof(InputEvent));
@@ -215,21 +212,16 @@ static void apps_menu_free(AppsMenu* instance) {
 
 static AppsMenuControl* apps_menu_control_alloc(void) {
     AppsMenuControl* control = malloc(sizeof(AppsMenuControl));
-    control->flags = furi_event_flag_alloc();
+
+    control->mutex = furi_mutex_alloc(FuriMutexTypeNormal);
+    control->do_show_menu = false;
+
     return control;
 }
 
 void apps_menu_send_custom_event(AppsMenu* app, uint32_t event) {
     furi_assert(app);
     furi_check(furi_message_queue_put(app->event_queue, &event, FuriWaitForever) == FuriStatusOk);
-}
-
-void apps_menu_set_active_application(AppsMenuSettings* settings, const char* app_id) {
-    furi_assert(settings);
-    furi_assert(app_id);
-
-    strlcpy(settings->active_application, app_id, sizeof(settings->active_application));
-    apps_menu_settings_save(settings);
 }
 
 bool apps_menu_start_application(const char* app_id, AppsMenuMode mode) {
@@ -251,7 +243,29 @@ bool apps_menu_start_application(const char* app_id, AppsMenuMode mode) {
 
 void apps_menu_forget_current_app(void) {
     AppsMenuControl* control = furi_record_open(RECORD_APPS_MENU_CONTROL);
-    furi_event_flag_set(control->flags, AppsMenuControlFlagResetCurrentApp);
+    furi_check(
+        furi_mutex_acquire(control->mutex, furi_ms_to_ticks(APPS_MENU_CONTROL_MUTEX_TIMEOUT_MS)) ==
+        FuriStatusOk);
+
+    apps_menu_set_active_application(APPS_MENU_ACTIVE_APP_NONE);
+    control->do_show_menu = true;
+
+    furi_check(furi_mutex_release(control->mutex) == FuriStatusOk);
+    furi_record_close(RECORD_APPS_MENU_CONTROL);
+}
+
+void apps_menu_set_current_app(const char* app_id) {
+    furi_check(app_id);
+
+    AppsMenuControl* control = furi_record_open(RECORD_APPS_MENU_CONTROL);
+    furi_check(
+        furi_mutex_acquire(control->mutex, furi_ms_to_ticks(APPS_MENU_CONTROL_MUTEX_TIMEOUT_MS)) ==
+        FuriStatusOk);
+
+    apps_menu_set_active_application(app_id);
+    control->do_show_menu = false;
+
+    furi_check(furi_mutex_release(control->mutex) == FuriStatusOk);
     furi_record_close(RECORD_APPS_MENU_CONTROL);
 }
 

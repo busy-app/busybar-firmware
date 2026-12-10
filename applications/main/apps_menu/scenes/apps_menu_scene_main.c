@@ -86,9 +86,7 @@ static void apps_menu_scene_main_start_app(AppsMenu* instance, uint32_t selectio
 
     const char* app_id = *AppIdArray_cget(data->app_ids, selection_idx);
 
-    if(apps_menu_start_application(app_id, AppsMenuModeShowMenu)) {
-        apps_menu_set_active_application(&instance->settings, app_id);
-    }
+    apps_menu_start_application(app_id, AppsMenuModeShowMenu);
 }
 
 static void apps_menu_scene_main_on_enter(void* context) {
