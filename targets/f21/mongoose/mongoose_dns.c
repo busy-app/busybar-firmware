@@ -96,8 +96,10 @@ static void mongoose_dns_apply(struct mg_mgr* mgr, uint32_t address) {
     // on any next query, the DNS structure will be re-initialized
     // we have no way of doing that ourselves (`mg_dnsc_init` is private)
 
-    if(mgr->dns4.c) mg_close_conn(mgr->dns4.c);
-    mgr->dns4.c = NULL;
+    if(mgr->dns4.c) {
+        mgr->dns4.c->is_closing = 1;
+        mgr->dns4.c = NULL;
+    }
 
     MONGOOSE_DNS_TRACE("Applied DNS %s to mg_mgr 0x%p", mgr->dns4.url, mgr);
 }
