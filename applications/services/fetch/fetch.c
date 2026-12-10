@@ -214,7 +214,7 @@ static FetchJob* fetch_take_job(Fetch* instance) {
 
 static void fetch_schedule_job(Fetch* instance, FetchJobSlot* slot) {
     furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
-    if(slot->job.state == FetchJobStateFree){
+    if(slot->job.state == FetchJobStateFree) {
         slot->job.state = FetchJobStateScheduled;
     } else {
         furi_check(slot->job.state == FetchJobStateDone);
