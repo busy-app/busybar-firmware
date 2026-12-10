@@ -169,7 +169,7 @@ static void low_power_sleep_api_queue_callback(FuriEventLoopObject* object, void
     }
 }
 
-static void low_power_state_of_power_changed(const void* item, void* context) {
+static void low_power_state_callback(const void* item, void* context) {
     const PowerState* power_state = item;
     LowPower* low_power = context;
     furi_assert(power_state);
@@ -221,8 +221,8 @@ static LowPower* low_power_alloc(void) {
         FuriEventLoopTimerTypeOnce,
         instance);
 
-    FuriStateSub* power_sub = furi_state_subscribe(
-        power_get_state(instance->power), low_power_state_of_power_changed, instance);
+    FuriStateSub* power_sub =
+        furi_state_subscribe(power_get_state(instance->power), low_power_state_callback, instance);
     UNUSED(power_sub);
 
     if(!low_power_settings_load(&instance->settings)) {
