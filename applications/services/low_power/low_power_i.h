@@ -4,7 +4,6 @@
 #include <front_display/front_display.h>
 #include <light_sensor/light_sensor.h>
 #include <power/power_service/power.h>
-#include <wifi/wifi.h>
 
 #include <toolbox/api_lock.h>
 
@@ -42,7 +41,6 @@ struct LowPower {
     BackDisplaySrv* back_display;
     FrontDisplaySrv* front_display;
     Power* power;
-    Wifi* wifi;
 
     FuriEventLoop* event_loop;
     FuriMessageQueue* api_queue;
