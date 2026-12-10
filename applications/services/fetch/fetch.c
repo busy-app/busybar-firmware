@@ -2,6 +2,7 @@
 #include "fetch_chunked.h"
 
 #include <network/network.h>
+#include <wifi/wifi.h>
 #include <toolbox/timers.h>
 #include <toolbox/memory_pool.h>
 
@@ -10,6 +11,8 @@
 
 #include <furi/furi.h>
 #include <api_lock.h>
+
+#include <stdatomic.h>
 
 #define TAG "Fetch"
 
@@ -71,6 +74,7 @@ struct Fetch {
 
     struct mg_mgr mgr;
     unsigned long api_connection_id;
+    _Atomic bool is_dns_update_pending;
 };
 
 struct FetchHandle {
@@ -647,6 +651,15 @@ static bool fetch_verify_response_body_size(FetchJob* job) {
     return success;
 }
 
+static void fetch_mongoose_dns_pubsub_callback(const void* message, void* context) {
+    UNUSED(message);
+    Fetch* instance = context;
+    furi_assert(instance);
+
+    instance->is_dns_update_pending = true;
+    mg_wakeup(&instance->mgr, instance->api_connection_id, NULL, 0);
+}
+
 static Fetch* fetch_alloc(void) {
     Fetch* instance = malloc(sizeof(Fetch));
 
@@ -664,11 +677,15 @@ static Fetch* fetch_alloc(void) {
 #endif
 
     mg_mgr_init(&instance->mgr);
-    mongoose_dns_init(&instance->mgr);
     mg_wakeup_init(&instance->mgr);
     const struct mg_connection* api_connection =
         mg_wrapfd(&instance->mgr, MG_INVALID_SOCKET, fetch_event_callback, instance);
     instance->api_connection_id = api_connection->id;
+
+    FuriPubSub* dns_pubsub = mongoose_dns_get_pubsub();
+    furi_pubsub_subscribe(dns_pubsub, fetch_mongoose_dns_pubsub_callback, instance);
+
+    mongoose_dns_init(&instance->mgr);
 
     return instance;
 }
@@ -713,10 +730,20 @@ static void fetch_disconnect_stopped_jobs(Fetch* instance) {
         FetchJob* job = &slot->job;
         if(job->state == FetchJobStateRunning && job->is_stop_requested) {
             FETCH_LOG_I(TAG, "Force stopped");
-            job->connection->is_draining = 1;
+            job->connection->is_closing = 1;
         }
     }
     furi_mutex_release(instance->jobs_mutex);
+}
+
+static void fetch_apply_pending_changes(Fetch* instance) {
+    if(atomic_exchange(&instance->is_dns_update_pending, false)) {
+        FETCH_LOG_D(TAG, "DNS updated");
+        mongoose_dns_init(&instance->mgr);
+    }
+
+    fetch_start_new_jobs(instance);
+    fetch_disconnect_stopped_jobs(instance);
 }
 
 static void fetch_event_callback(struct mg_connection* connection, int event, void* event_data) {
@@ -725,8 +752,7 @@ static void fetch_event_callback(struct mg_connection* connection, int event, vo
         Fetch* instance = connection->fn_data;
         furi_assert(instance);
 
-        fetch_start_new_jobs(instance);
-        fetch_disconnect_stopped_jobs(instance);
+        fetch_apply_pending_changes(instance);
     }
 }
 
@@ -749,7 +775,7 @@ static void fetch_stop_stale_jobs(Fetch* instance) {
     FetchJob* job = NULL;
     while((job = fetch_get_stale_job(instance))) {
         fetch_raise_error(job, "Inactivity timeout");
-        job->connection->is_draining = 1;
+        job->connection->is_closing = 1;
     }
 }
 
@@ -758,8 +784,7 @@ static void fetch_loop(Fetch* instance) {
         mg_mgr_poll(&instance->mgr, 1000);
 
         fetch_stop_stale_jobs(instance);
-        fetch_start_new_jobs(instance);
-        fetch_disconnect_stopped_jobs(instance);
+        fetch_apply_pending_changes(instance);
     }
 }
 
@@ -849,10 +874,10 @@ void fetch_stop(FetchHandle* handle) {
     bool deref = false;
     furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
     if(job->state == FetchJobStateFree) {
-        furi_event_flag_set(job->event_flag_done, FETCH_JOB_EVENT_FLAG_DONE);
         deref = true;
         job->status = FetchStatusAborted;
         job->state = FetchJobStateDone;
+        furi_event_flag_set(job->event_flag_done, FETCH_JOB_EVENT_FLAG_DONE);
     } else if(job->state != FetchJobStateDone) {
         job->is_stop_requested = true;
     }

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <mongoose.h>
+#include <furi/furi.h>
 
 /**
  * @brief Applies DNS configuration from Wi-Fi (static or acquired via DHCP) to
@@ -30,3 +31,10 @@ void mongoose_dns_init(struct mg_mgr* mgr);
  * @param[in,out] mgr Mongoose manager instance
  */
 void mongoose_dns_deinit(struct mg_mgr* mgr);
+
+/**
+ * @brief Get FuriPubSub which broadcasts DNS change events.
+ *
+ * @return the pubsub.
+ */
+FuriPubSub* mongoose_dns_get_pubsub(void);
