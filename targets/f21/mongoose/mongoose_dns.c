@@ -21,6 +21,7 @@
 #define RECORD_MONGOOSE_DNS "mongoose_dns"
 
 typedef struct {
+    FuriPubSub* address_change_pubsub;
     _Atomic uint32_t address;
 } MongooseDns;
 
@@ -31,11 +32,17 @@ static void mongoose_dns_wifi_event(const void* item, void* context) {
     const WifiInfo* info = item;
     MongooseDns* dns = context;
 
+    uint32_t old_address = dns->address;
     dns->address = info->ip_config.ip4.dns.value;
+    if(dns->address != old_address) {
+        furi_pubsub_publish(dns->address_change_pubsub, NULL);
+    }
 }
 
 void mongoose_dns_startup(void) {
     MongooseDns* dns = malloc(sizeof(MongooseDns));
+
+    dns->address_change_pubsub = furi_pubsub_alloc();
 
     Wifi* wifi = furi_record_open(RECORD_WIFI);
     furi_state_subscribe(wifi_get_state(wifi), mongoose_dns_wifi_event, dns);
@@ -89,8 +96,10 @@ static void mongoose_dns_apply(struct mg_mgr* mgr, uint32_t address) {
     // on any next query, the DNS structure will be re-initialized
     // we have no way of doing that ourselves (`mg_dnsc_init` is private)
 
-    if(mgr->dns4.c) mg_close_conn(mgr->dns4.c);
-    mgr->dns4.c = NULL;
+    if(mgr->dns4.c) {
+        mgr->dns4.c->is_closing = 1;
+        mgr->dns4.c = NULL;
+    }
 
     MONGOOSE_DNS_TRACE("Applied DNS %s to mg_mgr 0x%p", mgr->dns4.url, mgr);
 }
@@ -111,4 +120,11 @@ void mongoose_dns_deinit(struct mg_mgr* mgr) {
     furi_check(mgr);
 
     mongoose_dns_free_url(mgr);
+}
+
+FuriPubSub* mongoose_dns_get_pubsub(void) {
+    MongooseDns* dns = furi_record_open(RECORD_MONGOOSE_DNS);
+    FuriPubSub* pubsub = dns->address_change_pubsub;
+    furi_record_close(RECORD_MONGOOSE_DNS);
+    return pubsub;
 }
