@@ -53,5 +53,3 @@ struct Ble {
 };
 
 void ble_set_service_post_process_callback(Ble* ble, BleServicePostProcessCallback callback);
-
-void ble_power_subscribe(Ble* instance);

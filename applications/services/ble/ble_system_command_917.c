@@ -2,6 +2,8 @@
 #include "worker/ble_worker.h"
 #include "worker/ble_worker_util.h"
 
+#include "ble_power_917.h"
+
 //#define BLE_DEBUG_PRINT_SERVICE_DATA_AFTER_INIT
 
 #define TAG "BLE_917"

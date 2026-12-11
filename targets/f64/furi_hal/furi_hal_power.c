@@ -93,8 +93,10 @@ void furi_hal_power_deep_sleep(void) {
     sli_si91x_power_manager_low_power_hw_config(true);
     sli_si91x_clock_manager_config_clks_on_ps_change(
         SL_SI91X_POWER_MANAGER_SLEEP, SL_SI91X_POWER_MANAGER_POWERSAVE);
-    // Without CLOCK_ROMDRIVER_PRESENT the clock manager leaves QSPI on INTF_PLL,
-    // which is about to be turned off.
+    /* Without CLOCK_ROMDRIVER_PRESENT the clock manager leaves QSPI on INTF_PLL,
+     * which is about to be turned off.
+     * The switch must occur here: until the above call, ULPREF is clocked
+     * by the 40 MHz XTAL, not the RC oscillator. */
     furi_check(furi_hal_qspi_flash_clk_config(M4CLK, QSPI_ULPREFCLK, 0, 0, 1) == RSI_OK);
 
     sli_power_sleep_config_t config = {

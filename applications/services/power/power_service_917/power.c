@@ -48,9 +48,6 @@ static void power_deep_sleep(Power* instance) {
     furi_hal_power_sleep_wakeup_clear();
     furi_hal_power_sleep_wakeup_gpio(&gpio_sw_off, GpioConditionRise);
 
-    /* Moving the mode switch out of OFF position after the wakeup GPIO
-     * was set up but before going to sleep will prevent the CPU from
-     * waking up, so it is reset instead if this situation occurs */
     const bool is_mode_switch_moved = furi_hal_gpio_read(&gpio_sw_off);
 
     if(is_mode_switch_moved) {

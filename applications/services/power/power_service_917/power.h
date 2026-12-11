@@ -7,8 +7,9 @@
  * All NWP users (e.g. Wifi, Bluetooth etc.) must wait for the
  * record (retrieved via `RECORD_POWER`) to become available.
  *
- * Additionally, such users must subscribe to this service's state
- * and perform the necessary de-initialisation upon encountering
+ * Additionally, the users that need to perform pre-sleep
+ * deinitialisation must subscribe to this service's state
+ * and perform the necessary procedures upon encountering
  * `PowerStateGoingToSleep` state.
  */
 #pragma once
@@ -24,7 +25,7 @@ extern "C" {
 /** Power service instance (opaque) */
 typedef struct Power Power;
 
-/* Possible states of the Power service. */
+/** Possible states of the Power service. */
 typedef enum {
     PowerStateReady, /**< Normal operation, NWP is ready to use */
     PowerStateGoingToSleep, /**< The system is going down for sleep mode */
