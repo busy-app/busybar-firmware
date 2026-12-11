@@ -59,13 +59,16 @@ Widget* image_get_base(Image* instance);
 bool image_set_source(Image* instance, const char* file_path);
 
 /**
- * @brief Load and show an image from a file with invalidating previously cached one
+ * @brief Load and show an image from a file, unless the same file is already loaded and unchanged.
+ *
+ * @note Any write to the file's storage counts as a change (see storage_common_timestamp()).
+ *       Use image_set_source() for files that do not change at runtime.
  *
  * @param[in,out] instance pointer to the Image instance to be modified
  * @param[in] file_path zero-terminated string containing the full path to image file
- * @returns true if the source was successfully set, false otherwise
+ * @returns true if the image shows the file, false otherwise
  */
-bool image_set_source_no_cache(Image* instance, const char* file_path);
+bool image_set_source_if_changed(Image* instance, const char* file_path);
 
 /**
  * @brief Show an image from a raw pixel buffer.
@@ -73,6 +76,9 @@ bool image_set_source_no_cache(Image* instance, const char* file_path);
  * The data is copied internally; the caller's buffer does not need to outlive
  * the call. Switching to a file source by image_set_source() or calling this
  * function again frees the previous buffer automatically.
+ *
+ * If the Image instance already shows a raw image with the same format, dimensions
+ * and data, the data is only compared, and the shown image and its buffer are kept.
  *
  * @param[in,out] instance pointer to the Image instance to be modified
  * @param[in] format pixel format of the data

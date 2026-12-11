@@ -3,14 +3,26 @@
 #include <gui/widget_i.h>
 
 #include <assets_images.h>
+#include <storage/storage.h>
+#include <furi_hal_rtc.h>
 
 #define MY_CLASS (&image_lvgl_class)
+
+typedef struct {
+    uint32_t access_time;
+    bool is_valid;
+} ImageStorageTimestamp;
+
+typedef struct {
+    lv_image_dsc_t dsc;
+    uint8_t data[];
+} ImageRaw;
 
 struct Image {
     Widget base;
     lv_obj_t* image;
-    lv_image_dsc_t* raw_source_dsc;
-    void* raw_source_buffer;
+    ImageRaw* image_raw;
+    ImageStorageTimestamp timestamp;
 };
 
 const lv_obj_class_t image_lvgl_class;
@@ -25,15 +37,58 @@ static const lv_color_format_t image_color_format_map[] = {
 static_assert(COUNT_OF(image_color_format_map) == ImageColorFormatsCount);
 
 static void image_clear_raw_source(Image* instance) {
-    if(instance->raw_source_dsc) {
-        lv_free(instance->raw_source_dsc);
-        instance->raw_source_dsc = NULL;
-    }
+    lv_free(instance->image_raw);
+    instance->image_raw = NULL;
+}
 
-    if(instance->raw_source_buffer) {
-        lv_free(instance->raw_source_buffer);
-        instance->raw_source_buffer = NULL;
-    }
+static void image_clear_source(Image* instance) {
+    lv_image_set_src(instance->image, NULL);
+    image_clear_raw_source(instance);
+    instance->timestamp = (ImageStorageTimestamp){0};
+}
+
+static bool image_shows_source_file(const Image* instance, const char* file_path) {
+    const void* source = lv_image_get_src(instance->image);
+    return (source != NULL) && (lv_image_src_get_type(source) == LV_IMAGE_SRC_FILE) &&
+           (strcmp(source, file_path) == 0);
+}
+
+static ImageStorageTimestamp image_get_storage_timestamp(const char* file_path) {
+    const uint32_t current_time = furi_hal_rtc_get_timestamp();
+
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    uint32_t access_time = 0;
+    const FS_Error error = storage_common_timestamp(storage, file_path, &access_time);
+    furi_record_close(RECORD_STORAGE);
+
+    const ImageStorageTimestamp result = {
+        .access_time = access_time,
+        .is_valid = (error == FSE_OK) && (access_time < current_time),
+    };
+
+    return result;
+}
+
+static bool image_is_storage_timestamp_equal(
+    const ImageStorageTimestamp* a,
+    const ImageStorageTimestamp* b) {
+    return (a->is_valid && b->is_valid) && (a->access_time == b->access_time);
+}
+
+static bool image_raw_is_source_equal(
+    const ImageRaw* image_raw,
+    lv_color_format_t color_format,
+    size_t width,
+    size_t height,
+    const void* data,
+    size_t data_size) {
+    furi_assert(image_raw);
+
+    const lv_image_dsc_t* dsc = &image_raw->dsc;
+    const lv_image_header_t* header = &dsc->header;
+
+    return (header->cf == color_format) && (header->w == width) && (header->h == height) &&
+           (dsc->data_size == data_size) && (memcmp(dsc->data, data, data_size) == 0);
 }
 
 // LVGL-specific functions
@@ -43,8 +98,6 @@ static void image_lvgl_constructor(const lv_obj_class_t* class_p, lv_obj_t* obj)
 
     Image* instance = (Image*)obj;
     instance->image = lv_image_create(obj);
-    instance->raw_source_dsc = NULL;
-    instance->raw_source_buffer = NULL;
 }
 
 static void image_lvgl_destructor(const lv_obj_class_t* class_p, lv_obj_t* obj) {
@@ -80,8 +133,7 @@ bool image_set_source(Image* instance, const char* file_path) {
     furi_check(instance);
     furi_check(file_path);
 
-    lv_image_set_src(instance->image, NULL);
-    image_clear_raw_source(instance);
+    image_clear_source(instance);
 
     lv_image_set_src(instance->image, file_path);
 
@@ -94,13 +146,26 @@ bool image_set_source(Image* instance, const char* file_path) {
     return loaded_src != NULL;
 }
 
-bool image_set_source_no_cache(Image* instance, const char* file_path) {
+bool image_set_source_if_changed(Image* instance, const char* file_path) {
     furi_check(instance);
     furi_check(file_path);
 
-    lv_image_cache_drop(file_path);
+    // Important: timestamp must be recorded before loading the file
+    const ImageStorageTimestamp timestamp = image_get_storage_timestamp(file_path);
 
-    return image_set_source(instance, file_path);
+    bool is_shown = image_shows_source_file(instance, file_path) &&
+                    image_is_storage_timestamp_equal(&instance->timestamp, &timestamp);
+
+    if(!is_shown) {
+        lv_image_cache_drop(file_path);
+        is_shown = image_set_source(instance, file_path);
+
+        if(is_shown) {
+            instance->timestamp = timestamp;
+        }
+    }
+
+    return is_shown;
 }
 
 void image_set_source_raw(
@@ -114,15 +179,21 @@ void image_set_source_raw(
     furi_check(format < ImageColorFormatsCount);
     furi_check(data);
 
-    lv_color_format_t color_format = image_color_format_map[format];
-    uint8_t pixel_size = LV_COLOR_FORMAT_GET_SIZE(color_format);
+    const lv_color_format_t color_format = image_color_format_map[format];
+    const uint8_t pixel_size = LV_COLOR_FORMAT_GET_SIZE(color_format);
 
     furi_check(data_size == width * height * pixel_size);
 
-    void* buffer = lv_malloc(data_size);
-    memcpy(buffer, data, data_size);
+    const ImageRaw* prev_image_raw = instance->image_raw;
+    if(prev_image_raw != NULL &&
+       image_raw_is_source_equal(prev_image_raw, color_format, width, height, data, data_size)) {
+        return;
+    }
 
-    lv_image_dsc_t* lv_dsc = lv_malloc(sizeof(*lv_dsc));
+    ImageRaw* image_raw = lv_malloc(sizeof(ImageRaw) + data_size);
+    memcpy(image_raw->data, data, data_size);
+
+    lv_image_dsc_t* lv_dsc = &image_raw->dsc;
     lv_dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
     lv_dsc->header.cf = color_format;
     lv_dsc->header.flags = 0;
@@ -131,16 +202,14 @@ void image_set_source_raw(
     lv_dsc->header.stride = width * pixel_size;
     lv_dsc->header.reserved_2 = 0;
     lv_dsc->data_size = data_size;
-    lv_dsc->data = buffer;
+    lv_dsc->data = image_raw->data;
     lv_dsc->reserved = NULL;
     lv_dsc->reserved_2 = NULL;
 
-    lv_image_set_src(instance->image, NULL);
-    image_clear_raw_source(instance);
+    image_clear_source(instance);
     lv_image_set_src(instance->image, lv_dsc);
 
-    instance->raw_source_dsc = lv_dsc;
-    instance->raw_source_buffer = buffer;
+    instance->image_raw = image_raw;
 }
 
 void image_set_opacity(Image* instance, uint8_t opacity) {
