@@ -316,7 +316,16 @@ export const useDrawToolStore = defineStore('drawTool', () => {
     try {
       await requestClearStatusDisplay();
     } catch (error) {
-      await handleHTTPError(error, 'Couldn\'t clear existing status display', true);
+      if (isDisplayNotOwnedError(error)) {
+        return;
+      }
+
+      if (isDisplayPriorityConflict(error)) {
+        notifyDisplayPriorityConflict();
+      } else {
+        await handleHTTPError(error, 'Couldn\'t clear existing status display', true);
+      }
+
       throw error;
     }
   }
