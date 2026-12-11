@@ -1,10 +1,9 @@
 #include "furi_hal_power.h"
 #include "furi_hal_cortex.h"
-#include "furi_hal_bus.h"
 #include "furi_hal_qspi_flash.h"
 
-// #include <sli_wifi_utility.h>
 #include <sli_wifi_power_profile.h>
+#include <sli_hal_si91x.h>
 #include <si91x_device.h>
 #include <rsi_wisemcu_hardware_setup.h>
 #include <rsi_rom_power_save.h>
@@ -52,6 +51,10 @@ static void furi_hal_power_trigger_nwp_sleep(void) {
         .profile = SL_WIFI_SYSTEM_DEEP_SLEEP_WITHOUT_RAM_RETENTION};
     sl_bt_performance_profile_t bt_profile = {
         .profile = SL_WIFI_SYSTEM_DEEP_SLEEP_WITHOUT_RAM_RETENTION};
+
+    /* The NWP fails to sleep if it receives any other requests after the sleep request */
+    sli_hal_si91x_close_tx_gate_for_deep_sleep();
+
     sl_status_t status = sli_wifi_send_power_save_request(&wifi_profile, &bt_profile);
     if(status != SL_STATUS_OK) {
         FURI_LOG_E("sleep", "err: 0x%lx", status);
@@ -87,10 +90,12 @@ void furi_hal_power_deep_sleep(void) {
 
     FURI_CRITICAL_ENTER();
 
-    furi_check(furi_hal_qspi_flash_clk_config(M4CLK, QSPI_ULPREFCLK, 0, 0, 1) == RSI_OK);
     sli_si91x_power_manager_low_power_hw_config(true);
     sli_si91x_clock_manager_config_clks_on_ps_change(
         SL_SI91X_POWER_MANAGER_SLEEP, SL_SI91X_POWER_MANAGER_POWERSAVE);
+    // Without CLOCK_ROMDRIVER_PRESENT the clock manager leaves QSPI on INTF_PLL,
+    // which is about to be turned off.
+    furi_check(furi_hal_qspi_flash_clk_config(M4CLK, QSPI_ULPREFCLK, 0, 0, 1) == RSI_OK);
 
     sli_power_sleep_config_t config = {
         .low_freq_clock = SLI_SI91X_POWER_MANAGER_DISABLE_LF_MODE,
