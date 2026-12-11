@@ -8,8 +8,6 @@ network credentials are not provisioned in the environment.
 
 from __future__ import annotations
 
-import os
-
 import allure
 import pytest
 
@@ -41,11 +39,8 @@ _WIFI_BASELINE_TIMEOUT_SECONDS = 40.0
 @allure.feature("State publisher")
 @allure.story("Published events")
 @allure.title("Wi-Fi connect and disconnect transitions publish StateUpdates")
-def test_wifi_connect_disconnect_publishes(state_publisher_ws, wifi_api):
+def test_wifi_connect_disconnect_publishes(state_publisher_ws, wifi_api, test_wifi_network):
     """AC9: Wi-Fi connect and disconnect each emit a ``wifi`` StateUpdate."""
-    if not os.getenv("WIFI_SSID") or not os.getenv("WIFI_PASSWORD"):
-        pytest.skip("WIFI_SSID / WIFI_PASSWORD env vars not set")
-
     # Establish a known starting point: disconnected.
     with allure.step("Establish a disconnected Wi-Fi baseline"):
         wait_for_wifi_state(
@@ -57,7 +52,7 @@ def test_wifi_connect_disconnect_publishes(state_publisher_ws, wifi_api):
 
     state_publisher_ws.drain()
     with allure.step("Wi-Fi connect to test network"):
-        connect_to_test_network_or_fail(wifi_api)
+        connect_to_test_network_or_fail(wifi_api, test_wifi_network)
 
     with allure.step("Wait for the Wi-Fi connected StateUpdate"):
         connected_update = state_publisher_ws.wait_for(
@@ -75,7 +70,6 @@ def test_wifi_connect_disconnect_publishes(state_publisher_ws, wifi_api):
     state_publisher_ws.drain()
     with allure.step("Wi-Fi disconnect"):
         ensure_disconnected(wifi_api)
-        wait_for_wifi_state(wifi_api, ["disconnected"], timeout=20)
 
     with allure.step("Wait for the Wi-Fi disconnected StateUpdate"):
         disconnected_update = state_publisher_ws.wait_for(

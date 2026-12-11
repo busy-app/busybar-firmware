@@ -5,6 +5,7 @@ import pytest
 
 from clients.api import AccountAPI
 from clients.api.account import AccountBackend
+from utils.wait import wait_for
 
 
 pytestmark = [
@@ -174,7 +175,7 @@ class TestAccountLinkAPI:
     @pytest.mark.api
     @pytest.mark.frontend
     @pytest.mark.regression
-    def test_api_account_link_post(self, account_api: AccountAPI):
+    def test_api_account_link_post(self, account_api: AccountAPI, request):
         """Test POST /api/account/link endpoint"""
         with allure.step("Check account info before linking"):
             info = account_api.get_info()
@@ -183,12 +184,25 @@ class TestAccountLinkAPI:
             if info.linked:
                 pytest.skip("Account is already linked")
 
-        with allure.step("Check MQTT status before linking"):
-            response = account_api.get_status()
-            allure.attach(json.dumps({"state": response.status}, indent=2), name="MQTT Status Before Link", attachment_type=allure.attachment_type.JSON)
+        request.getfixturevalue("connected_test_wifi")
 
-            if response.status != "connected":
-                pytest.skip(f"MQTT is not connected (state: {response.status})")
+        with allure.step("Wait for MQTT to connect before linking"):
+            try:
+                status = wait_for(
+                    "MQTT to connect",
+                    lambda: account_api.get_status().status,
+                    lambda state: state == "connected",
+                    timeout=70,  # Firmware reconnect backoff can reach 60 seconds.
+                )
+            except AssertionError as error:
+                if error.__cause__ is not None:
+                    raise
+                pytest.skip(str(error))
+            allure.attach(
+                json.dumps({"state": status}, indent=2),
+                name="MQTT Status Before Link",
+                attachment_type=allure.attachment_type.JSON,
+            )
 
         response = account_api.link()
 

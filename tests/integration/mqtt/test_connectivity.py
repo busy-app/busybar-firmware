@@ -27,7 +27,7 @@ pytestmark = [
 class TestMqttConnectivity:
     @allure.title("Unreachable MQTT backend does not wedge HTTP")
     def test_unreachable_mqtt_backend_does_not_wedge_http(
-        self, account_api, system_api, mqtt_config, account_backend_guard
+        self, account_api, system_api, mqtt_config, connected_test_wifi, account_backend_guard
     ):
         account_api.set_backend(
             AccountBackend(

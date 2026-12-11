@@ -2611,4 +2611,4 @@ ifaddr = ">=0.1.7"
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.12"
-content-hash = "1e07bd2aa532eedec34d85025fde1b8253462f58e83b715ea6828c8675ae4bd4"
+content-hash = "860f21250b8254e3767a596a11b63573684284a71e0adf86e8d5a46a939eeb77"
