@@ -64,6 +64,11 @@ static void intercom_begin_operation(Intercom* instance) {
     furi_check(furi_semaphore_release(instance->tx_semaphore) == FuriStatusOk);
 }
 
+static void intercom_stop_operation(Intercom* instance) {
+    UNUSED(instance);
+    furi_thread_suspend(furi_thread_get_current_id());
+}
+
 static void intercom_unrecoverable_error(void) {
     FURI_LOG_E(TAG, "Unrecoverable error encountered. Suspending service...");
     furi_thread_suspend(furi_thread_get_current_id());
@@ -78,6 +83,9 @@ static FURI_ALWAYS_INLINE void intercom_process_status_changed_event(Intercom* i
 
     } else if(status == IntercomStatusOk) {
         intercom_begin_operation(instance);
+
+    } else if(status == IntercomStatusDisconnected) {
+        intercom_stop_operation(instance);
 
     } else if(status == IntercomStatusErrorSync) {
         FURI_LOG_E(TAG, "Failed to sync with the other side");
@@ -169,7 +177,17 @@ static Intercom* intercom_alloc(void) {
 // Private API
 
 void intercom_set_status(Intercom* instance, IntercomStatus new_status) {
-    with_furi_state(instance->state, IntercomStatus * status, { *status = new_status; });
+    with_furi_state(instance->state, IntercomStatus * status, {
+        if(*status != IntercomStatusDisconnected) {
+            *status = new_status;
+        }
+    });
+}
+
+static IntercomStatus intercom_get_status(Intercom* instance) {
+    IntercomStatus status;
+    furi_state_get(instance->state, &status);
+    return status;
 }
 
 size_t intercom_tx_internal(
@@ -180,6 +198,11 @@ size_t intercom_tx_internal(
     uint32_t timeout_ticks) {
     if(furi_semaphore_acquire(instance->tx_semaphore, timeout_ticks) != FuriStatusOk) {
         return 0;
+    }
+
+    if(intercom_get_status(instance) == IntercomStatusDisconnected) {
+        furi_semaphore_release(instance->tx_semaphore);
+        return data_size;
     }
 
     const size_t tx_size = intercom_build_frame(&instance->tx_frame, channel_id, data, data_size);
@@ -227,6 +250,20 @@ size_t
     } while(sent_data_size != data_size);
 
     return sent_data_size;
+}
+
+void intercom_disconnect(Intercom* instance) {
+    furi_check(instance);
+
+    FURI_LOG_I(TAG, "Disconnecting from the other side");
+
+    intercom_set_status(instance, IntercomStatusDisconnected);
+
+    for(size_t i = 0; i < IntercomChannelIdMax; ++i) {
+        intercom_channel_mark_as_ready(&instance->channels[i]);
+    }
+
+    furi_semaphore_release(instance->tx_semaphore);
 }
 
 IntercomChannel* intercom_channel_open(
