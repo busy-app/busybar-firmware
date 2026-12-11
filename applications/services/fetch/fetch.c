@@ -254,6 +254,9 @@ static void fetch_raise_error(FetchJob* job, const char* error_message) {
     }
 
     job->is_error_occurred = true;
+    if(job->connection) {
+        job->connection->is_closing = true;
+    }
 }
 
 static void fetch_set_total_download_size(FetchJob* job, size_t size) {

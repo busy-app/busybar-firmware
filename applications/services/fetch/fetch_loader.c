@@ -132,6 +132,8 @@ void fetch_loader_free(FetchLoader* instance) {
 void fetch_loader_stop(FetchLoader* instance) {
     furi_check(instance);
 
+    // TODO handle various cases of calling fetch_loader_stop during different phases of FetchLoader's life
+
     instance->is_stop_requested = true;
     if(instance->handle) {
         fetch_stop(instance->handle);
