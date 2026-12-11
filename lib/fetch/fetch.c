@@ -213,6 +213,10 @@ static bool fetch_init_connection(const FetchRequest* request, struct mg_connect
 
     if(mg_url_is_ssl(url)) {
         success = mongoose_tls_init(conn, url, &request->tls_config);
+        if(success && request->tls_session_scope) {
+            mongoose_tls_resume_fetch_session(
+                conn, url, &request->tls_config, request->tls_session_scope);
+        }
     }
 
     return success;
@@ -390,6 +394,13 @@ static FURI_ALWAYS_INLINE void fetch_close_event(Fetch* instance, struct mg_conn
         if(!instance->is_error_occurred && !instance->is_stop_requested) {
             fetch_raise_error(instance, "Invalid or missing response header");
         }
+    }
+
+    const FetchRequest* request = instance->request;
+    if(conn->is_tls && request->tls_session_scope && !instance->is_error_occurred &&
+       !instance->is_stop_requested) {
+        mongoose_tls_store_fetch_session(
+            conn, request->url, &request->tls_config, request->tls_session_scope);
     }
 
     instance->progress.speed_bytes_per_sec = fetch_calc_download_speed(
