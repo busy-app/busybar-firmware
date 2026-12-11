@@ -46,6 +46,20 @@ export function isDisplayPriorityConflict (error: any) {
   return error?.status === 409;
 }
 
+/**
+ * Must match the error text of DELETE /api/display/draw in applications/services/web_server/http_api/api_display.c (api_display_canvas_clear), otherwise isDisplayNotOwnedError stops matching and "Show on BUSY Bar" fails again when another application holds the display.
+ */
+const DISPLAY_NOT_OWNED_ERROR_MESSAGE = 'currently not displaying anything';
+
+/**
+ * Firmware answers DELETE /api/display/draw with 400 when the display is held by another application_name, which means there is nothing of ours on the screen to clear.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function isDisplayNotOwnedError (error: any) {
+  const message = error?.body?.error ?? error?.data?.error;
+  return error?.status === 400 && typeof message === 'string' && message.includes(DISPLAY_NOT_OWNED_ERROR_MESSAGE);
+}
+
 export function notifyDisplayPriorityConflict () {
   const configStore = useConfigStore();
 
