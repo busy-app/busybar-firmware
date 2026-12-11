@@ -65,6 +65,15 @@ static bool ble_command_enable_request(BleIntercomFrameGeneric* frame, void* con
     BLE_LOG_D("BleCommandEnable request");
     Ble* instance = context;
 
+    ble_power_subscribe(instance);
+
+    if(instance->is_sleep_requested) {
+        BLE_LOG_W("Sleep requested, not starting");
+        frame->header.data_size = 0;
+        frame->header.result = false;
+        return ble_command_response_process(frame, context);
+    }
+
     ble_worker_start();
 
     const bool paired = ble_worker_pairing_exists();

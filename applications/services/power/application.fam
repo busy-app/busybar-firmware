@@ -23,10 +23,11 @@ App(
 App(
     appid="power_srv",
     name="PowerSrv",
-    apptype=FlipperAppType.STARTUP,
-    entry_point="power_startup",
-    stack_size=2 * 1024,
+    apptype=FlipperAppType.SERVICE,
+    entry_point="power_srv",
+    stack_size=4 * 1024,
     cdefines=["SRV_POWER"],
+    requires=["intercom"],
     sources=[
         "power_service_917/power.c",
     ],

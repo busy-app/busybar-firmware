@@ -13,6 +13,7 @@
 #include "streaming/ble_streaming.h"
 #else
 #include "worker/ble_worker.h"
+#include <power/power_service_917/power.h>
 #endif
 
 typedef enum {
@@ -45,8 +46,12 @@ struct Ble {
     FuriPubSub* on_status_change;
 #else
     BleWorker* worker;
+    FuriStateSub* power_sub;
+    bool is_sleep_requested;
 #endif
     BleServicePostProcessCallback service_post_process_callback;
 };
 
 void ble_set_service_post_process_callback(Ble* ble, BleServicePostProcessCallback callback);
+
+void ble_power_subscribe(Ble* instance);
