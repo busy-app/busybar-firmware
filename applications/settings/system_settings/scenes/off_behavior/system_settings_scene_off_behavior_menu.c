@@ -138,6 +138,10 @@ static void system_settings_scene_off_behavior_menu_on_enter(void* context) {
         data->front_container.list = smenu_alloc(instance->front_scene_window, true);
         system_settings_scene_off_behavior_menu_fill_smenu(instance, &data->front_container, true);
 
+        // The timebox clamps the delay to its range in whole minutes: save what it shows
+        data->settings.holdoff_duration =
+            MIN_TO_MS(smenu_item_editable_get_value(data->front_container.delay));
+
         data->back_container.list = smenu_alloc(instance->back_scene_window, false);
         system_settings_scene_off_behavior_menu_fill_smenu(instance, &data->back_container, false);
 
