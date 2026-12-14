@@ -30,6 +30,7 @@ typedef struct Intercom Intercom;
 typedef enum {
     IntercomStatusOk, /**< Other side in sync, normal operation */
     IntercomStatusUnknown, /**< Default status on startup before sync */
+    IntercomStatusDisconnected, /**< Disconnected by request (e.g. before sleep) */
     IntercomStatusErrorSync, /**< Sync failed (other side not responding) */
     IntercomStatusErrorFraming, /**< Corrupted frame received from other side */
     IntercomStatusErrorTimeout, /**< Transmission timed out (no ack from other side) */
@@ -138,6 +139,20 @@ IntercomChannel* intercom_channel_open(
  * @returns number of bytes that were actually transmitted before timeout
  */
 size_t intercom_tx(IntercomChannel* channel, const void* data, size_t data_size, uint32_t timeout);
+
+/**
+ * @brief Stop all communications with the other side.
+ *
+ * After calling this function, `intercom_tx()` will always
+ * report success, but no data will be actually sent.
+ * Additionally, no receive events will be emitted.
+ *
+ * @warning Once disconnected, a full reset is necessary
+ *          to restore the intercom link.
+ *
+ * @param[in,out] instance pointer to the Intercom instance
+ */
+void intercom_disconnect(Intercom* instance);
 
 #ifdef __cplusplus
 }

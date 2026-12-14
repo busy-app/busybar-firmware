@@ -6,11 +6,12 @@ App(
     stack_size=4 * 1024,
     order=140,
     targets=["f64", "f65"],
-    requires=["intercom", "nvm"],
+    requires=["intercom", "nvm", "power_srv"],
     sources=[
         "ble.c",
         "ble_system_command.c",
         "ble_system_command_917.c",
+        "ble_power_917.c",
         "ble_command_engine.c",
         "worker/*.c",
         "worker/_nwp_callbacks/*.c",

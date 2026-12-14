@@ -38,29 +38,6 @@
 
 #define SCAN_MAX_RESULTS_SIZE (sizeof(sl_wifi_extended_scan_result_t) * SCAN_MAX_RESULTS)
 
-typedef enum {
-    WifiEventTypeScanFinished,
-    WifiEventTypeModuleStats,
-    WifiEventTypeMax,
-} WifiEventType;
-
-typedef struct {
-    sl_status_t status;
-} WifiScanFinishedEvent;
-
-typedef struct {
-    uint8_t state_code;
-    uint8_t reason_code;
-} WifiModuleStatsEvent;
-
-typedef struct {
-    WifiEventType type;
-    union {
-        WifiScanFinishedEvent scan_finished;
-        WifiModuleStatsEvent module_stats;
-    };
-} WifiEvent;
-
 typedef sl_status_t (
     *WifiRequestHandler)(Wifi* instance, const WifiRequest* request, WifiResponse* response);
 
@@ -178,7 +155,7 @@ static sl_status_t
     if(status != SL_STATUS_IN_PROGRESS) {
         FURI_LOG_E(TAG, "Failed to initiate scan: %lX", status);
     } else {
-        instance->scan_in_progress = true;
+        instance->is_scan_in_progress = true;
     }
 
     return status;
@@ -327,12 +304,12 @@ static sl_status_t wifi_get_stored_scan_results(WifiScanResults* results_out) {
 }
 
 static void wifi_scan_finished_event_handler(Wifi* instance, const WifiScanFinishedEvent* event) {
-    if(!instance->scan_in_progress) {
+    if(!instance->is_scan_in_progress) {
         FURI_LOG_W(TAG, "BUG: Unexpected scan response from NWP");
         return;
     }
 
-    instance->scan_in_progress = false;
+    instance->is_scan_in_progress = false;
 
     WifiResponse response = {
         .type = WifiRequestTypeScan,
@@ -468,6 +445,15 @@ static void wifi_module_stats_event_handler(Wifi* instance, const WifiModuleStat
     }
 }
 
+static void wifi_sleep_requested_handler(Wifi* instance, const WifiSleepRequestedEvent* event) {
+    if(instance->state != WifiBackendStateDisconnected) {
+        wifi_disconnect(instance);
+    }
+
+    instance->is_sleep_requested = true;
+    api_lock_unlock(event->request_ack);
+}
+
 static void wifi_event_queue_callback(FuriEventLoopObject* object, void* context) {
     furi_assert(context);
 
@@ -478,7 +464,11 @@ static void wifi_event_queue_callback(FuriEventLoopObject* object, void* context
     while(furi_message_queue_get(instance->event_queue, &event, 0) == FuriStatusOk) {
         const WifiEventType event_type = event.type;
 
-        if(event_type == WifiEventTypeScanFinished) {
+        if(event_type == WifiEventTypeSleepRequested) {
+            wifi_sleep_requested_handler(instance, &event.sleep_requested);
+        } else if(instance->is_sleep_requested) {
+            FURI_LOG_D(TAG, "Sleep requested, dropping event %d", event_type);
+        } else if(event_type == WifiEventTypeScanFinished) {
             wifi_scan_finished_event_handler(instance, &event.scan_finished);
         } else if(event_type == WifiEventTypeModuleStats) {
             wifi_module_stats_event_handler(instance, &event.module_stats);
@@ -501,7 +491,13 @@ static void wifi_request_queue_callback(FuriEventLoopObject* object, void* conte
     furi_check(request_type < WifiRequestTypeBackendInfo);
 
     WifiResponse response = {0};
-    const sl_status_t status = wifi_request_handlers[request_type](instance, &request, &response);
+    sl_status_t status = SL_STATUS_NOT_INITIALIZED;
+
+    if(instance->is_sleep_requested) {
+        FURI_LOG_W(TAG, "NWP stopped, rejecting request %d", request_type);
+    } else {
+        status = wifi_request_handlers[request_type](instance, &request, &response);
+    }
 
     if(status != SL_STATUS_IN_PROGRESS) {
         response.type = request_type;
@@ -596,12 +592,6 @@ static sl_status_t wifi_init_driver(Wifi* instance) {
     sl_status_t status;
 
     do {
-        status = sl_net_init(SL_NET_WIFI_CLIENT_INTERFACE, &wifi_config_client, NULL, NULL);
-
-        if(status != SL_STATUS_OK) {
-            break;
-        }
-
         static const sl_wifi_advanced_client_configuration_t adv_cfg = {
             .max_retry_attempts =
                 UINT32_MAX, // Try reconnecting indefinitely if connection was lost
@@ -642,6 +632,38 @@ static sl_status_t wifi_init_driver(Wifi* instance) {
     return status;
 }
 
+static void wifi_power_state_callback(const void* item, void* context) {
+    furi_assert(context);
+    Wifi* instance = context;
+
+    const PowerState* power_state = item;
+    if(*power_state == PowerStateGoingToSleep) {
+        const WifiEvent event = {
+            .type = WifiEventTypeSleepRequested,
+            .sleep_requested =
+                {
+                    .request_ack = api_lock_alloc_locked(),
+                },
+        };
+
+        furi_check(
+            furi_message_queue_put(instance->event_queue, &event, FuriWaitForever) ==
+            FuriStatusOk);
+
+        api_lock_wait_unlock_and_free(event.sleep_requested.request_ack);
+    }
+}
+
+static void wifi_init_power(Wifi* instance) {
+    Power* power = furi_record_open(RECORD_POWER);
+
+    PowerState power_state;
+    furi_state_get_subscribe(
+        power_get_nwp_state(power), &power_state, wifi_power_state_callback, instance);
+
+    instance->is_sleep_requested = (power_state == PowerStateGoingToSleep);
+}
+
 static Wifi* wifi_alloc(void) {
     Wifi* instance = malloc(sizeof(Wifi));
 
@@ -676,10 +698,16 @@ static Wifi* wifi_alloc(void) {
     instance->intercom_ch_data = intercom_channel_open(
         intercom, IntercomChannelIdWifiData, wifi_net_intercom_rx_callback, instance);
 
-    const sl_status_t status = wifi_init_driver(instance);
+    wifi_init_power(instance);
 
-    if(status != SL_STATUS_OK) {
-        FURI_LOG_E(TAG, "Failed to initialise Wifi: %lX", status);
+    if(instance->is_sleep_requested) {
+        FURI_LOG_W(TAG, "Sleep requested, not initialising");
+    } else {
+        const sl_status_t status = wifi_init_driver(instance);
+
+        if(status != SL_STATUS_OK) {
+            FURI_LOG_E(TAG, "Failed to initialise Wifi: %lX", status);
+        }
     }
 
     furi_record_create(RECORD_WIFI, instance->event_pubsub);

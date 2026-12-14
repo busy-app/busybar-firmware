@@ -149,7 +149,7 @@ void back_display_draw(BackDisplaySrv* instance, const uint8_t* data) {
     furi_event_loop_set_custom_event(instance->event_loop, BackDisplayEventDraw);
 }
 
-void back_display_sleep_mode(BackDisplaySrv* instance, bool sleep) {
+void back_display_set_sleep_mode(BackDisplaySrv* instance, bool sleep) {
     furi_check(instance);
 
     furi_check(furi_mutex_acquire(instance->property_mutex, FuriWaitForever) == FuriStatusOk);

@@ -2320,19 +2320,6 @@ async function createExportFile (fileName: string) {
     : await createExportPngFile(fileName);
 }
 
-async function clearStatusDisplay (): Promise<void> {
-  const deviceStore = useDeviceStore();
-
-  try {
-    await deviceStore.busyBar.DisplayClear({
-      application_name: DRAW_TOOL_DISPLAY_APPLICATION_NAME
-    });
-  } catch (error) {
-    await handleHTTPError(error, 'Couldn\'t clear existing status display', true);
-    throw error;
-  }
-}
-
 async function uploadStatusAsset (image: Blob) {
   const deviceStore = useDeviceStore();
 
@@ -2504,7 +2491,7 @@ async function showStatusOnBusyBar () {
         const image = await createExportPngFile(DRAW_TOOL_TEMP_FILE_NAME);
 
         await uploadStatusAsset(image);
-        await clearStatusDisplay();
+        await dts.clearStatusDisplay();
         await drawStatusOnBusyBar(DRAW_TOOL_TEMP_FILE_NAME);
       }
     } else {

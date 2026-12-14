@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,7 +47,7 @@ void back_display_draw(BackDisplaySrv* instance, const uint8_t* data);
  * @param sleep `true` if the display is to be put into sleep (turned off),
  *              `false` if it is to be put out of sleep (turned on)
  */
-void back_display_sleep_mode(BackDisplaySrv* instance, bool sleep);
+void back_display_set_sleep_mode(BackDisplaySrv* instance, bool sleep);
 
 /**
  * @brief Set the back display contrast

@@ -189,6 +189,8 @@ Services follow one architecture. Copy it rather than inventing a new one.
 - Check the arguments of **public** functions with `furi_check()`, which stays active in release builds.
   Use `furi_assert()` for invariants inside `static` functions and callbacks. Use `furi_crash()` for states
   that cannot happen, such as an unknown enum value in a dispatcher.
+- `furi_assert()` arguments must NOT have side effects: no state-changing calls, assignments, `++`/`--`.
+  They are not evaluated when `FURI_DEBUG` is off. Do the work outside the assert, or use `furi_check()`.
 - `malloc` never returns `NULL`, always returns zeroed memory, and aborts when it fails (see the review
   instructions). So do not check its result, and do not set fields to `0`/`NULL`/`false` right after
   allocating.

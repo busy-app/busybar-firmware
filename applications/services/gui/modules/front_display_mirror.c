@@ -67,7 +67,7 @@ static void display_mirror_lvgl_constructor(const lv_obj_class_t* class_p, lv_ob
     instance->is_dirty = true;
 
     lv_display_add_event_cb(
-        instance->display, display_mirror_refresh_callback, LV_EVENT_REFR_READY, instance);
+        instance->display, display_mirror_refresh_callback, LV_EVENT_RENDER_READY, instance);
 }
 
 static void display_mirror_lvgl_destructor(const lv_obj_class_t* class_p, lv_obj_t* obj) {

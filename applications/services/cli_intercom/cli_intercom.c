@@ -409,10 +409,17 @@ static void cli_intercom_intercom_state_callback(const void* message, void* cont
     CliIntercom* cli_intercom = context;
     const IntercomStatus intercom_status = *(IntercomStatus*)message;
 
-    if(intercom_status != IntercomStatusUnknown && intercom_status != IntercomStatusOk) {
-        FURI_LOG_W(TAG, "Intercom lost sync, signaling death");
-        cli_intercom_send_simple_event(cli_intercom, CliIntercomInternalEventTypeIntercomDesync);
+    if((intercom_status == IntercomStatusOk) || (intercom_status == IntercomStatusUnknown)) {
+        return;
     }
+
+    if(intercom_status == IntercomStatusDisconnected) {
+        FURI_LOG_W(TAG, "Intercom disconnected, ending session");
+    } else {
+        FURI_LOG_W(TAG, "Intercom lost sync, ending session");
+    }
+
+    cli_intercom_send_simple_event(cli_intercom, CliIntercomInternalEventTypeIntercomDesync);
 }
 
 static void cli_intercom_drain_rx_to_pipe(CliIntercom* cli_intercom) {

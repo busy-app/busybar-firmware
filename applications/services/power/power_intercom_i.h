@@ -5,7 +5,7 @@ extern "C" {
 #endif
 
 typedef enum {
-    PowerIntercomMessageTypeDeepSleepWithWakeupOnModeSwitchOutOfOffPosition,
+    PowerIntercomMessageTypeDeepSleep,
 } PowerIntercomMessageType;
 
 typedef struct {
