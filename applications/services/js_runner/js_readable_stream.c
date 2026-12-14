@@ -14,6 +14,11 @@ typedef struct JsReadableStream {
 
     bool has_closed_promise;
     jerry_value_t closed_promise;
+
+    // Self-reference to prevent destruction of Reader/Iterator before all promises are resolved
+    bool has_self_ref;
+    jerry_value_t self_ref;
+
     bool is_error;
 
     ChildStatus readable_stream_status;
@@ -84,12 +89,17 @@ static void resolve_everything_with_done(JsReadableStream* instance, jerry_value
     jerry_value_free(value);
 }
 
-static void free_closed_promise(void* context) {
-    JS_TRACE("free_closed_promise");
+static void js_readable_stream_deferred_cleanup_callback(void* context) {
+    JS_TRACE("js_readable_stream_deferred_cleanup_callback");
     JsReadableStream* instance = context;
+    resolve_everything_with_done(instance, jerry_undefined());
     if(instance->has_closed_promise) {
         jerry_value_free(instance->closed_promise);
         instance->has_closed_promise = false;
+    }
+    if(instance->has_self_ref) {
+        jerry_value_free(instance->self_ref);
+        instance->has_self_ref = false;
     }
 }
 
@@ -106,7 +116,6 @@ static void resolve_closed_promise(JsReadableStream* instance, bool is_error) {
         }
         jerry_value_free(instance->closed_promise);
         instance->has_closed_promise = false;
-        WITH_JS_RUNNER_APP(app, { js_runner_cancel_defer(app, free_closed_promise, instance); });
         js_run_jobs();
     }
 }
@@ -114,10 +123,10 @@ static void resolve_closed_promise(JsReadableStream* instance, bool is_error) {
 static void free_if_can(JsReadableStream* instance) {
     if(instance->async_iterator_status != ChildStatusRunning &&
        instance->readable_stream_status != ChildStatusRunning) {
-        resolve_closed_promise(instance, false);
+        furi_check(!instance->has_closed_promise);
         furi_check(PromiseQueue_empty_p(instance->promise_queue));
-        PromiseQueue_clear(instance->promise_queue);
 
+        PromiseQueue_clear(instance->promise_queue);
         free(instance);
     }
 }
@@ -127,6 +136,30 @@ static void readable_stream_free_cb(void* native_p, jerry_object_native_info_t* 
     JsReadableStream* instance = native_p;
     instance->readable_stream_status = ChildStatusDone;
     free_if_can(instance);
+}
+
+static void js_readable_stream_release_self_ref_if_idle(JsReadableStream* instance) {
+    if(instance->has_self_ref && PromiseQueue_empty_p(instance->promise_queue) &&
+       !instance->has_closed_promise) {
+        jerry_value_free(instance->self_ref);
+        instance->has_self_ref = false;
+
+        WITH_JS_RUNNER_APP(app, {
+            js_runner_cancel_defer(app, js_readable_stream_deferred_cleanup_callback, instance);
+        });
+    }
+}
+
+static void js_readable_stream_pin_self_ref(JsReadableStream* instance, jerry_value_t self) {
+    if(!instance->has_self_ref) {
+        instance->has_self_ref = true;
+        instance->self_ref = jerry_value_copy(self);
+
+        // Release pinned objects before jerry_cleanup if they are not caught by GC until then
+        WITH_JS_RUNNER_APP(app, {
+            js_runner_defer(app, js_readable_stream_deferred_cleanup_callback, instance);
+        });
+    }
 }
 
 static jerry_value_t iterator_next(
@@ -144,6 +177,8 @@ static jerry_value_t iterator_next(
 
     if(instance->data_expected && instance->parent) {
         PromiseQueue_push_back(instance->promise_queue, jerry_value_copy(promise));
+
+        js_readable_stream_pin_self_ref(instance, call_info->this_value);
 
         js_fetch_data_sink_ready(instance->parent);
     } else {
@@ -174,6 +209,8 @@ static jerry_value_t iterator_return(
     detach_sink(instance);
 
     resolve_closed_promise(instance, false);
+    resolve_everything_with_done(instance, jerry_undefined());
+    js_readable_stream_release_self_ref_if_idle(instance);
 
     jerry_value_t result = js_iterator_result(true, value);
     js_check_and_free(jerry_promise_resolve(promise, result));
@@ -215,6 +252,7 @@ static void handle_data(JsReadableStream* instance, SizedBuffer data) {
     jerry_value_free(promise);
     jerry_value_free(result);
     js_run_jobs();
+    js_readable_stream_release_self_ref_if_idle(instance);
 }
 
 static void handle_done(JsReadableStream* instance) {
@@ -223,6 +261,7 @@ static void handle_done(JsReadableStream* instance) {
 
     resolve_everything_with_done(instance, jerry_undefined());
     js_run_jobs();
+    js_readable_stream_release_self_ref_if_idle(instance);
 }
 
 static void handle_error(JsReadableStream* instance, FuriString* error) {
@@ -230,10 +269,12 @@ static void handle_error(JsReadableStream* instance, FuriString* error) {
     detach_sink(instance);
     resolve_closed_promise(instance, true);
 
-    resolve_everything_with_done(instance, jerry_string_sz(furi_string_get_cstr(error)));
+    resolve_everything_with_done(
+        instance, jerry_error_sz(JERRY_ERROR_TYPE, furi_string_get_cstr(error)));
 
     furi_string_free(error);
     js_run_jobs();
+    js_readable_stream_release_self_ref_if_idle(instance);
 }
 
 static bool data_sink_callback(JsFetch* fetch, JsFetchDataEvent* event, void* callback_context) {
@@ -265,8 +306,6 @@ static void async_iterator_free_cb(void* native_p, jerry_object_native_info_t* i
     JsReadableStream* instance = native_p;
 
     detach_sink(instance);
-    resolve_everything_with_done(instance, jerry_undefined());
-    js_run_jobs();
     instance->async_iterator_status = ChildStatusDone;
     free_if_can(instance);
 }
@@ -316,8 +355,7 @@ static jerry_value_t reader_closed(
         if(!instance->has_closed_promise) {
             instance->has_closed_promise = true;
             instance->closed_promise = jerry_promise();
-            // Workaround for a rare case when reader (and closed_promise) is not destroyed by GC
-            WITH_JS_RUNNER_APP(app, { js_runner_defer(app, free_closed_promise, instance); });
+            js_readable_stream_pin_self_ref(instance, call_info->this_value);
         }
 
         return jerry_value_copy(instance->closed_promise);
