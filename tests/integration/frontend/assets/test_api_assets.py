@@ -1,5 +1,7 @@
 from pathlib import Path
 from time import sleep
+import string
+import uuid
 
 import allure
 import pytest
@@ -84,7 +86,94 @@ class TestAssetsManagement:
 
         assets_api.delete_assets(test_app_id)
 
+    @allure.title("Assets accept application names up to 63 characters")
+    @pytest.mark.parametrize("length", [1, 32, 33, 63])
+    def test_application_name_boundaries(
+        self, assets_api: AssetsAPI, storage_api: StorageAPI, length: int
+    ):
+        existing = {item.name for item in storage_api.list("/ext/user_assets").list}
+        app_name = (
+            next(value for value in string.ascii_letters if value not in existing)
+            if length == 1
+            else ("Test_assets_" + uuid.uuid4().hex).ljust(length, "a")[:length]
+        )
+        directory = f"/ext/user_assets/{app_name}"
+        filename = "boundary.txt"
+        content = f"Asset for {app_name}".encode()
+        try:
+            with allure.step(
+                f"Upload and read an asset under a {length}-character name"
+            ):
+                assets_api.upload_asset(app_name, filename, content)
+                actual = storage_api.read(f"{directory}/{filename}")
+                assert actual.status_code == 200, (
+                    f"Asset read returned HTTP {actual.status_code}: {actual.text[:200]!r}"
+                )
+                assert (
+                    actual.content == content
+                ), f"Unexpected asset content: {actual.content!r}, expected {content!r}"
+            with allure.step("Delete assets using the complete application name"):
+                assets_api.delete_assets(app_name)
+                remaining = {
+                    item.name for item in storage_api.list("/ext/user_assets").list
+                }
+                assert (
+                    app_name not in remaining
+                ), f"Deleted application assets remain: {app_name!r}, entries={remaining!r}"
+        finally:
+            storage_api.remove_raw(directory)
+
+    @allure.title("Assets reject 64-character names without truncating them")
+    @pytest.mark.parametrize("method", ["POST", "DELETE"])
+    def test_application_name_overflow(
+        self,
+        assets_api: AssetsAPI,
+        storage_api: StorageAPI,
+        web_session,
+        web_base_url: str,
+        method: str,
+    ):
+        control_name = ("Test_assets_" + uuid.uuid4().hex).ljust(63, "a")
+        invalid_name = control_name + "x"
+        filename = "boundary.txt"
+        content = b"The valid 63-character asset must remain unchanged"
+        try:
+            assets_api.upload_asset(control_name, filename, content)
+            with allure.step(f"Reject {method} with a 64-character application name"):
+                response = web_session.request(
+                    method,
+                    f"{web_base_url}/api/assets/upload",
+                    params={"application_name": invalid_name, "file": filename},
+                    data=b"Invalid replacement" if method == "POST" else None,
+                    headers={"Content-Type": "application/octet-stream"},
+                )
+                assert response.status_code == 400, (
+                    f"{method} accepted a 64-character name: "
+                    f"HTTP {response.status_code}, {response.text[:200]!r}"
+                )
+            with allure.step(
+                "Verify the valid prefix was neither overwritten nor deleted"
+            ):
+                actual = storage_api.read(f"/ext/user_assets/{control_name}/{filename}")
+                assert actual.status_code == 200, (
+                    f"Valid prefix asset read returned HTTP {actual.status_code}: "
+                    f"{actual.text[:200]!r}"
+                )
+                assert (
+                    actual.content == content
+                ), f"Valid prefix asset changed: {actual.content!r}, expected {content!r}"
+                remaining = {
+                    item.name for item in storage_api.list("/ext/user_assets").list
+                }
+                assert (
+                    invalid_name not in remaining
+                ), f"Rejected name created an asset directory: {invalid_name!r}"
+        finally:
+            storage_api.remove_raw(f"/ext/user_assets/{invalid_name}")
+            storage_api.remove_raw(f"/ext/user_assets/{control_name}")
+
     @allure.title("POST /api/assets/upload (re-upload replaces the file)")
+    @pytest.mark.regression
     def test_api_assets_reupload_replaces(
         self, assets_api: AssetsAPI, storage_api: StorageAPI, asset_cleanup
     ):
@@ -143,6 +232,7 @@ class TestDisplayDraw:
         assets_api.clear_display()
 
     @allure.title("POST /api/display/draw (image)")
+    @pytest.mark.regression
     def test_api_display_draw_image(
         self, assets_api: AssetsAPI, asset_cleanup
     ):
@@ -177,11 +267,13 @@ class TestDisplayDraw:
         assets_api.clear_display()
 
     @allure.title("DELETE /api/display/draw")
+    @pytest.mark.regression
     def test_api_display_clear(self, assets_api: AssetsAPI):
         """Test DELETE /api/display/draw endpoint"""
         assets_api.clear_display()
 
     @allure.title("POST /api/display/draw (malformed JSON)")
+    @pytest.mark.regression
     def test_api_malformed_json(self, api_session, web_base_url):
         """Test API endpoints with malformed JSON"""
         malformed_json = '{"invalid": "json", "missing": quote}'
@@ -243,6 +335,7 @@ class TestAudioPlay:
             assert response.status_code == 410
 
     @allure.title("DELETE /api/audio/play during holdoff period")
+    @pytest.mark.regression
     def test_api_audio_stop_holdoff_period(
         self, assets_api: AssetsAPI, low_volume, asset_cleanup
     ):
@@ -300,6 +393,7 @@ class TestAudioPlay:
             assert result.result == "OK"
 
     @allure.title("POST /api/audio/play (stock_path)")
+    @pytest.mark.regression
     def test_api_audio_play_stock_path(
         self, assets_api: AssetsAPI, low_volume
     ):
@@ -321,10 +415,10 @@ class TestAudioPlay:
 @allure.story("Assets")
 @pytest.mark.api
 @pytest.mark.frontend
-@pytest.mark.regression
 class TestSharedAssetRegressions:
     @allure.title("External shared font assets are deployed")
     @pytest.mark.parametrize("font_name", REQUIRED_SHARED_FONTS)
+    @pytest.mark.regression
     def test_shared_font_asset_exists(self, storage_api: StorageAPI, font_name: str):
         response = storage_api.read(f"/ext/apps_assets/shared/fonts/{font_name}")
 
@@ -333,6 +427,7 @@ class TestSharedAssetRegressions:
 
     @allure.title("External shared font assets have plausible binary content")
     @pytest.mark.parametrize("font_name", REQUIRED_SHARED_FONTS)
+    @pytest.mark.regression
     def test_shared_font_asset_has_plausible_content(
         self, storage_api: StorageAPI, font_name: str
     ):

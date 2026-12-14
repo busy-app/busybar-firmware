@@ -132,6 +132,11 @@ static bool api_audio_play_handler(
             break;
         }
 
+        if(strnlen(app_name, APP_NAME_MAX_LENGTH + 1) > APP_NAME_MAX_LENGTH) {
+            MG_REPLY_ERROR(conn, 400, "application_name is too long");
+            break;
+        }
+
         uploaded_path = mg_json_get_str(msg->body, "$.path");
         stock_path = mg_json_get_str(msg->body, "$.stock_path");
         if(uploaded_path && stock_path) {
@@ -168,9 +173,15 @@ static bool api_audio_play_handler(
             file_path = furi_string_alloc_printf(SHARED_SOUND_PATH("%s"), file_name);
         }
 
-        Audio* audio = furi_record_open(RECORD_AUDIO);
-        success = audio_play_file(audio, furi_string_get_cstr(file_path));
-        furi_record_close(RECORD_AUDIO);
+        Storage* storage = furi_record_open(RECORD_STORAGE);
+        success = storage_file_exists(storage, furi_string_get_cstr(file_path));
+        furi_record_close(RECORD_STORAGE);
+
+        if(success) {
+            Audio* audio = furi_record_open(RECORD_AUDIO);
+            success = audio_play_file(audio, furi_string_get_cstr(file_path));
+            furi_record_close(RECORD_AUDIO);
+        }
 
         if(success) {
             MG_REPLY_OK(conn);

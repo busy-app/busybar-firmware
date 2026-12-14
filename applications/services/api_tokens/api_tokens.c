@@ -109,7 +109,7 @@ static void api_tokens_unlock(ApiTokens* tokens) {
     furi_check(furi_mutex_release(tokens->mutex) == FuriStatusOk);
 }
 
-/**
+/*
  * Context: locked
  */
 static bool api_tokens_load(ApiTokens* tokens, const char* path) {
@@ -219,7 +219,7 @@ static bool api_tokens_load(ApiTokens* tokens, const char* path) {
     return success;
 }
 
-/**
+/*
  * Context: locked
  */
 static bool api_tokens_dump(ApiTokens* tokens, const char* path) {
@@ -387,10 +387,10 @@ bool api_tokens_revoke(ApiTokens* tokens, const char* short_id) {
         ApiTokensEntry* move_src = tokens->entries + entries_before_matching + 1;
         memmove(move_dst, move_src, entries_after_matching * sizeof(ApiTokensEntry));
 
-        tokens->is_dirty = true;
         tokens->entry_count--;
         tokens->entries =
             api_tokens_realloc(tokens->entries, tokens->entry_count * sizeof(ApiTokensEntry));
+        tokens->is_dirty = !api_tokens_dump(tokens, TOKEN_LIST_PATH);
 
         success = true;
         break;
@@ -412,7 +412,7 @@ void api_tokens_reset_all(ApiTokens* tokens) {
         free(tokens->entries);
         tokens->entries = NULL;
         tokens->entry_count = 0;
-        tokens->is_dirty = true;
+        tokens->is_dirty = !api_tokens_dump(tokens, TOKEN_LIST_PATH);
     }
 
     api_tokens_unlock(tokens);
