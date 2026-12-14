@@ -139,6 +139,7 @@ Notable options:
 - `SIL_TARGET_HW` (default `65`) — Si917 hardware variant for the combined dist build.
 - `DEBUG` (default `1`) — enable a debug build.
 - `COMPACT` (default `0`) — optimize for size.
+- `JS_DEBUG` (default `0`) — enable JerryScript assertions. Disabled by default due to performance overhead, enable if debugging JS memory corruption bugs.
 - `DIST_SUFFIX` — suffix for binaries produced by `dist` targets (default `local`).
 - `FIRMWARE_APP_SET` — name of the application set to build, selected from the `FIRMWARE_APPS` map (for example, `unit_tests` or `recovery`).
 - `DEBUG_INTERFACE` — SWD probe type (`auto`, `stlink`, `cmsis-dap`).
