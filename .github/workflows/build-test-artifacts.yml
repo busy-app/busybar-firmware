@@ -101,7 +101,7 @@ jobs:
               if: ${{ !github.event.pull_request.head.repo.fork && steps.build-fw.outcome == 'success' }}
               run: |
                   ZIP_PATH="${{ steps.zip.outputs.zip_path }}"
-                  curl --fail -L -H "Token: ${{ secrets.INDEXER_TOKEN }}" \
+                  curl --fail-with-body -L -H "Token: ${{ secrets.INDEXER_TOKEN }}" \
                       -F "branch=${BRANCH_NAME}" \
                       -F "version_token=${COMMIT_SHA}" \
                       -F "files=@${ZIP_PATH}" \
@@ -111,7 +111,7 @@ jobs:
               if: ${{ !github.event.pull_request.head.repo.fork && steps.build-fw.outcome == 'success' }}
               run: |
                   ZIP_PATH="${{ steps.zip.outputs.zip_path }}"
-                  curl --fail -L -H "Token: ${{ secrets.UPDATE_INDEXER_DEV_TOKEN }}" \
+                  curl --fail-with-body -L -H "Token: ${{ secrets.UPDATE_INDEXER_DEV_TOKEN }}" \
                       -F "branch=${BRANCH_NAME}" \
                       -F "version_token=${COMMIT_SHA}" \
                       -F "files=@${ZIP_PATH}" \
