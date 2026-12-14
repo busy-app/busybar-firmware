@@ -613,7 +613,9 @@ paths:
 schemas:
   AppId:
     type: string
-    pattern: "^[a-z0-9_\\-][a-z0-9_\\-.]{0,31}$"
+    minLength: 5
+    maxLength: 63
+    pattern: "^[a-z0-9_-]+(\\.[a-z0-9_-]+){2,}$"
     description: JavaScript application id
     example: "com.author.example-app"
 
