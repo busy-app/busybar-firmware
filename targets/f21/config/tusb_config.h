@@ -113,9 +113,16 @@ extern "C" {
 
 #define CFG_TUSB_DEBUG_PRINTF usb_srv_log
 
-#define TU_ASSERT_1(_cond)       furi_assert(_cond)
-#define TU_ASSERT_2(_cond, _ret) furi_assert(_cond)
-#define TU_ASSERT(...)           TU_GET_3RD_ARG(__VA_ARGS__, TU_ASSERT_2, TU_ASSERT_1, _dummy)(__VA_ARGS__)
+#define TU_ASSERT_2(_cond, _ret)                    \
+    do {                                            \
+        if(!(_cond)) {                              \
+            furi_assert(false, "TU_ASSERT failed"); \
+            return _ret;                            \
+        }                                           \
+    } while(0)
+
+#define TU_ASSERT_1(_cond) TU_ASSERT_2(_cond, false)
+#define TU_ASSERT(...)     TU_GET_3RD_ARG(__VA_ARGS__, TU_ASSERT_2, TU_ASSERT_1, _dummy)(__VA_ARGS__)
 
 #ifdef __cplusplus
 }
