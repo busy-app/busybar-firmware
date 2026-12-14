@@ -15,6 +15,15 @@ extern "C" {
 typedef struct LowPower LowPower;
 
 /**
+ * @brief LowPower API call status.
+ */
+typedef enum {
+    LowPowerStatusOk, /**< Operation was completed successfully */
+    LowPowerStatusTimeout, /**< Operation was taking too long */
+    LowPowerStatusMax, /**< Special value for bounds checking */
+} LowPowerStatus;
+
+/**
  * @brief Lock low power mode entry.
  *
  * @param[in] instance LowPower service instance
@@ -35,16 +44,18 @@ void low_power_unlock(LowPower* instance);
  * 
  * @param[in] instance LowPower service instance
  * @param[out] settings Sleep settings structure
+ * @returns @c LowPowerStatusOk on success, any other LowPowerStatus on failure
  */
-void low_power_get_sleep_settings(LowPower* instance, LowPowerSleepSettings* settings);
+LowPowerStatus low_power_get_sleep_settings(LowPower* instance, LowPowerSleepSettings* settings);
 
 /**
  * @brief Set the sleep settings
  * 
  * @param[in] instance LowPower service instance
  * @param[in] settings Sleep settings structure
+ * @returns @c LowPowerStatusOk on success, any other LowPowerStatus on failure
  */
-void low_power_set_sleep_settings(LowPower* instance, LowPowerSleepSettings* settings);
+LowPowerStatus low_power_set_sleep_settings(LowPower* instance, LowPowerSleepSettings* settings);
 
 #ifdef __cplusplus
 }

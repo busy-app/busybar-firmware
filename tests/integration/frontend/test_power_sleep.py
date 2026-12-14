@@ -60,9 +60,9 @@ def test_get_sleep_settings(power_api):
         SleepSettings(sleep="after_holdoff", sleep_holdoff=0),
         SleepSettings(sleep="after_holdoff", sleep_holdoff=30000),
         SleepSettings(sleep="after_holdoff", sleep_holdoff=60000),
-        SleepSettings(sleep="after_holdoff", sleep_holdoff=86400000),
+        SleepSettings(sleep="after_holdoff", sleep_holdoff=14400000),
     ],
-    ids=["never", "zero-holdoff", "30-seconds", "60-seconds", "24-hours"],
+    ids=["never", "zero-holdoff", "30-seconds", "60-seconds", "4-hours"],
 )
 def test_sleep_settings_round_trip(power_api, sleep_settings_guard, settings):
     with allure.step("Set the policy and verify readback"):
@@ -104,6 +104,8 @@ def test_sleep_settings_transitions(power_api, sleep_settings_guard):
         {"sleep": "after_holdoff", "sleep_holdoff": []},
         {"sleep": "after_holdoff", "sleep_holdoff": {}},
         {"sleep": "after_holdoff", "sleep_holdoff": -1},
+        {"sleep": "after_holdoff", "sleep_holdoff": 14400001},
+        {"sleep": "after_holdoff", "sleep_holdoff": 10**309},
     ],
     ids=[
         "missing-mode",
@@ -120,6 +122,8 @@ def test_sleep_settings_transitions(power_api, sleep_settings_guard):
         "array-holdoff",
         "object-holdoff",
         "negative-holdoff",
+        "too-large-holdoff",
+        "infinite-holdoff",
     ],
 )
 def test_invalid_sleep_settings(

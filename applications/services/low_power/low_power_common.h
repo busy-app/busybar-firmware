@@ -10,6 +10,9 @@
 extern "C" {
 #endif
 
+/** Maximum sleep holdoff duration, in milliseconds (4 hours) */
+#define LOW_POWER_SLEEP_HOLDOFF_MAX_MS (4UL * 60UL * 60UL * 1000UL)
+
 /**
  * @brief Low-power sleep mode
  */

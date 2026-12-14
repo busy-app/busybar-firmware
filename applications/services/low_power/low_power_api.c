@@ -2,25 +2,34 @@
 
 #define API_QUEUE_TIMEOUT_MS (1000)
 
-static void
+static LowPowerStatus
     low_power_api_send_message(LowPower* instance, LowPowerApiMessage* message, bool nonblocking) {
-    if(nonblocking) {
-        message->api_lock = NULL;
-    } else {
-        message->api_lock = api_lock_alloc_locked();
-    }
+    LowPowerStatus status;
 
-    const FuriStatus status = furi_message_queue_put(
+    message->api_lock = nonblocking ? NULL : api_lock_alloc_locked();
+
+    const FuriStatus queue_status = furi_message_queue_put(
         instance->api_queue, message, furi_ms_to_ticks(API_QUEUE_TIMEOUT_MS));
 
-    if(status != FuriStatusOk) {
-        furi_check(status == FuriStatusErrorTimeout);
+    if(queue_status == FuriStatusOk) {
+        if(message->api_lock) {
+            api_lock_wait_unlock_and_free(message->api_lock);
+        }
+
+        status = LowPowerStatusOk;
+
+    } else {
+        furi_check(queue_status == FuriStatusErrorTimeout);
         FURI_LOG_E(TAG, "Service is not responding, dropping request");
+
+        if(message->api_lock) {
+            api_lock_free(message->api_lock);
+        }
+
+        status = LowPowerStatusTimeout;
     }
 
-    if(!nonblocking) {
-        api_lock_wait_unlock_and_free(message->api_lock);
-    }
+    return status;
 }
 
 void low_power_lock_specific(LowPower* instance, LowPowerLockSelect select, bool nonblocking) {
@@ -52,20 +61,20 @@ void low_power_unlock(LowPower* instance) {
         instance, LowPowerLockSelectSleep | LowPowerLockSelectStandby, false);
 }
 
-void low_power_get_sleep_settings(LowPower* instance, LowPowerSleepSettings* settings) {
+LowPowerStatus low_power_get_sleep_settings(LowPower* instance, LowPowerSleepSettings* settings) {
     furi_check(instance);
     LowPowerApiMessage message = {
         .type = LowPowerApiMessageTypeGetSleepSettings,
         .sleep_settings = settings,
     };
-    low_power_api_send_message(instance, &message, false);
+    return low_power_api_send_message(instance, &message, false);
 }
 
-void low_power_set_sleep_settings(LowPower* instance, LowPowerSleepSettings* settings) {
+LowPowerStatus low_power_set_sleep_settings(LowPower* instance, LowPowerSleepSettings* settings) {
     furi_check(instance);
     LowPowerApiMessage message = {
         .type = LowPowerApiMessageTypeSetSleepSettings,
         .sleep_settings = settings,
     };
-    low_power_api_send_message(instance, &message, false);
+    return low_power_api_send_message(instance, &message, false);
 }

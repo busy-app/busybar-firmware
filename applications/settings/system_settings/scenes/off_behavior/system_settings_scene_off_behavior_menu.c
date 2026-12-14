@@ -12,7 +12,7 @@
 
 #define DELAY_MIN_MINUTES                  5
 #define DELAY_MIN_MINUTES_IF_DEBUG_ENABLED 0
-#define DELAY_MAX_MINUTES                  (4 * 60)
+#define DELAY_MAX_MINUTES                  MS_TO_MIN(LOW_POWER_SLEEP_HOLDOFF_MAX_MS)
 #define DELAY_STEP_MINUTES                 5
 
 typedef enum {
@@ -129,7 +129,10 @@ static void system_settings_scene_off_behavior_menu_on_enter(void* context) {
     SystemSettingsSceneOffBehaviorMenu* data =
         scene_manager_get_scene_data(instance->scene_manager, SceneIdOffBehavior);
 
-    low_power_get_sleep_settings(instance->low_power, &data->settings);
+    if(low_power_get_sleep_settings(instance->low_power, &data->settings) != LowPowerStatusOk) {
+        memset(&data->settings, 0, sizeof(data->settings));
+        FURI_LOG_E(TAG, "Failed to get sleep settings");
+    }
 
     with_gui(instance->gui, {
         data->front_container.list = smenu_alloc(instance->front_scene_window, true);
@@ -175,7 +178,10 @@ static bool system_settings_scene_off_behavior_menu_on_event(
             scene_manager_get_scene_data(instance->scene_manager, SceneIdOffBehavior);
 
         if(custom_event == SceneEventModeChanged || custom_event == SceneEventDelayChanged) {
-            low_power_set_sleep_settings(instance->low_power, &data->settings);
+            if(low_power_set_sleep_settings(instance->low_power, &data->settings) !=
+               LowPowerStatusOk) {
+                FURI_LOG_E(TAG, "Failed to set sleep settings");
+            }
         } else if(custom_event == SceneEventLearnMore) {
             scene_manager_next_scene(instance->scene_manager, SceneIdOffBehaviorInformation);
         }
