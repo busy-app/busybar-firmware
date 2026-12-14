@@ -1,3 +1,5 @@
+#include "supervisor_backend_i.h"
+
 #include <furi.h>
 
 #include <furi_hal_random.h>
@@ -5,8 +7,6 @@
 #include <furi_hal_crypto_storage.h>
 
 #include <wifi/wifi.h>
-
-#define TAG "Supervisor"
 
 #define SUPERVISOR_POLL_PERIOD_MS     (1000)
 #define SUPERVISOR_COOLDOWN_PERIOD_MS (10000)
@@ -94,11 +94,18 @@ static void supervisor_poll_timer_callback(void* context) {
     }
 
     if(error_count_increment > 0) {
+        // A snapshot at the start of a failure streak and another before the crash tell a stalled
+        // M4 side (nothing moves between them) from a slow NWP (queues keep draining)
+        if(instance->error_count == 0) {
+            supervisor_nwp_diagnostics_log();
+        }
+
         instance->error_count += error_count_increment;
         furi_event_loop_timer_start(instance->cooldown_timer, SUPERVISOR_COOLDOWN_PERIOD_MS);
     }
 
     if(instance->error_count > SUPERVISOR_ERROR_THRESHOLD) {
+        supervisor_nwp_diagnostics_log();
         furi_crash("Error threshold exceeded");
     }
 }
