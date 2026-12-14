@@ -167,26 +167,24 @@ static bool system_settings_scene_off_behavior_menu_on_event(
     SystemSettings* instance = context;
 
     bool consumed = false;
+
     if(event->type == SceneManagerEventTypeCustom) {
+        const uint32_t custom_event = event->event;
+
         SystemSettingsSceneOffBehaviorMenu* data =
             scene_manager_get_scene_data(instance->scene_manager, SceneIdOffBehavior);
 
-        switch(event->event) {
-        case SceneEventModeChanged:
-        case SceneEventDelayChanged:
+        if(custom_event == SceneEventModeChanged || custom_event == SceneEventDelayChanged) {
             low_power_set_sleep_settings(instance->low_power, &data->settings);
-            consumed = true;
-            break;
-
-        case SceneEventLearnMore:
+        } else if(custom_event == SceneEventLearnMore) {
             scene_manager_next_scene(instance->scene_manager, SceneIdOffBehaviorInformation);
-            break;
-
-        default:
-            break;
         }
+
+        consumed = true;
+
     } else if(event->type == SceneManagerEventTypeBack) {
-        desktop_replace_current_app(instance->desktop, MAIN_SETTINGS_APP, THIS_SETTINGS_APP);
+        system_settings_pop_location(instance);
+        consumed = scene_manager_previous_scene(instance->scene_manager);
     }
 
     return consumed;
