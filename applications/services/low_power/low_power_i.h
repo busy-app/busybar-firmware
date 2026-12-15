@@ -7,11 +7,13 @@
 
 #include <toolbox/api_lock.h>
 
+#include <stdatomic.h>
+
 #include "settings/settings.h"
 
 #define TAG "LowPower"
 
-#define API_QUEUE_SIZE         (2)
+#define API_QUEUE_SIZE         (8)
 #define SETTINGS_SAVE_DELAY_MS (5000)
 
 typedef enum {
@@ -23,15 +25,13 @@ typedef enum {
 } LowPowerApiMessageType;
 
 typedef enum {
-    LowPowerLockSelectStandby = (1 << 0),
-    LowPowerLockSelectSleep = (1 << 1),
-} LowPowerLockSelect;
+    LowPowerCustomEventUsbStateChanged = (1 << 0),
+} LowPowerCustomEvent;
 
 typedef struct {
     LowPowerApiMessageType type;
     FuriApiLock api_lock;
     union {
-        LowPowerLockSelect lock_select;
         LowPowerSleepSettings* sleep_settings;
     };
 } LowPowerApiMessage;
@@ -49,12 +49,9 @@ struct LowPower {
 
     bool settings_dirty;
     LowPowerSettings settings;
-    uint32_t standby_lock_count;
-    uint32_t sleep_lock_count;
-
-    // Accessed from one particular external thread without locking. Do not use from main thread.
-    bool was_usb_connected;
+    uint32_t lock_count;
+    bool is_sleep_locked;
+    uint32_t holdoff_start_tick;
+    // Written from the Power service thread
+    atomic_bool is_usb_connected;
 };
-
-void low_power_lock_specific(LowPower* instance, LowPowerLockSelect select, bool nonblocking);
-void low_power_unlock_specific(LowPower* instance, LowPowerLockSelect select, bool nonblocking);

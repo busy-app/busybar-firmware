@@ -12,6 +12,7 @@ extern "C" {
 
 #define RECORD_LOW_POWER "low_power"
 
+/** LowPower service opaque type. */
 typedef struct LowPower LowPower;
 
 /**
@@ -24,16 +25,32 @@ typedef enum {
 } LowPowerStatus;
 
 /**
- * @brief Lock low power mode entry.
+ * @brief Prevent the system from entering low power mode.
+ *
+ * Calling this function increases the lock count. Lock count > 0
+ * prevents the system from entering the low power mode.
+ *
+ * This function is asynchronous. It will return as soon as the
+ * lock request has been successfully enqueued or the timeout has expired.
+ *
+ * @warning If the timeout expires (e.g. service is not responding),
+ *          the request will be dropped and an error will be logged.
  *
  * @param[in] instance LowPower service instance
  */
 void low_power_lock(LowPower* instance);
 
 /**
- * @brief Unlock low power mode entry. If nobody else is locking entry either,
- * wait for the holdoff period to pass (see
- * @c low_power_set_sleep_holdoff_duration) and enter low power mode.
+ * @brief Allow the system to enter low power mode.
+ *
+ * Calling this function decreases the lock count. Lock count == 0
+ * allows the system to enter the low power mode.
+ *
+ * This function is asynchronous. It will return as soon as the
+ * lock request has been successfully enqueued or the timeout has expired.
+ *
+ * @warning If the timeout expires (e.g. service is not responding),
+ *          the request will be dropped and an error will be logged.
  *
  * @param[in] instance LowPower service instance
  */
