@@ -13,6 +13,37 @@ extern "C" {
 void furi_hal_power_reset(void);
 
 /**
+ * @brief Resets the whole chip (both M4 and NWP) and requests deep sleep on the next boot.
+ *
+ * The reset drops all connections and pending NWP commands, so no prior
+ * deinitialisation is needed.
+ *
+ * The request is stored in a register that survives the reset. The startup code must
+ * consume it using `furi_hal_power_take_deep_sleep_request()`.
+ */
+FURI_NORETURN void furi_hal_power_reset_to_deep_sleep(void);
+
+/**
+ * @brief Checks whether deep sleep was requested before the reset and clears the request.
+ *
+ * @returns @c true if the system must go to deep sleep instead of starting up,
+ *          @c false otherwise (always the case on subsequent calls)
+ */
+bool furi_hal_power_take_deep_sleep_request(void);
+
+/**
+ * @brief Starts the NWP with the sole purpose of putting it to sleep.
+ *
+ * The NWP only accepts sleep requests after having been initialised.
+ *
+ * @warning Must not be used if any services are running. After calling this function, the only
+ *          valid options are `furi_hal_power_deep_sleep()` and `furi_hal_power_reset()`.
+ *
+ * @returns @c true on success, @c false otherwise
+ */
+bool furi_hal_power_init_nwp_for_deep_sleep(void);
+
+/**
  * @brief Clears the list of wakeup sources.
  * 
  * Call this function prior to others in the `sleep_wakeup_*` family.

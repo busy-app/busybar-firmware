@@ -244,9 +244,6 @@ bool ble_device_stop(BleDevice* instance) {
         result = ble_device_disconnect(instance);
         instance->state = result ? BleDeviceStateStopping : BleDeviceStateError;
         result = false;
-    } else if(instance->state == BleDeviceStateStopping && instance->connection) {
-        // Repeated stop request: the link is still up until the disconnect event arrives
-        result = false;
     } else {
         ble_device_stop_advertise(instance);
         instance->state = BleDeviceStateIdle;

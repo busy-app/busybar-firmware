@@ -11,7 +11,6 @@ App(
         "ble.c",
         "ble_system_command.c",
         "ble_system_command_917.c",
-        "ble_power_917.c",
         "ble_command_engine.c",
         "worker/*.c",
         "worker/_nwp_callbacks/*.c",

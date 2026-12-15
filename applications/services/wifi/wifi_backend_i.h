@@ -11,14 +11,11 @@
 #include <network/network.h>
 #include <power/power_service_917/power.h>
 
-#include <toolbox/api_lock.h>
-
 #define TAG "Wifi"
 
 typedef enum {
     WifiEventTypeScanFinished,
     WifiEventTypeModuleStats,
-    WifiEventTypeSleepRequested,
     WifiEventTypeMax,
 } WifiEventType;
 
@@ -32,15 +29,10 @@ typedef struct {
 } WifiModuleStatsEvent;
 
 typedef struct {
-    FuriApiLock request_ack;
-} WifiSleepRequestedEvent;
-
-typedef struct {
     WifiEventType type;
     union {
         WifiScanFinishedEvent scan_finished;
         WifiModuleStatsEvent module_stats;
-        WifiSleepRequestedEvent sleep_requested;
     };
 } WifiEvent;
 
@@ -59,7 +51,6 @@ struct Wifi {
     uint32_t rx_drop_count;
     WifiBackendState state;
     bool is_scan_in_progress;
-    bool is_sleep_requested;
 };
 
 void wifi_net_tcpip_init(Wifi* instance, sl_mac_address_t* mac_addr);

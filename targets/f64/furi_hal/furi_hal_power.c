@@ -2,6 +2,10 @@
 #include "furi_hal_cortex.h"
 #include "furi_hal_qspi_flash.h"
 
+#include <wifi_config.h>
+
+#include <sl_wifi.h>
+#include <sl_wifi_callback_framework.h>
 #include <sli_wifi_power_profile.h>
 #include <sli_hal_si91x.h>
 #include <si91x_device.h>
@@ -10,9 +14,67 @@
 #include <rsi_rom_clks.h>
 #include <sli_si91x_power_manager.h>
 #include <sli_si91x_clock_manager.h>
+#include <sl_si91x_hal_soc_soft_reset.h>
+
+#define TAG "FuriHalPower"
+
+/* Keys are fixed by silicon, see sl_si91x_secure_storage.c */
+#define STORAGE_UNLOCK_KEY (0x91437B2BUL)
+#define STORAGE_LOCK_KEY   (0xCCCCCCCCUL)
+
+#define DEEP_SLEEP_REQUEST_MAGIC (0x50454C53UL)
+
+/* These make the NWP signal on ULP GPIO 1, which is the U5 wakeup line */
+#define NWP_WAKEUP_INDICATION_FEATURES \
+    (SL_SI91X_FEAT_ULP_GPIO_BASED_HANDSHAKE | SL_SI91X_FEAT_DEV_TO_HOST_ULP_GPIO_1)
 
 void furi_hal_power_reset(void) {
     furi_hal_cortex_system_reset();
+}
+
+/* Storage register 2 survives system reset. Registers 0 and 1 must not be used: they are
+ * the same as M4_BBFF_STORAGE1 and 2, which belong to the bootloader and the SDK. */
+static void furi_hal_power_write_deep_sleep_request(uint32_t value) {
+    RSI_PS_NpssPeriPowerUp(SLPSS_PWRGATE_ULP_MCUSTORE2);
+    MCU_SECURE_STORAGE->MCU_STORAGE_WRITE_KEY = STORAGE_UNLOCK_KEY;
+    __DSB();
+    MCU_SECURE_STORAGE->MCU_STORAGE_REG2 = value;
+    __DSB();
+    MCU_SECURE_STORAGE->MCU_STORAGE_WRITE_KEY = STORAGE_LOCK_KEY;
+    __DSB();
+}
+
+void furi_hal_power_reset_to_deep_sleep(void) {
+    furi_hal_power_write_deep_sleep_request(DEEP_SLEEP_REQUEST_MAGIC);
+    furi_check(MCU_SECURE_STORAGE->MCU_STORAGE_REG2 == DEEP_SLEEP_REQUEST_MAGIC);
+
+    /* Unlike a plain NVIC_SystemReset(), documented to reset the NWP as well */
+    sl_si91x_soc_nvic_reset();
+    furi_crash("failed to reset");
+}
+
+bool furi_hal_power_take_deep_sleep_request(void) {
+    const bool is_requested = (MCU_SECURE_STORAGE->MCU_STORAGE_REG2 == DEEP_SLEEP_REQUEST_MAGIC);
+
+    if(is_requested) {
+        furi_hal_power_write_deep_sleep_request(0);
+    }
+
+    return is_requested;
+}
+
+bool furi_hal_power_init_nwp_for_deep_sleep(void) {
+    sl_wifi_device_configuration_t config = wifi_config_client;
+    config.boot_config.feature_bit_map &= ~NWP_WAKEUP_INDICATION_FEATURES;
+
+    const sl_status_t status = sl_wifi_init(&config, NULL, sl_wifi_default_event_handler);
+    const bool success = (status == SL_STATUS_OK);
+
+    if(!success) {
+        FURI_LOG_E(TAG, "Failed to initialise NWP: 0x%lX", status);
+    }
+
+    return success;
 }
 
 #define ALL_WAKEUP_SOURCES                                                                   \
@@ -52,8 +114,8 @@ static void furi_hal_power_trigger_nwp_sleep(void) {
     sl_bt_performance_profile_t bt_profile = {
         .profile = SL_WIFI_SYSTEM_DEEP_SLEEP_WITHOUT_RAM_RETENTION};
 
-    /* The NWP fails to sleep if it receives any other requests after the sleep request */
-    sli_hal_si91x_close_tx_gate_for_deep_sleep();
+    /* The M4 stalls on its way to sleep if the NWP falls asleep first */
+    sli_hal_si91x_hold_nwp_awake_until_sleep();
 
     sl_status_t status = sli_wifi_send_power_save_request(&wifi_profile, &bt_profile);
     if(status != SL_STATUS_OK) {
