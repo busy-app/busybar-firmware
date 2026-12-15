@@ -133,7 +133,7 @@ void furi_hal_power_deep_sleep(void) {
     LL_PWR_SetPowerMode(LL_PWR_STANDBY_MODE);
 
     SysTick->CTRL = DISABLE;
-    NVIC_ClearPendingIRQ(SysTick_IRQn);
+    SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk;
 
     __disable_irq();
 

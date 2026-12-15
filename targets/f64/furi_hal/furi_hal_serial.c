@@ -461,7 +461,7 @@ size_t furi_hal_serial_tx(
 
 static bool furi_hal_serial_is_tx_complete(void* context) {
     const USART0_Type* periph = context;
-    return periph->USR_b.TFE;
+    return periph->LSR_b.TEMT;
 }
 
 bool furi_hal_serial_tx_wait_complete(FuriHalSerialHandle* handle, uint32_t timeout) {
