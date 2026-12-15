@@ -38,6 +38,29 @@
 
 #define SCAN_MAX_RESULTS_SIZE (sizeof(sl_wifi_extended_scan_result_t) * SCAN_MAX_RESULTS)
 
+typedef enum {
+    WifiEventTypeScanFinished,
+    WifiEventTypeModuleStats,
+    WifiEventTypeMax,
+} WifiEventType;
+
+typedef struct {
+    sl_status_t status;
+} WifiScanFinishedEvent;
+
+typedef struct {
+    uint8_t state_code;
+    uint8_t reason_code;
+} WifiModuleStatsEvent;
+
+typedef struct {
+    WifiEventType type;
+    union {
+        WifiScanFinishedEvent scan_finished;
+        WifiModuleStatsEvent module_stats;
+    };
+} WifiEvent;
+
 typedef sl_status_t (
     *WifiRequestHandler)(Wifi* instance, const WifiRequest* request, WifiResponse* response);
 
@@ -155,7 +178,7 @@ static sl_status_t
     if(status != SL_STATUS_IN_PROGRESS) {
         FURI_LOG_E(TAG, "Failed to initiate scan: %lX", status);
     } else {
-        instance->is_scan_in_progress = true;
+        instance->scan_in_progress = true;
     }
 
     return status;
@@ -304,12 +327,12 @@ static sl_status_t wifi_get_stored_scan_results(WifiScanResults* results_out) {
 }
 
 static void wifi_scan_finished_event_handler(Wifi* instance, const WifiScanFinishedEvent* event) {
-    if(!instance->is_scan_in_progress) {
+    if(!instance->scan_in_progress) {
         FURI_LOG_W(TAG, "BUG: Unexpected scan response from NWP");
         return;
     }
 
-    instance->is_scan_in_progress = false;
+    instance->scan_in_progress = false;
 
     WifiResponse response = {
         .type = WifiRequestTypeScan,
@@ -573,6 +596,12 @@ static sl_status_t wifi_init_driver(Wifi* instance) {
     sl_status_t status;
 
     do {
+        status = sl_net_init(SL_NET_WIFI_CLIENT_INTERFACE, &wifi_config_client, NULL, NULL);
+
+        if(status != SL_STATUS_OK) {
+            break;
+        }
+
         static const sl_wifi_advanced_client_configuration_t adv_cfg = {
             .max_retry_attempts =
                 UINT32_MAX, // Try reconnecting indefinitely if connection was lost
@@ -646,9 +675,6 @@ static Wifi* wifi_alloc(void) {
         intercom, IntercomChannelIdWifiControl, wifi_intercom_rx_callback, instance);
     instance->intercom_ch_data = intercom_channel_open(
         intercom, IntercomChannelIdWifiData, wifi_net_intercom_rx_callback, instance);
-
-    // Wait until the NWP is ready to use
-    furi_record_open(RECORD_POWER);
 
     const sl_status_t status = wifi_init_driver(instance);
 

@@ -9,32 +9,8 @@
 #include <furi.h>
 #include <intercom/intercom.h>
 #include <network/network.h>
-#include <power/power_service_917/power.h>
 
 #define TAG "Wifi"
-
-typedef enum {
-    WifiEventTypeScanFinished,
-    WifiEventTypeModuleStats,
-    WifiEventTypeMax,
-} WifiEventType;
-
-typedef struct {
-    sl_status_t status;
-} WifiScanFinishedEvent;
-
-typedef struct {
-    uint8_t state_code;
-    uint8_t reason_code;
-} WifiModuleStatsEvent;
-
-typedef struct {
-    WifiEventType type;
-    union {
-        WifiScanFinishedEvent scan_finished;
-        WifiModuleStatsEvent module_stats;
-    };
-} WifiEvent;
 
 struct Wifi {
     FuriEventLoop* event_loop;
@@ -50,7 +26,7 @@ struct Wifi {
     uint32_t tx_drop_count;
     uint32_t rx_drop_count;
     WifiBackendState state;
-    bool is_scan_in_progress;
+    bool scan_in_progress;
 };
 
 void wifi_net_tcpip_init(Wifi* instance, sl_mac_address_t* mac_addr);
