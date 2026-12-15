@@ -64,7 +64,8 @@ static void system_settings_scene_main_on_enter(void* context) {
 
         data->back_menu = submenu_alloc(instance->back_scene_window);
         submenu_add_item(data->back_menu, "Power", NULL, SceneEventPower, NULL, instance);
-        submenu_add_item(data->back_menu, "OFF behavior", NULL, SceneEventDebug, NULL, instance);
+        submenu_add_item(
+            data->back_menu, "OFF behavior", NULL, SceneEventOffBehavior, NULL, instance);
         submenu_add_item(data->back_menu, "Debug", NULL, SceneEventDebug, NULL, instance);
         submenu_add_item(
             data->back_menu, "Factory reset", NULL, SceneEventFactoryReset, NULL, instance);
