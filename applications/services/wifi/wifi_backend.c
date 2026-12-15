@@ -454,6 +454,18 @@ static void wifi_sleep_requested_handler(Wifi* instance, const WifiSleepRequeste
     api_lock_unlock(event->request_ack);
 }
 
+static void wifi_log_dropped_event(const WifiEvent* event) {
+    if(event->type == WifiEventTypeModuleStats) {
+        FURI_LOG_D(
+            TAG,
+            "Sleep requested, dropping module state: 0x%hhX, reason: 0x%hhX",
+            event->module_stats.state_code,
+            event->module_stats.reason_code);
+    } else {
+        FURI_LOG_D(TAG, "Sleep requested, dropping event %d", event->type);
+    }
+}
+
 static void wifi_event_queue_callback(FuriEventLoopObject* object, void* context) {
     furi_assert(context);
 
@@ -467,7 +479,7 @@ static void wifi_event_queue_callback(FuriEventLoopObject* object, void* context
         if(event_type == WifiEventTypeSleepRequested) {
             wifi_sleep_requested_handler(instance, &event.sleep_requested);
         } else if(instance->is_sleep_requested) {
-            FURI_LOG_D(TAG, "Sleep requested, dropping event %d", event_type);
+            wifi_log_dropped_event(&event);
         } else if(event_type == WifiEventTypeScanFinished) {
             wifi_scan_finished_event_handler(instance, &event.scan_finished);
         } else if(event_type == WifiEventTypeModuleStats) {
