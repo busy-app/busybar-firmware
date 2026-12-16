@@ -6,6 +6,7 @@ struct AnimPlayer {
     lv_obj_t* canvas;
     uint8_t* canvas_buf;
     size_t canvas_w, canvas_h;
+    bool is_frame_loaded;
 
     lv_timer_t* timer;
 

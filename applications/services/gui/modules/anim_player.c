@@ -43,7 +43,12 @@ static void anim_player_timer_cb(lv_timer_t* timer) {
     furi_check(instance);
     furi_check(instance->file);
 
+    if(instance->is_frame_loaded && !lv_obj_is_visible(TO_LV_OBJ(instance))) {
+        return;
+    }
+
     AnimFileFrameInfo info = anim_file_frame(instance->file);
+    instance->is_frame_loaded = true;
 
     if(info.flags & AnimFileFrameFlagError) {
         FURI_LOG_E(TAG, "Failed to play file: %s", instance->file_path);
@@ -76,6 +81,7 @@ static void anim_player_resize_canvas(AnimPlayer* player, size_t width, size_t h
     player->canvas_buf = realloc(player->canvas_buf, buffer_size);
     player->canvas_w = width;
     player->canvas_h = height;
+    player->is_frame_loaded = false;
     anim_file_set_out_buf(player->file, width, height, player->canvas_buf);
 
     lv_canvas_set_buffer(
