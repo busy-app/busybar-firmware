@@ -22,6 +22,7 @@ env.Append(
         Dir(f"{MCU_INCDIR}/core/common/inc").rdir(),
         Dir(f"{MCU_INCDIR}/core/config").rdir(),
         Dir(f"{MCU_INCDIR}/drivers/systemlevel/inc").rdir(),
+        Dir(f"{MCU_INCDIR}/hal/inc").rdir(),
         Dir(f"{MCU_INCDIR}/drivers/unified_api/inc").rdir(),
         Dir(f"{MCU_INCDIR}/drivers/unified_api/config").rdir(),
         Dir(f"{MCU_INCDIR}/drivers/service/clock_manager/inc").rdir(),
@@ -125,6 +126,7 @@ sources = [
     f"{MCU_DIR}/drivers/service/power_manager/src/sl_si91x_power_manager.c",
     f"{MCU_DIR}/drivers/service/power_manager/src/sli_si91x_power_manager.c",
     f"{MCU_DIR}/drivers/systemlevel/src/rsi_time_period.c",
+    f"{MCU_DIR}/hal/src/sl_si91x_hal_soc_soft_reset.c",
     # SDK Wifi Silabs
     f"{WISECONNECT_DIR}/common/src/sl_utility.c",
     f"{WISECONNECT_DIR}/protocol/wifi/src/si91x/sl_wifi.c",

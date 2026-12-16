@@ -4,6 +4,8 @@
 
 #include <toolbox/value_index.h>
 
+#include <math.h>
+
 #define TAG "HttpPower"
 
 static bool api_power_sleep_get(
@@ -20,8 +22,13 @@ static bool api_power_sleep_get(
 
     LowPowerSleepSettings settings;
     LowPower* low_power = furi_record_open(RECORD_LOW_POWER);
-    low_power_get_sleep_settings(low_power, &settings);
+    const LowPowerStatus status = low_power_get_sleep_settings(low_power, &settings);
     furi_record_close(RECORD_LOW_POWER);
+
+    if(status != LowPowerStatusOk) {
+        MG_REPLY_SERVICE_UNAVAILABLE(conn);
+        return true;
+    }
 
     if(settings.mode == LowPowerModeDisabled) {
         MG_REPLY_OK_BODY(conn, "{\"sleep\":\"never\"}\n");
@@ -46,7 +53,8 @@ static bool api_power_sleep_set(
 
     if(!IS_HTTP_ENDPOINT(path)) return false;
 
-    bool success = false;
+    LowPowerStatus status = LowPowerStatusMax;
+
     do {
         char* mode_str = mg_json_get_str(msg->body, "$.sleep");
         if(!mode_str) break;
@@ -64,7 +72,10 @@ static bool api_power_sleep_set(
         if(!mg_json_get_num(msg->body, "$.sleep_holdoff", &holdoff_double)) {
             if(mode == LowPowerModeSleepAfterHoldoff) break;
         }
-        if(holdoff_double < 0) break;
+        if(!isfinite(holdoff_double) || (holdoff_double < 0) ||
+           (holdoff_double > LOW_POWER_SLEEP_HOLDOFF_MAX_MS)) {
+            break;
+        }
 
         LowPowerSleepSettings settings = {
             .mode = mode,
@@ -72,13 +83,14 @@ static bool api_power_sleep_set(
         };
 
         LowPower* low_power = furi_record_open(RECORD_LOW_POWER);
-        low_power_set_sleep_settings(low_power, &settings);
+        status = low_power_set_sleep_settings(low_power, &settings);
         furi_record_close(RECORD_LOW_POWER);
-        success = true;
     } while(0);
 
-    if(success) {
+    if(status == LowPowerStatusOk) {
         MG_REPLY_OK(conn);
+    } else if(status == LowPowerStatusTimeout) {
+        MG_REPLY_SERVICE_UNAVAILABLE(conn);
     } else {
         MG_REPLY_BAD_REQUEST(conn);
     }

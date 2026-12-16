@@ -16,6 +16,16 @@ extern "C" {
  */
 void apps_menu_forget_current_app(void);
 
+/**
+ * @brief Request AppsMenu to remember an application as the most recent one.
+ *
+ * Next time the AppsMenu is run, it will go directly into this application
+ * instead of showing the applications menu.
+ *
+ * @param[in] app_id zero-terminated string containing the ID of the application
+ */
+void apps_menu_set_current_app(const char* app_id);
+
 #ifdef __cplusplus
 }
 #endif

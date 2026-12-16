@@ -2,7 +2,7 @@
 #include "worker/ble_worker.h"
 #include "worker/ble_worker_util.h"
 
-#include "ble_power_917.h"
+#include <power/power_service_917/power.h>
 
 //#define BLE_DEBUG_PRINT_SERVICE_DATA_AFTER_INIT
 
@@ -67,14 +67,9 @@ static bool ble_command_enable_request(BleIntercomFrameGeneric* frame, void* con
     BLE_LOG_D("BleCommandEnable request");
     Ble* instance = context;
 
-    ble_power_subscribe(instance);
-
-    if(instance->is_sleep_requested) {
-        BLE_LOG_W("Sleep requested, not starting");
-        frame->header.data_size = 0;
-        frame->header.result = false;
-        return ble_command_response_process(frame, context);
-    }
+    // Wait until the NWP is ready to use
+    furi_record_open(RECORD_POWER);
+    furi_record_close(RECORD_POWER);
 
     ble_worker_start();
 

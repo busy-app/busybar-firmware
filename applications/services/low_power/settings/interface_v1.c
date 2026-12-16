@@ -6,7 +6,7 @@ static const LowPowerMode default_sleep_mode = LowPowerModeSleepAfterHoldoff;
 static bool
     low_power_v1_is_sleep_holdoff_duration_valid(const SettingProviderSetting* setting, int value) {
     UNUSED(setting);
-    return value >= 0;
+    return (value >= 0) && ((uint32_t)value <= LOW_POWER_SLEEP_HOLDOFF_MAX_MS);
 }
 
 static const char* const low_power_v1_sleep_settings_mode_string_map[LowPowerModeMAX] = {

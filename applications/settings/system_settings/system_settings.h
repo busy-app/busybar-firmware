@@ -20,6 +20,8 @@
 
 #include "scenes/system_settings_scenes.h"
 
+#define TAG "SystemSettings"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
