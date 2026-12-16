@@ -250,6 +250,8 @@ static void js_app_launcher_init_current_app(JsAppLauncher* instance, const char
         }
 
         apps_menu_forget_current_app();
+    } else {
+        apps_menu_set_current_app(instance->js_app_info.manifest.id);
     }
 
     instance->js_app = js_app;
