@@ -236,6 +236,16 @@ static void power_set_charger_enable(Power* power, bool enable) {
     furi_hal_i2c_release(POWER_I2C);
 }
 
+#if defined(POWER_USE_SETTINGS)
+static void power_handle_set_charge_limit(Power* power, int value) {
+    power->settings.charge_limit = value;
+    power_settings_save(&power->settings);
+
+    const bool should_enable_charger = (value == 100) || (power->info.charge < value);
+    power_set_charger_enable(power, should_enable_charger);
+}
+#endif // POWER_USE_SETTINGS
+
 static void power_limit_battery_charge(Power* power) {
     furi_assert(power);
 
@@ -298,9 +308,7 @@ static void power_message_callback(FuriEventLoopObject* object, void* context) {
 
     case PowerMessageTypeSetChargeLimit:
 #if defined(POWER_USE_SETTINGS)
-        power->settings.charge_limit = *(msg.param_int);
-        power_settings_save(&power->settings);
-        power_limit_battery_charge(power);
+        power_handle_set_charge_limit(power, *(msg.param_int));
 #endif
         break;
 
