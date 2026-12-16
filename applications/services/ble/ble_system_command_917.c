@@ -2,6 +2,8 @@
 #include "worker/ble_worker.h"
 #include "worker/ble_worker_util.h"
 
+#include <power/power_service_917/power.h>
+
 //#define BLE_DEBUG_PRINT_SERVICE_DATA_AFTER_INIT
 
 #define TAG "BLE_917"
@@ -64,6 +66,10 @@ static bool ble_command_init_response(BleIntercomFrameGeneric* frame, void* cont
 static bool ble_command_enable_request(BleIntercomFrameGeneric* frame, void* context) {
     BLE_LOG_D("BleCommandEnable request");
     Ble* instance = context;
+
+    // Wait until the NWP is ready to use
+    furi_record_open(RECORD_POWER);
+    furi_record_close(RECORD_POWER);
 
     ble_worker_start();
 
