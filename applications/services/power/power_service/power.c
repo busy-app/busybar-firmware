@@ -202,6 +202,8 @@ static void power_handle_pd_update(Power* power, uint32_t voltage, uint32_t curr
 
 #if defined(SRV_INTERCOM)
 static void power_handle_deep_sleep(Power* power) {
+    power_pubsub_publish(power, PowerEventShutdown);
+
     const PowerIntercomMessage intercom_msg = {
         .type = PowerIntercomMessageTypeDeepSleep,
     };
@@ -218,6 +220,7 @@ static void power_handle_deep_sleep(Power* power) {
 
     } else {
         FURI_LOG_E(TAG, "Failed to initiate deep sleep: 917 unresponsive");
+        furi_hal_power_reset();
     }
 }
 #endif // SRV_INTERCOM
