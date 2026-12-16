@@ -20,11 +20,6 @@ typedef struct {
     uint32_t charge_limit;
 } SystemSettingsSceneChargingMenu;
 
-static const char* limit_options[] = {
-    "80%",
-    "100%",
-};
-
 static void system_settings_scene_charging_menu_limit_changed_callback(SMenuItem* item) {
     furi_assert(item);
 
@@ -32,8 +27,8 @@ static void system_settings_scene_charging_menu_limit_changed_callback(SMenuItem
     SystemSettingsSceneChargingMenu* data =
         scene_manager_get_scene_data(instance->scene_manager, SceneIdChargingMenu);
 
-    bool charge_to_100 = smenu_item_editable_get_value((SMenuItemEditable*)item);
-    data->charge_limit = charge_to_100 ? 100 : 80;
+    bool charge_to_80 = smenu_item_editable_get_value((SMenuItemEditable*)item);
+    data->charge_limit = charge_to_80 ? 80 : 100;
     system_settings_send_custom_event(instance, SceneEventLimitChanged);
 }
 
@@ -50,11 +45,10 @@ static void system_settings_scene_charging_menu_populate_smenu(
     SystemSettingsSceneChargingMenu* data,
     SMenu* menu,
     bool install_handlers) {
-    SMenuItemEditable* limit =
-        smenu_item_editable_selector_alloc((Widget*)menu, limit_options, COUNT_OF(limit_options));
-    bool charge_to_100 = data->charge_limit == 100;
-    smenu_item_editable_set_primary_text(limit, "Charge limit");
-    smenu_item_editable_set_value(limit, charge_to_100);
+    SMenuItemEditable* limit = smenu_item_editable_switch_alloc((Widget*)menu);
+    bool charge_to_80 = data->charge_limit != 100;
+    smenu_item_editable_set_primary_text(limit, "Limit to 80%");
+    smenu_item_editable_set_value(limit, charge_to_80);
     if(install_handlers) {
         smenu_item_set_callback(
             (SMenuItem*)limit, system_settings_scene_charging_menu_limit_changed_callback);
