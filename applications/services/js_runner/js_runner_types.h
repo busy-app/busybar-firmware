@@ -4,6 +4,7 @@
 #include <m-dict.h>
 #include <m-array.h>
 #include <m-list.h>
+#include <m-deque.h>
 #include <stdatomic.h>
 #include <furi/furi.h>
 #include <toolbox/api_lock.h>
@@ -102,7 +103,7 @@ typedef struct JsRunnerOrphaned {
 
 ARRAY_DEF(DeferredList, JsRunnerDeferred, M_POD_OPLIST);
 
-ARRAY_DEF(OrphanedList, JsRunnerOrphaned, M_POD_OPLIST);
+DEQUE_DEF(OrphanedList, JsRunnerOrphaned, M_POD_OPLIST);
 
 typedef struct JsRunnerApp {
     const FuriString* app_id;

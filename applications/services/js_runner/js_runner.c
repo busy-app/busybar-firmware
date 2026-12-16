@@ -1009,10 +1009,11 @@ void js_runner_orphan_object(
 
 static bool js_runner_process_orphans(JsRunnerApp* app) {
     bool result = false;
-    for(size_t i = 0; i != OrphanedList_size(app->orphaned); ++i) {
-        const JsRunnerOrphaned* orphan = OrphanedList_cget(app->orphaned, i);
+    while(!OrphanedList_empty_p(app->orphaned)) {
+        JsRunnerOrphaned orphan;
+        OrphanedList_pop_front(&orphan, app->orphaned);
 
-        orphan->callback(orphan->object);
+        orphan.callback(orphan.object);
         result = true;
     }
     OrphanedList_reset(app->orphaned);
