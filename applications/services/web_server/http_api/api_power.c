@@ -113,6 +113,14 @@ static bool api_power_sleep_get_or_set(
     return false;
 }
 
+static const char* const api_power_charge_limit_names[] = {
+    [PowerChargeLimitFull] = "full",
+    [PowerChargeLimitLimited] = "limited",
+    [PowerChargeLimitDebug] = "debug",
+};
+
+static_assert(COUNT_OF(api_power_charge_limit_names) == PowerChargeLimitMax);
+
 static bool api_power_charging_get(
     FuriString* path,
     HttpMethod method,
@@ -126,10 +134,14 @@ static bool api_power_charging_get(
     if(!IS_HTTP_ENDPOINT(path)) return false;
 
     Power* power = furi_record_open(RECORD_POWER);
-    uint32_t limit = power_get_charge_limit(power);
+    const PowerChargeLimit charge_limit = power_get_charge_limit(power);
     furi_record_close(RECORD_POWER);
 
-    MG_REPLY_OK_BODY(conn, "{\"charge_limit\":%lu}\n", limit);
+    MG_REPLY_OK_BODY(
+        conn,
+        "{\"charge_limit\":\"%s\",\"charge_limit_percent\":%u}\n",
+        api_power_charge_limit_names[charge_limit],
+        power_charge_limit_to_percent(charge_limit));
 
     return true;
 }
@@ -147,16 +159,20 @@ static bool api_power_charging_set(
 
     bool success = false;
     do {
-        double limit_double = 0;
-        if(!mg_json_get_num(msg->body, "$.charge_limit", &limit_double)) {
-            break;
-        }
-        if(limit_double > 100.0) break;
-        if(limit_double < 60.0) break;
-        uint32_t limit = limit_double;
+        char* charge_limit_str = mg_json_get_str(msg->body, "$.charge_limit");
+        if(!charge_limit_str) break;
+
+        const PowerChargeLimit charge_limit = value_index_string(
+            charge_limit_str,
+            api_power_charge_limit_names,
+            COUNT_OF(api_power_charge_limit_names));
+        free(charge_limit_str);
+
+        if(charge_limit >= PowerChargeLimitMax) break;
+        if(charge_limit == PowerChargeLimitDebug) break;
 
         Power* power = furi_record_open(RECORD_POWER);
-        power_set_charge_limit(power, limit);
+        power_set_charge_limit(power, charge_limit);
         furi_record_close(RECORD_POWER);
 
         success = true;

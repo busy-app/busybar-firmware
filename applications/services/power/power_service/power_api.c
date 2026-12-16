@@ -90,15 +90,13 @@ void power_charge_enable(Power* power, bool enable) {
     api_lock_wait_unlock_and_free(msg.lock);
 }
 
-void power_set_charge_limit(Power* power, uint32_t limit) {
+void power_set_charge_limit(Power* power, PowerChargeLimit charge_limit) {
     furi_check(power);
-    furi_check(limit <= 100);
-
-    int32_t param = limit;
+    furi_check(charge_limit < PowerChargeLimitMax);
 
     PowerMessage msg = {
         .type = PowerMessageTypeSetChargeLimit,
-        .param_int = &param,
+        .charge_limit = charge_limit,
         .lock = api_lock_alloc_locked(),
     };
 
@@ -107,20 +105,20 @@ void power_set_charge_limit(Power* power, uint32_t limit) {
     api_lock_wait_unlock_and_free(msg.lock);
 }
 
-uint32_t power_get_charge_limit(Power* power) {
+PowerChargeLimit power_get_charge_limit(Power* power) {
     furi_check(power);
 
-    int32_t param;
+    PowerChargeLimit charge_limit;
     PowerMessage msg = {
         .type = PowerMessageTypeGetChargeLimit,
-        .param_int = &param,
+        .out_charge_limit = &charge_limit,
         .lock = api_lock_alloc_locked(),
     };
 
     furi_check(
         furi_message_queue_put(power->message_queue, &msg, FuriWaitForever) == FuriStatusOk);
     api_lock_wait_unlock_and_free(msg.lock);
-    return param;
+    return charge_limit;
 }
 
 void power_set_charge_current(Power* power, uint32_t current_ma) {

@@ -351,7 +351,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ChargingSettings"
+                $ref: "#/components/schemas/ChargingSettingsInfo"
     post:
       tags:
         - Settings
@@ -503,9 +503,27 @@ schemas:
     type: object
     properties:
       charge_limit:
-        type: number
-        description: The charge level in percent which will be maintained while the device is plugged in
-        minimum: 60
+        type: string
+        enum: ["full", "limited"]
+        description: "Charge limit which will be maintained while the device is plugged in: `full` charges the battery completely, `limited` stops at a lower level to prolong battery life. The factory default is `full`."
+        example: "limited"
+    required:
+      - charge_limit
+
+  ChargingSettingsInfo:
+    type: object
+    properties:
+      charge_limit:
+        type: string
+        enum: ["full", "limited", "debug"]
+        description: "Current charge limit. `debug` is reserved for testing: it can be reported by the device, but cannot be set via this API."
+        example: "limited"
+      charge_limit_percent:
+        type: integer
+        minimum: 0
         maximum: 100
-        default: 100
-        example: 100
+        description: Charge level in percent that corresponds to the current charge limit
+        example: 80
+    required:
+      - charge_limit
+      - charge_limit_percent
