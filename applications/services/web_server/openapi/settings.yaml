@@ -355,7 +355,7 @@ paths:
     post:
       tags:
         - Settings
-      summary: Set срфкпштп settings
+      summary: Set charging settings
       operationId: setChargingSettings
       requestBody:
         required: true

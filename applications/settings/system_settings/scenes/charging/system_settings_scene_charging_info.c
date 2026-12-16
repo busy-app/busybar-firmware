@@ -86,7 +86,6 @@ static bool
 
     bool consumed = false;
     if(event->type == SceneManagerEventTypeBack) {
-        system_settings_pop_location(instance);
         scene_manager_previous_scene(instance->scene_manager);
         consumed = true;
     }
