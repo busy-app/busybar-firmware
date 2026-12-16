@@ -88,13 +88,21 @@ typedef struct JsRunnerAppCommand {
 } JsRunnerAppCommand;
 
 typedef void (*JsRunnerDeferredCallback)(void* context);
+typedef void (*JsRunnerOrphanedCallback)(jerry_value_t orphan);
 
 typedef struct JsRunnerDeferred {
     JsRunnerDeferredCallback callback;
     void* context;
 } JsRunnerDeferred;
 
+typedef struct JsRunnerOrphaned {
+    jerry_value_t object;
+    JsRunnerOrphanedCallback callback;
+} JsRunnerOrphaned;
+
 ARRAY_DEF(DeferredList, JsRunnerDeferred, M_POD_OPLIST);
+
+ARRAY_DEF(OrphanedList, JsRunnerOrphaned, M_POD_OPLIST);
 
 typedef struct JsRunnerApp {
     const FuriString* app_id;
@@ -119,6 +127,7 @@ typedef struct JsRunnerApp {
     JsRunnerAppFetch fetch;
     JsRunnerAppInput input;
 
+    OrphanedList_t orphaned;
     DeferredList_t deferred;
 } JsRunnerApp;
 

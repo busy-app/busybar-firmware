@@ -18,6 +18,8 @@ JsRunnerStaticContext js_runner_static_context = {
     .is_running = ATOMIC_FLAG_INIT,
 };
 
+static bool js_runner_process_orphans(JsRunnerApp* app);
+
 size_t js_runner_thread_context_alloc(size_t context_size) {
     size_t alloc_size = 0;
     WITH_JS_RUNNER_APP(app, {
@@ -140,6 +142,10 @@ void js_run_jobs(void) {
         }
 
         jerry_value_free(jobs_result);
+
+        if(js_runner_process_orphans(app)) {
+            should_continue = true;
+        }
 
         if(!should_continue) {
             break;
@@ -286,6 +292,7 @@ static void js_runner_app_init(JsRunnerApp* app, const AppThreadParams* params) 
     furi_event_loop_subscribe_message_queue(
         app->event_loop, app->command_queue, FuriEventLoopEventIn, command_queue_callback, app);
 
+    OrphanedList_init(app->orphaned);
     DeferredList_init(app->deferred);
 }
 
@@ -302,6 +309,9 @@ static void js_runner_app_deinit(JsRunnerApp* app) {
     js_runner_app_interval_deinit(&app->interval);
     js_runner_app_fetch_deinit(&app->fetch);
     furi_event_flag_free(app->is_idle);
+
+    furi_assert(OrphanedList_empty_p(app->orphaned));
+    OrphanedList_clear(app->orphaned);
 
     furi_assert(DeferredList_empty_p(app->deferred));
     DeferredList_clear(app->deferred);
@@ -443,7 +453,9 @@ static int32_t app_thread_callback(void* context) {
 
     furi_event_loop_run(app.event_loop);
 
+    js_run_jobs();
     js_runner_run_deferred(&app);
+    js_runner_process_orphans(&app);
 
     jerry_cleanup();
     js_runner_app_deinit(&app);
@@ -981,4 +993,28 @@ static void js_runner_run_deferred(JsRunnerApp* app) {
         DeferredList_next(it);
     }
     DeferredList_reset(app->deferred);
+}
+
+void js_runner_orphan_object(
+    JsRunnerApp* app,
+    jerry_value_t object,
+    JsRunnerOrphanedCallback callback) {
+    OrphanedList_push_back(
+        app->orphaned,
+        (JsRunnerOrphaned){
+            .object = object,
+            .callback = callback,
+        });
+}
+
+static bool js_runner_process_orphans(JsRunnerApp* app) {
+    bool result = false;
+    for(size_t i = 0; i != OrphanedList_size(app->orphaned); ++i) {
+        const JsRunnerOrphaned* orphan = OrphanedList_cget(app->orphaned, i);
+
+        orphan->callback(orphan->object);
+        result = true;
+    }
+    OrphanedList_reset(app->orphaned);
+    return result;
 }
