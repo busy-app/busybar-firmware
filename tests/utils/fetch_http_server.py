@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 KNOWN_PAYLOAD = b"busybar-fetch-test\n" * 10
 TEXT_PAYLOAD = b"busybar-js-fetch-text\n"
+GC_READER_PAYLOAD = b"0123456789abcdef" * 160
 UNICODE_TEXT = "\u041f\u0440\u0438\u0432\u0435\u0442, BusyBar\n"
 UNICODE_TEXT_PAYLOAD = UNICODE_TEXT.encode("utf-8")
 NON_BMP_UNICODE_TEXT = "\u041f\u0440\u0438\u0432\u0435\u0442, BusyBar \U0001f44b\n"
@@ -356,6 +357,8 @@ class FetchRequestHandler(http.server.BaseHTTPRequestHandler):
             self.server.release_stall.wait(timeout=15)
         elif request_path == "/text":
             self._send_payload(200, TEXT_PAYLOAD, "text/plain")
+        elif request_path == "/gc-reader":
+            self._send_payload(200, GC_READER_PAYLOAD)
         elif request_path == "/unicode":
             self._send_payload(200, UNICODE_TEXT_PAYLOAD, "text/plain; charset=utf-8")
         elif request_path == "/unicode-non-bmp":
