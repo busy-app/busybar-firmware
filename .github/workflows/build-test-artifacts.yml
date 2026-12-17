@@ -92,16 +92,17 @@ jobs:
               run: |
                   set -euo pipefail
                   ARTIFACT_DIR="${{ inputs.artifact_path }}"
+                  BUNDLE_DIR=$(mktemp -d "${RUNNER_TEMP}/test-bundle.XXXXXX")
                   zip_name="busybar-f${U5_TARGET_HW}-${{ inputs.zip_prefix }}-${{ steps.get-env.outputs.suffix }}.zip"
-                  rm -f "$zip_name"
-                  (cd "$ARTIFACT_DIR" && zip -qr "../$zip_name" .)
+                  (cd "$ARTIFACT_DIR" && zip -qr "$BUNDLE_DIR/$zip_name" .)
                   echo "zip_path=$zip_name" >> "$GITHUB_OUTPUT"
+                  echo "bundle_dir=$BUNDLE_DIR" >> "$GITHUB_OUTPUT"
 
             - name: "Upload bundle to build artifacts server"
               if: ${{ !github.event.pull_request.head.repo.fork && steps.build-fw.outcome == 'success' }}
               run: |
-                  ZIP_PATH="${{ steps.zip.outputs.zip_path }}"
-                  curl --fail -L -H "Token: ${{ secrets.INDEXER_TOKEN }}" \
+                  ZIP_PATH="${{ steps.zip.outputs.bundle_dir }}/${{ steps.zip.outputs.zip_path }}"
+                  curl --fail-with-body -L -H "Token: ${{ secrets.INDEXER_TOKEN }}" \
                       -F "branch=${BRANCH_NAME}" \
                       -F "version_token=${COMMIT_SHA}" \
                       -F "files=@${ZIP_PATH}" \
@@ -109,13 +110,18 @@ jobs:
 
             - name: "Upload bundle to build artifacts server (update-indexer-dev)"
               if: ${{ !github.event.pull_request.head.repo.fork && steps.build-fw.outcome == 'success' }}
-              run: |
-                  ZIP_PATH="${{ steps.zip.outputs.zip_path }}"
-                  curl --fail -L -H "Token: ${{ secrets.UPDATE_INDEXER_DEV_TOKEN }}" \
-                      -F "branch=${BRANCH_NAME}" \
-                      -F "version_token=${COMMIT_SHA}" \
-                      -F "files=@${ZIP_PATH}" \
-                      "${{ secrets.UPDATE_INDEXER_DEV_URL }}"/busybar-firmware/uploadfiles
+              uses: ./.github/actions/publish-artifacts
+              with:
+                  project_name: busybar-firmware
+                  artifacts_dir: ${{ steps.zip.outputs.bundle_dir }}
+                  branch_name: ${{ env.BRANCH_NAME }}
+                  version_token: ${{ env.COMMIT_SHA }}
+                  indexer_url: ${{ secrets.UPDATE_INDEXER_DEV_URL }}
+                  indexer_token: ${{ secrets.UPDATE_INDEXER_DEV_TOKEN }}
+                  s3_access_key_id: ${{ secrets.UPDATE_INDEXER_DEV_S3_ACCESS_KEY_ID }}
+                  s3_secret_access_key: ${{ secrets.UPDATE_INDEXER_DEV_S3_SECRET_ACCESS_KEY }}
+                  s3_endpoint_url: ${{ secrets.UPDATE_INDEXER_DEV_S3_ENDPOINT_URL }}
+                  s3_bucket: ${{ secrets.UPDATE_INDEXER_DEV_S3_BUCKET }}
               continue-on-error: true
 
             - name: "Set update URL output"

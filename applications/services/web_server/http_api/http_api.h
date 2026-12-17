@@ -3,7 +3,7 @@
 
 #include <js_app/js_app_common.h>
 
-#define API_VERSION {29, 1, 0}
+#define API_VERSION {29, 2, 0}
 
 #define APP_NAME_MAX_LENGTH 63
 
@@ -222,6 +222,16 @@ bool http_api_apps_callback(
     struct mg_http_message* msg,
     void* ctx);
 bool http_api_apps_hdr_callback_root(
+    FuriString* path,
+    HttpMethod method,
+    struct mg_connection* conn,
+    struct mg_http_message* msg,
+    void* ctx);
+
+// Power
+void* http_api_power_alloc(void);
+void http_api_power_free(void* ctx);
+bool http_api_power_callback(
     FuriString* path,
     HttpMethod method,
     struct mg_connection* conn,
