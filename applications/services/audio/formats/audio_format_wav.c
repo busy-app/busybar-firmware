@@ -1,4 +1,4 @@
-#include "audio_format.h"
+#include "audio_format_i.h"
 
 #include <furi.h>
 

@@ -4,8 +4,6 @@
 
 #include <furi.h>
 
-#include <strings.h>
-
 #define TAG "AudioFile"
 
 struct AudioFile {
@@ -13,25 +11,6 @@ struct AudioFile {
     const AudioFormat* format;
     void* decoder;
 };
-
-static const AudioFormat* const audio_file_formats[] = {
-    &audio_format_snd,
-    &audio_format_wav,
-    &audio_format_mp3,
-};
-
-static const AudioFormat* audio_file_find_format(const char* path) {
-    const AudioFormat* format = NULL;
-    const char* extension = strrchr(path, '.');
-
-    for(size_t i = 0; extension && !format && i < COUNT_OF(audio_file_formats); i++) {
-        if(strcasecmp(extension, audio_file_formats[i]->extension) == 0) {
-            format = audio_file_formats[i];
-        }
-    }
-
-    return format;
-}
 
 AudioFile* audio_file_open(Storage* storage, const char* path) {
     furi_check(storage);
@@ -43,7 +22,7 @@ AudioFile* audio_file_open(Storage* storage, const char* path) {
     bool success = false;
 
     do {
-        instance->format = audio_file_find_format(path);
+        instance->format = audio_format_find(path);
 
         if(!instance->format) {
             FURI_LOG_E(TAG, "Unsupported file extension: %s", path);

@@ -54,9 +54,13 @@ typedef struct {
     AudioFormatReadCallback read;
 } AudioFormat;
 
-extern const AudioFormat audio_format_snd;
-extern const AudioFormat audio_format_wav;
-extern const AudioFormat audio_format_mp3;
+/**
+ * @brief Find a format suitable for a file by its extension (case-insensitive).
+ *
+ * @param[in] path pointer to a zero-terminated file path
+ * @returns pointer to a statically allocated format, @c NULL if the extension is not supported
+ */
+const AudioFormat* audio_format_find(const char* path);
 
 /**
  * @brief Mix interleaved stereo samples down to mono.
