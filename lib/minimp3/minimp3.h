@@ -1,6 +1,6 @@
 /**
  * @file minimp3.h
- * @brief Includes the parts of minimp3 that we need
+ * @brief Includes the public minimp3 API.
  */
 
 #pragma once
