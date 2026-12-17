@@ -313,6 +313,11 @@ static void audio_custom_event_callback(uint32_t events, void* context) {
         return;
     }
 
+    /* SAI may have set an event right before it was stopped */
+    if(!instance->is_sai_running) {
+        return;
+    }
+
     bool should_stop = false;
 
     if(instance->fade_direction == AudioFadeDirectionOut && instance->fade_counter == 0) {

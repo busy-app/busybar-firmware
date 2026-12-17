@@ -60,7 +60,8 @@ FuriPubSub* audio_get_pubsub(Audio* instance);
  *
  * @param[in,out] instance pointer to the Audio instance
  * @param[in] file_name full path to the file location on the storage
- * @returns true if the file is valid and will be played, false if it could not be opened or is not supported
+ * @returns true if the file is valid and will be played, false if it could not be opened,
+ *          is being written to, or is not supported
  */
 bool audio_play_file(Audio* instance, const char* file_name);
 

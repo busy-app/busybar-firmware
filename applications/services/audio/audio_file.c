@@ -50,8 +50,14 @@ AudioFile* audio_file_open(Storage* storage, const char* path) {
             break;
         }
 
-        if(!storage_file_open(instance->file, path, FSAM_READ, FSOM_OPEN_EXISTING)) {
-            FURI_LOG_E(TAG, "Failed to open file: %s", path);
+        // Waiting for a file being uploaded would deadlock with the thread that is uploading it
+        if(!storage_file_open(
+               instance->file, path, FSAM_READ, FSOM_OPEN_EXISTING | FSOM_NONBLOCKING)) {
+            FURI_LOG_E(
+                TAG,
+                "Failed to open file: %s (%s)",
+                path,
+                storage_file_get_error_desc(instance->file));
             break;
         }
 

@@ -212,6 +212,21 @@ static void
     }
 }
 
+static bool audio_format_mp3_decode_frame(AudioFormatMp3* instance) {
+    mp3dec_frame_info_t info;
+    const size_t samples_count = audio_format_mp3_next_frame(instance, instance->samples, &info);
+    const bool success = samples_count > 0 && audio_format_mp3_is_supported(&info);
+
+    if(success && info.channels == AUDIO_FORMAT_CHANNELS_STEREO) {
+        audio_format_mix_to_mono(instance->samples, instance->samples, samples_count);
+    }
+
+    instance->samples_offset = 0;
+    instance->samples_count = success ? samples_count : 0;
+
+    return success;
+}
+
 static bool audio_format_mp3_open(void* context) {
     furi_assert(context);
     AudioFormatMp3* instance = context;
@@ -238,23 +253,14 @@ static bool audio_format_mp3_open(void* context) {
         audio_format_mp3_skip_info_frame(instance, &info);
         mp3dec_init(&instance->decoder);
 
+        // Valid headers do not guarantee valid data, the decoded samples are kept for reading
+        if(!audio_format_mp3_decode_frame(instance)) {
+            FURI_LOG_E(TAG, "No decodable MP3 frames found");
+            break;
+        }
+
         success = true;
     } while(false);
-
-    return success;
-}
-
-static bool audio_format_mp3_decode_frame(AudioFormatMp3* instance) {
-    mp3dec_frame_info_t info;
-    const size_t samples_count = audio_format_mp3_next_frame(instance, instance->samples, &info);
-    const bool success = samples_count > 0 && audio_format_mp3_is_supported(&info);
-
-    if(success && info.channels == AUDIO_FORMAT_CHANNELS_STEREO) {
-        audio_format_mix_to_mono(instance->samples, instance->samples, samples_count);
-    }
-
-    instance->samples_offset = 0;
-    instance->samples_count = success ? samples_count : 0;
 
     return success;
 }
