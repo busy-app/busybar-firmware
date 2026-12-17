@@ -7,13 +7,13 @@
 #include <cli/args.h>
 
 typedef enum {
-    CliAudioCommandStart,
+    CliAudioCommandPlay,
     CliAudioCommandStop,
 } CliAudioCommand;
 
 static void audio_cli_command_print_usage(void) {
     printf("Usage:\r\n");
-    printf("audio start <path>\r\n");
+    printf("audio play <path>\r\n");
     printf("audio stop\r\n");
 }
 
@@ -22,14 +22,19 @@ void cli_command_audio(PipeSide* pipe, FuriString* args, void* context) {
     UNUSED(context);
 
     FuriString* str_tmp = furi_string_alloc();
-    CliAudioCommand cmd = CliAudioCommandStart;
+    CliAudioCommand cmd = CliAudioCommandPlay;
     Storage* storage = furi_record_open(RECORD_STORAGE);
 
     bool parsed = false;
     do {
-        if(!args_read_string_and_trim(args, str_tmp)) break;
-        if(furi_string_cmp_str(str_tmp, "start") == 0) {
-            cmd = CliAudioCommandStart;
+        if(!args_read_string_and_trim(args, str_tmp)) {
+            printf("Command is required\r\n\n");
+            audio_cli_command_print_usage();
+            break;
+        }
+
+        if(furi_string_cmp_str(str_tmp, "play") == 0) {
+            cmd = CliAudioCommandPlay;
         } else if(furi_string_cmp_str(str_tmp, "stop") == 0) {
             cmd = CliAudioCommandStop;
         } else {
@@ -38,8 +43,12 @@ void cli_command_audio(PipeSide* pipe, FuriString* args, void* context) {
             break;
         }
 
-        if(cmd == CliAudioCommandStart) {
-            if(!args_read_string_and_trim(args, str_tmp)) break;
+        if(cmd == CliAudioCommandPlay) {
+            if(!args_read_string_and_trim(args, str_tmp)) {
+                printf("File path is required\r\n\n");
+                audio_cli_command_print_usage();
+                break;
+            }
             if(!storage_file_exists(storage, furi_string_get_cstr(str_tmp))) {
                 printf("File %s does not exist\r\n", furi_string_get_cstr(str_tmp));
                 break;
@@ -55,7 +64,7 @@ void cli_command_audio(PipeSide* pipe, FuriString* args, void* context) {
     }
 
     Audio* audio = furi_record_open(RECORD_AUDIO);
-    if(cmd == CliAudioCommandStart) {
+    if(cmd == CliAudioCommandPlay) {
         if(!audio_play_file(audio, furi_string_get_cstr(str_tmp))) {
             printf("Failed to play file %s\r\n", furi_string_get_cstr(str_tmp));
         }
