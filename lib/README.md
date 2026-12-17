@@ -16,6 +16,7 @@ Third-party libraries in this project are most often (but not always) included a
 - `lvgl` - Graphical user interface
 - `lwip` - TCP/IP stack
 - `mongoose` - HTTP/MQTT stack
+- `minimp3` - MP3 audio decoding
 - `microtar` - `.tar` file format support
 - `mbedtls` - SSL/TLS encryption 
 - `nanopb` - Protocol buffers (protobuf) parsing
