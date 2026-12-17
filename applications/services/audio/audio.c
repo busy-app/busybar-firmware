@@ -376,6 +376,8 @@ static Audio* audio_alloc(void) {
     furi_event_loop_set_custom_event_callback(
         instance->event_loop, audio_custom_event_callback, instance);
 
+    furi_thread_set_current_priority(FuriThreadPriorityHigh);
+
     furi_record_create(RECORD_AUDIO, instance);
 
     return instance;
