@@ -1,6 +1,7 @@
 #include "audio_format_i.h"
 
-#include <furi.h>
+#include <core/check.h>
+#include <core/log.h>
 
 #include <minimp3.h>
 
@@ -58,9 +59,9 @@ static void* audio_format_mp3_alloc(File* file) {
     return instance;
 }
 
-static void audio_format_mp3_free(void* context) {
-    furi_assert(context);
-    free(context);
+static void audio_format_mp3_free(AudioFormat* _instance) {
+    furi_assert(_instance);
+    free(_instance);
 }
 
 static uint32_t audio_format_mp3_get_id3v1_size(AudioFormatMp3* instance, uint32_t file_size) {
@@ -227,9 +228,9 @@ static bool audio_format_mp3_decode_frame(AudioFormatMp3* instance) {
     return success;
 }
 
-static bool audio_format_mp3_open(void* context) {
-    furi_assert(context);
-    AudioFormatMp3* instance = context;
+static bool audio_format_mp3_open(AudioFormat* _instance) {
+    furi_assert(_instance);
+    AudioFormatMp3* instance = _instance;
 
     bool success = false;
 
@@ -265,9 +266,10 @@ static bool audio_format_mp3_open(void* context) {
     return success;
 }
 
-static size_t audio_format_mp3_read(void* context, int16_t* samples, size_t samples_count) {
-    furi_assert(context);
-    AudioFormatMp3* instance = context;
+static size_t
+    audio_format_mp3_read(AudioFormat* _instance, int16_t* samples, size_t samples_count) {
+    furi_assert(_instance);
+    AudioFormatMp3* instance = _instance;
 
     size_t total_count = 0;
 
@@ -292,7 +294,7 @@ static size_t audio_format_mp3_read(void* context, int16_t* samples, size_t samp
     return total_count;
 }
 
-const AudioFormat audio_format_mp3 = {
+const AudioFormatInterface audio_format_mp3 = {
     .extension = ".mp3",
     .alloc = audio_format_mp3_alloc,
     .free = audio_format_mp3_free,

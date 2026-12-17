@@ -3,21 +3,21 @@
 #include <strings.h>
 #include <core/check.h>
 
-extern const AudioFormat audio_format_snd;
-extern const AudioFormat audio_format_wav;
-extern const AudioFormat audio_format_mp3;
+extern const AudioFormatInterface audio_format_snd;
+extern const AudioFormatInterface audio_format_wav;
+extern const AudioFormatInterface audio_format_mp3;
 
-static const AudioFormat* const audio_formats[] = {
+static const AudioFormatInterface* const audio_formats[] = {
     &audio_format_snd,
     &audio_format_wav,
     &audio_format_mp3,
 };
 
-static const AudioFormat* audio_format_find_by_ext(const char* ext) {
-    const AudioFormat* format = NULL;
+static const AudioFormatInterface* audio_format_find_by_ext(const char* ext) {
+    const AudioFormatInterface* format = NULL;
 
     for(size_t i = 0; i < COUNT_OF(audio_formats); ++i) {
-        const AudioFormat* candidate_format = audio_formats[i];
+        const AudioFormatInterface* candidate_format = audio_formats[i];
         if(strcasecmp(ext, candidate_format->extension) == 0) {
             format = candidate_format;
             break;
@@ -27,7 +27,7 @@ static const AudioFormat* audio_format_find_by_ext(const char* ext) {
     return format;
 }
 
-const AudioFormat* audio_format_find(const char* path) {
+const AudioFormatInterface* audio_format_find(const char* path) {
     furi_check(path);
 
     const char* file_ext = strrchr(path, '.');

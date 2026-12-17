@@ -14,19 +14,24 @@
 #define AUDIO_FORMAT_CHANNELS_STEREO (2)
 
 /**
+ * @brief AudioFormat instance opaque type.
+ */
+typedef void AudioFormat;
+
+/**
  * @brief Allocate a decoder.
  *
  * @param[in] file pointer to an open file, must outlive the decoder
  * @returns pointer to the decoder instance
  */
-typedef void* (*AudioFormatAllocCallback)(File* file);
+typedef AudioFormat* (*AudioFormatAllocCallback)(File* file);
 
 /**
  * @brief Free a decoder. Does not close the file.
  *
  * @param[in] instance pointer to the decoder instance
  */
-typedef void (*AudioFormatFreeCallback)(void* instance);
+typedef void (*AudioFormatFreeCallback)(AudioFormat* instance);
 
 /**
  * @brief Validate the file and prepare for reading samples from its beginning.
@@ -34,7 +39,7 @@ typedef void (*AudioFormatFreeCallback)(void* instance);
  * @param[in,out] instance pointer to the decoder instance
  * @returns @c true if the file is valid and supported, @c false otherwise
  */
-typedef bool (*AudioFormatOpenCallback)(void* instance);
+typedef bool (*AudioFormatOpenCallback)(AudioFormat* instance);
 
 /**
  * @brief Read the next portion of samples.
@@ -44,7 +49,8 @@ typedef bool (*AudioFormatOpenCallback)(void* instance);
  * @param[in] samples_count number of samples to read
  * @returns number of samples read, less than requested ONLY if there is nothing more to read
  */
-typedef size_t (*AudioFormatReadCallback)(void* instance, int16_t* samples, size_t samples_count);
+typedef size_t (
+    *AudioFormatReadCallback)(AudioFormat* instance, int16_t* samples, size_t samples_count);
 
 typedef struct {
     const char* extension; /**< File extension, including the dot */
@@ -52,7 +58,7 @@ typedef struct {
     AudioFormatFreeCallback free;
     AudioFormatOpenCallback open;
     AudioFormatReadCallback read;
-} AudioFormat;
+} AudioFormatInterface;
 
 /**
  * @brief Find a format suitable for a file by its extension (case-insensitive).
@@ -60,4 +66,4 @@ typedef struct {
  * @param[in] path pointer to a zero-terminated file path
  * @returns pointer to a statically allocated format, @c NULL if the extension is not supported
  */
-const AudioFormat* audio_format_find(const char* path);
+const AudioFormatInterface* audio_format_find(const char* path);

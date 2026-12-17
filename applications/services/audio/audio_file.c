@@ -1,15 +1,16 @@
 #include "audio_file.h"
 
-#include "formats/audio_format.h"
+#include <core/check.h>
+#include <core/log.h>
 
-#include <furi.h>
+#include "formats/audio_format.h"
 
 #define TAG "AudioFile"
 
 struct AudioFile {
     File* file;
-    const AudioFormat* format;
-    void* decoder;
+    const AudioFormatInterface* interface;
+    AudioFormat* format;
 };
 
 AudioFile* audio_file_open(Storage* storage, const char* path) {
@@ -22,9 +23,9 @@ AudioFile* audio_file_open(Storage* storage, const char* path) {
     bool success = false;
 
     do {
-        instance->format = audio_format_find(path);
+        instance->interface = audio_format_find(path);
 
-        if(!instance->format) {
+        if(!instance->interface) {
             FURI_LOG_E(TAG, "Unsupported file extension: %s", path);
             break;
         }
@@ -40,9 +41,9 @@ AudioFile* audio_file_open(Storage* storage, const char* path) {
             break;
         }
 
-        instance->decoder = instance->format->alloc(instance->file);
+        instance->format = instance->interface->alloc(instance->file);
 
-        if(!instance->format->open(instance->decoder)) {
+        if(!instance->interface->open(instance->format)) {
             FURI_LOG_E(TAG, "Invalid or unsupported file: %s", path);
             break;
         }
@@ -61,8 +62,8 @@ AudioFile* audio_file_open(Storage* storage, const char* path) {
 void audio_file_close(AudioFile* instance) {
     furi_check(instance);
 
-    if(instance->decoder) {
-        instance->format->free(instance->decoder);
+    if(instance->format) {
+        instance->interface->free(instance->format);
     }
 
     storage_file_free(instance->file);
@@ -73,5 +74,5 @@ size_t audio_file_read(AudioFile* instance, int16_t* samples, size_t samples_cou
     furi_check(instance);
     furi_check(samples);
 
-    return instance->format->read(instance->decoder, samples, samples_count);
+    return instance->interface->read(instance->format, samples, samples_count);
 }

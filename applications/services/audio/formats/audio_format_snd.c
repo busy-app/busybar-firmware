@@ -1,6 +1,7 @@
 #include "audio_format_i.h"
 
-#include <furi.h>
+#include <core/check.h>
+#include <core/log.h>
 
 #define TAG "AudioFormatSnd"
 
@@ -8,21 +9,20 @@ typedef struct {
     File* file;
 } AudioFormatSnd;
 
-static void* audio_format_snd_alloc(File* file) {
+static AudioFormat* audio_format_snd_alloc(File* file) {
     AudioFormatSnd* instance = malloc(sizeof(AudioFormatSnd));
     instance->file = file;
-
     return instance;
 }
 
-static void audio_format_snd_free(void* context) {
-    furi_assert(context);
-    free(context);
+static void audio_format_snd_free(void* instance) {
+    furi_assert(instance);
+    free(instance);
 }
 
-static bool audio_format_snd_open(void* context) {
-    furi_assert(context);
-    AudioFormatSnd* instance = context;
+static bool audio_format_snd_open(AudioFormat* _instance) {
+    furi_assert(_instance);
+    AudioFormatSnd* instance = _instance;
 
     const bool has_samples = storage_file_size(instance->file) >= sizeof(int16_t);
 
@@ -33,15 +33,18 @@ static bool audio_format_snd_open(void* context) {
     return has_samples;
 }
 
-static size_t audio_format_snd_read(void* context, int16_t* samples, size_t samples_count) {
-    furi_assert(context);
-    AudioFormatSnd* instance = context;
+static size_t
+    audio_format_snd_read(AudioFormat* _instance, int16_t* samples, size_t samples_count) {
+    furi_assert(_instance);
+    AudioFormatSnd* instance = _instance;
 
-    return storage_file_read(instance->file, samples, samples_count * sizeof(int16_t)) /
-           sizeof(int16_t);
+    const size_t bytes_count = samples_count * sizeof(int16_t);
+    const size_t bytes_read = storage_file_read(instance->file, samples, bytes_count);
+
+    return bytes_read / sizeof(int16_t);
 }
 
-const AudioFormat audio_format_snd = {
+const AudioFormatInterface audio_format_snd = {
     .extension = ".snd",
     .alloc = audio_format_snd_alloc,
     .free = audio_format_snd_free,

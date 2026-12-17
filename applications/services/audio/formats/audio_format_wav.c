@@ -1,6 +1,7 @@
 #include "audio_format_i.h"
 
-#include <furi.h>
+#include <core/check.h>
+#include <core/log.h>
 
 #define TAG "AudioFormatWav"
 
@@ -53,16 +54,16 @@ typedef struct {
     int16_t stereo_buffer[AUDIO_FORMAT_WAV_BUFFER_FRAMES * AUDIO_FORMAT_CHANNELS_STEREO];
 } AudioFormatWav;
 
-static void* audio_format_wav_alloc(File* file) {
+static AudioFormat* audio_format_wav_alloc(File* file) {
     AudioFormatWav* instance = malloc(sizeof(AudioFormatWav));
     instance->file = file;
 
     return instance;
 }
 
-static void audio_format_wav_free(void* context) {
-    furi_assert(context);
-    free(context);
+static void audio_format_wav_free(AudioFormat* _instance) {
+    furi_assert(_instance);
+    free(_instance);
 }
 
 static bool audio_format_wav_id_equal(const char* id, const char* expected_id) {
@@ -161,9 +162,9 @@ static bool audio_format_wav_set_data_size(AudioFormatWav* instance, uint64_t da
     return success;
 }
 
-static bool audio_format_wav_open(void* context) {
-    furi_assert(context);
-    AudioFormatWav* instance = context;
+static bool audio_format_wav_open(AudioFormat* _instance) {
+    furi_assert(_instance);
+    AudioFormatWav* instance = _instance;
 
     const uint64_t file_size = storage_file_size(instance->file);
     uint64_t offset = sizeof(AudioFormatWavFileHeader);
@@ -211,9 +212,10 @@ static size_t
     return read_size / frame_size;
 }
 
-static size_t audio_format_wav_read(void* context, int16_t* samples, size_t samples_count) {
-    furi_assert(context);
-    AudioFormatWav* instance = context;
+static size_t
+    audio_format_wav_read(AudioFormat* _instance, int16_t* samples, size_t samples_count) {
+    furi_assert(_instance);
+    AudioFormatWav* instance = _instance;
 
     size_t total_count = 0;
 
@@ -235,7 +237,7 @@ static size_t audio_format_wav_read(void* context, int16_t* samples, size_t samp
     return total_count;
 }
 
-const AudioFormat audio_format_wav = {
+const AudioFormatInterface audio_format_wav = {
     .extension = ".wav",
     .alloc = audio_format_wav_alloc,
     .free = audio_format_wav_free,
