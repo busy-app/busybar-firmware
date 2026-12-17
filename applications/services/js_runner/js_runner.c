@@ -19,6 +19,7 @@ JsRunnerStaticContext js_runner_static_context = {
 };
 
 static bool js_runner_process_orphans(JsRunnerApp* app);
+static void js_runner_free_orphans(JsRunnerApp* app);
 
 size_t js_runner_thread_context_alloc(size_t context_size) {
     size_t alloc_size = 0;
@@ -453,9 +454,8 @@ static int32_t app_thread_callback(void* context) {
 
     furi_event_loop_run(app.event_loop);
 
-    js_run_jobs();
     js_runner_run_deferred(&app);
-    js_runner_process_orphans(&app);
+    js_runner_free_orphans(&app);
 
     jerry_cleanup();
     js_runner_app_deinit(&app);
@@ -1018,4 +1018,14 @@ static bool js_runner_process_orphans(JsRunnerApp* app) {
     }
     OrphanedList_reset(app->orphaned);
     return result;
+}
+
+static void js_runner_free_orphans(JsRunnerApp* app) {
+    while(!OrphanedList_empty_p(app->orphaned)) {
+        JsRunnerOrphaned orphan;
+        OrphanedList_pop_front(&orphan, app->orphaned);
+
+        jerry_value_free(orphan.object);
+    }
+    OrphanedList_reset(app->orphaned);
 }
