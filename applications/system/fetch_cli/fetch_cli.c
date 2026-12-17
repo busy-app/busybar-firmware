@@ -209,7 +209,7 @@ static void fetch_progress_callback(const FetchProgress* progress, void* context
 static FetchCli* fetch_cli_alloc(PipeSide* pipe) {
     FetchCli* instance = malloc(sizeof(FetchCli));
 
-    instance->fetch = furi_record_open(RECORD_FETCH);
+    instance->fetch = fetch_alloc();
     instance->handle = NULL;
     instance->output_file = temp_file_alloc(furi_record_open(RECORD_STORAGE));
     instance->is_error = false;
@@ -224,7 +224,7 @@ static FetchCli* fetch_cli_alloc(PipeSide* pipe) {
 
 static void fetch_cli_free(FetchCli* instance) {
     temp_file_free(instance->output_file);
-    furi_record_close(RECORD_FETCH);
+    fetch_free(instance->fetch);
 
     free(instance);
 

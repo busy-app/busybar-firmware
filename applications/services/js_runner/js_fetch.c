@@ -169,9 +169,11 @@ static jerry_value_t fetch(
 
     DataEventQueue_init(instance->chunk_queue);
 
+    Fetch* fetch = NULL;
     WITH_JS_RUNNER_APP(app, {
         instance->app = app;
         instance->event_queue = app->fetch.event_queue;
+        fetch = js_runner_get_fetch(app);
     });
 
     FetchCallbacks callbacks = {
@@ -181,9 +183,7 @@ static jerry_value_t fetch(
         .rx_data_callback = fetch_rx_data_callback,
         .done_callback = fetch_done_callback,
     };
-    Fetch* fetch = furi_record_open(RECORD_FETCH);
     instance->fetch.handle = fetch_init(fetch, &instance->request, &callbacks);
-    furi_record_close(RECORD_FETCH);
     if(!instance->fetch.handle) {
         JS_TRACE("out of resources %p", instance);
         instance->fetch.status = ChildStatusDone;

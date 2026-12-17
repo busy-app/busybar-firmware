@@ -39,6 +39,7 @@ for libname in [
     "js_app",
     "xpm",
     "http",
+    "fetch",
     ## SI917
     "sl_glue",
     "simplicity_sdk",

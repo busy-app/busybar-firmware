@@ -1,0 +1,29 @@
+Import("env")
+
+env.Append(
+    CPPPATH=[
+        Dir(".").srcnode(),
+    ],
+    LINT_SOURCES=[
+        Dir(".").srcnode(),
+    ],
+    SDK_HEADERS=[
+        File("fetch.h"),
+        File("fetch_loader.h"),
+        File("fetch_request.h"),
+        File("fetch_chunked.h"),
+    ],
+)
+
+libenv = env.Clone(FW_LIB_NAME="fetch")
+libenv.ApplyLibFlags()
+
+sources = [
+    "fetch.c",
+    "fetch_chunked.c",
+    "fetch_loader.c",
+]
+
+lib = libenv.StaticLibrary("${FW_LIB_NAME}", sources)
+libenv.Install("${LIB_DIST_DIR}", lib)
+Return("lib")

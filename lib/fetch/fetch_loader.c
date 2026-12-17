@@ -12,6 +12,8 @@
 #define FETCH_LOADER_THREAD_STACK_SIZE 8192
 
 struct FetchLoader {
+    Fetch* fetch;
+
     FuriString* remote_url;
     FuriString* file_path;
 
@@ -106,6 +108,7 @@ static void fetch_done_callback(FetchHandle* handle, FetchStatus status, void* c
 FetchLoader* fetch_loader_alloc(void) {
     FetchLoader* instance = malloc(sizeof(FetchLoader));
 
+    instance->fetch = fetch_alloc();
     instance->remote_url = furi_string_alloc();
     instance->file_path = furi_string_alloc();
     instance->handle = NULL;
@@ -123,6 +126,7 @@ void fetch_loader_free(FetchLoader* instance) {
     temp_file_free(instance->file);
     furi_string_free(instance->remote_url);
     furi_string_free(instance->file_path);
+    fetch_free(instance->fetch);
 
     free(instance);
 
@@ -202,9 +206,7 @@ void fetch_loader_start(FetchLoader* instance, const char* remote_url, const cha
             .error_callback = fetch_error_callback,
             .done_callback = fetch_done_callback,
         };
-        Fetch* fetch = furi_record_open(RECORD_FETCH);
-        instance->handle = fetch_init(fetch, &instance->request, &callbacks);
-        furi_record_close(RECORD_FETCH);
+        instance->handle = fetch_init(instance->fetch, &instance->request, &callbacks);
         if(instance->handle == NULL) {
             instance->is_error_occurred = true;
             fetch_loader_notify_state(instance, "No fetch slots available");

@@ -7,8 +7,6 @@
 #include "fetch_common.h"
 #include "fetch_request.h"
 
-#define RECORD_FETCH "fetch"
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -87,6 +85,22 @@ typedef struct FetchCallbacks {
     FetchDoneCallback done_callback;
     void* callback_context;
 } FetchCallbacks;
+
+/**
+ * @brief allocate a fetch service instance.
+ *
+ * @return fetch service instance.
+ */
+Fetch* fetch_alloc(void);
+
+/**
+ * @brief free a fetch service instance.
+ *
+ * All handles created with this service instance must be joined.
+ *
+ * @param[in] instance service instance.
+ */
+void fetch_free(Fetch* instance);
 
 /**
  * @brief Initialize a fetch handle.

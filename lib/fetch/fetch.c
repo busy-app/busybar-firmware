@@ -10,11 +10,14 @@
 #include <mongoose_tls.h>
 
 #include <furi/furi.h>
+#include <furi/core/thread.h>
 #include <api_lock.h>
 
 #include <stdatomic.h>
 
 #define TAG "Fetch"
+
+#define FETCH_STACK_SIZE (8 * 1024)
 
 #define FETCH_MAX_JOBS 16
 
@@ -63,6 +66,8 @@ typedef enum FetchJobRef {
 typedef struct FetchJobSlot FetchJobSlot;
 
 struct Fetch {
+    FuriThread* thread;
+
     Network* network;
 
     FuriMutex* jobs_mutex;
@@ -75,6 +80,7 @@ struct Fetch {
     struct mg_mgr mgr;
     unsigned long api_connection_id;
     _Atomic bool is_dns_update_pending;
+    _Atomic bool is_stop_requested;
 };
 
 struct FetchHandle {
@@ -116,6 +122,11 @@ struct FetchJobSlot {
 
     FetchJob job;
 };
+
+typedef struct FetchThreadParam {
+    Fetch* instance;
+    FuriApiLock lock;
+} FetchThreadParam;
 
 // ============================
 // Stateless internal functions
@@ -666,36 +677,6 @@ static void fetch_mongoose_dns_pubsub_callback(const void* message, void* contex
     mg_wakeup(&instance->mgr, instance->api_connection_id, NULL, 0);
 }
 
-static Fetch* fetch_alloc(void) {
-    Fetch* instance = malloc(sizeof(Fetch));
-
-    instance->jobs_pool = memory_pool_alloc(sizeof(FetchJobSlot), FETCH_MAX_JOBS);
-    instance->jobs_mutex = furi_mutex_alloc(FuriMutexTypeNormal);
-    instance->jobs_semaphore = furi_semaphore_alloc(FETCH_MAX_JOBS, 0);
-    instance->jobs_head = NULL;
-    instance->jobs_tail = NULL;
-
-    instance->network = furi_record_open(RECORD_NETWORK);
-    network_init_current_thread(instance->network);
-
-#ifdef FETCH_DEBUG
-    mg_log_set(MG_LL_VERBOSE);
-#endif
-
-    mg_mgr_init(&instance->mgr);
-    mg_wakeup_init(&instance->mgr);
-    const struct mg_connection* api_connection =
-        mg_wrapfd(&instance->mgr, MG_INVALID_SOCKET, fetch_event_callback, instance);
-    instance->api_connection_id = api_connection->id;
-
-    FuriPubSub* dns_pubsub = mongoose_dns_get_pubsub();
-    furi_pubsub_subscribe(dns_pubsub, fetch_mongoose_dns_pubsub_callback, instance);
-
-    mongoose_dns_init(&instance->mgr);
-
-    return instance;
-}
-
 static void fetch_job_deref(FetchJob* job, FetchJobRef ref) {
     Fetch* instance = job->handle.instance;
     furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
@@ -786,12 +767,57 @@ static void fetch_stop_stale_jobs(Fetch* instance) {
 }
 
 static void fetch_loop(Fetch* instance) {
-    while(true) {
+    while(!instance->is_stop_requested) {
         mg_mgr_poll(&instance->mgr, 1000);
 
         fetch_stop_stale_jobs(instance);
         fetch_apply_pending_changes(instance);
     }
+}
+
+static int32_t fetch_thread_callback(void* context) {
+    FetchThreadParam* param = context;
+    Fetch* instance = param->instance;
+    furi_check(instance);
+
+    instance->jobs_pool = memory_pool_alloc(sizeof(FetchJobSlot), FETCH_MAX_JOBS);
+    instance->jobs_mutex = furi_mutex_alloc(FuriMutexTypeNormal);
+    instance->jobs_semaphore = furi_semaphore_alloc(FETCH_MAX_JOBS, 0);
+    instance->jobs_head = NULL;
+    instance->jobs_tail = NULL;
+
+    instance->network = furi_record_open(RECORD_NETWORK);
+    network_init_current_thread(instance->network);
+
+#ifdef FETCH_DEBUG
+    mg_log_set(MG_LL_VERBOSE);
+#endif
+
+    mg_mgr_init(&instance->mgr);
+    mg_wakeup_init(&instance->mgr);
+    const struct mg_connection* api_connection =
+        mg_wrapfd(&instance->mgr, MG_INVALID_SOCKET, fetch_event_callback, instance);
+    instance->api_connection_id = api_connection->id;
+
+    FuriPubSub* dns_pubsub = mongoose_dns_get_pubsub();
+    FuriPubSubSubscription* dns_subscription =
+        furi_pubsub_subscribe(dns_pubsub, fetch_mongoose_dns_pubsub_callback, instance);
+
+    mongoose_dns_init(&instance->mgr);
+
+    api_lock_unlock(param->lock);
+
+    fetch_loop(instance);
+
+    mongoose_dns_deinit(&instance->mgr);
+    furi_pubsub_unsubscribe(dns_pubsub, dns_subscription);
+    mg_mgr_free(&instance->mgr);
+    network_deinit_current_thread(instance->network);
+    furi_record_close(RECORD_NETWORK);
+    furi_semaphore_free(instance->jobs_semaphore);
+    furi_mutex_free(instance->jobs_mutex);
+    memory_pool_free(instance->jobs_pool);
+    return 0;
 }
 
 // ==========
@@ -896,12 +922,31 @@ void fetch_stop(FetchHandle* handle) {
     }
 }
 
-int32_t fetch_srv(void* p) {
-    UNUSED(p);
-    FURI_LOG_I(TAG, "Service startup");
-    Fetch* instance = fetch_alloc();
-    furi_record_create(RECORD_FETCH, instance);
-    fetch_loop(instance);
+Fetch* fetch_alloc(void) {
+    Fetch* instance = malloc(sizeof(Fetch));
 
-    return 0;
+    FetchThreadParam param = {
+        .instance = instance,
+        .lock = api_lock_alloc_locked(),
+    };
+
+    instance->thread =
+        furi_thread_alloc_ex("Fetch", FETCH_STACK_SIZE, fetch_thread_callback, &param);
+
+    furi_thread_start(instance->thread);
+
+    api_lock_wait_unlock_and_free(param.lock);
+
+    return instance;
+}
+
+void fetch_free(Fetch* instance) {
+    furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
+    furi_check(instance->jobs_head == NULL);
+    furi_mutex_release(instance->jobs_mutex);
+    instance->is_stop_requested = true;
+    mg_wakeup(&instance->mgr, instance->api_connection_id, NULL, 0);
+    furi_thread_join(instance->thread);
+    furi_thread_free(instance->thread);
+    free(instance);
 }

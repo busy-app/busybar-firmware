@@ -83,6 +83,13 @@ const char* js_runner_app_get_id(const JsRunnerApp* app);
 
 void js_runner_heap_destructor(void* object, void* user_p);
 
+/** @brief Get Fetch instance associated with this app.
+ *
+ * @param app JS app instance.
+ * @return Fetch instance
+ */
+Fetch* js_runner_get_fetch(JsRunnerApp* app);
+
 /** @brief Defer execution of a callback until before jerry_cleanup. */
 void js_runner_defer(JsRunnerApp* app, JsRunnerDeferredCallback cb, void* context);
 
