@@ -4,12 +4,17 @@ App(
     apptype=FlipperAppType.SERVICE,
     entry_point="audio_srv",
     cdefines=["SRV_AUDIO"],
-    stack_size=2 * 1024,
+    stack_size=20 * 1024,
     order=100,
     provides=["cli_audio"],
     sources=[
         "audio.c",
         "audio_api.c",
+        "audio_file.c",
+        "formats/audio_format.c",
+        "formats/audio_format_mp3.c",
+        "formats/audio_format_snd.c",
+        "formats/audio_format_wav.c",
     ],
 )
 

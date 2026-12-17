@@ -61,25 +61,11 @@ static void audio_sai_stop(Audio* instance) {
     }
 }
 
-static bool audio_open_file(Audio* instance, const char* file_name) {
-    bool success = false;
-
-    do {
-        if(storage_file_is_open(instance->file)) {
-            if(!storage_file_close(instance->file)) {
-                break;
-            }
-        }
-
-        if(!storage_file_open(instance->file, file_name, FSAM_READ, FSOM_OPEN_EXISTING)) {
-            storage_file_close(instance->file);
-            break;
-        }
-
-        success = true;
-    } while(false);
-
-    return success;
+static void audio_close_file(AudioFile** file) {
+    if(*file) {
+        audio_file_close(*file);
+        *file = NULL;
+    }
 }
 
 static FURI_ALWAYS_INLINE float audio_get_effective_volume(const Audio* instance) {
@@ -98,12 +84,9 @@ static FURI_ALWAYS_INLINE void audio_update_fade_counter(Audio* instance) {
     instance->fade_counter = CLAMP(instance->fade_counter, AUDIO_FADE_SAMPLES, 0);
 }
 
-static void audio_adjust_volume(Audio* instance, void* data_ptr, size_t data_size) {
-    int16_t* buffer = data_ptr;
-    const size_t count = data_size / sizeof(int16_t);
-
-    for(size_t i = 0; i < count; i++) {
-        buffer[i] = roundf(buffer[i] * audio_get_effective_volume(instance));
+static void audio_adjust_volume(Audio* instance, int16_t* samples, size_t samples_count) {
+    for(size_t i = 0; i < samples_count; i++) {
+        samples[i] = roundf(samples[i] * audio_get_effective_volume(instance));
         audio_update_fade_counter(instance);
     }
 }
@@ -113,20 +96,20 @@ static bool audio_load_file_data(Audio* instance, AudioBufferIndex fill_type) {
         return false;
     }
 
-    void* data_ptr;
-    size_t data_size;
+    int16_t* samples;
+    size_t samples_count;
 
     if(fill_type == AudioBufferIndexBoth) {
-        data_ptr = instance->buffer;
-        data_size = AUDIO_BUFFER_DEPTH * sizeof(int16_t);
+        samples = instance->buffer;
+        samples_count = AUDIO_BUFFER_DEPTH;
 
     } else {
-        data_size = (AUDIO_BUFFER_DEPTH / 2) * sizeof(int16_t);
+        samples_count = AUDIO_BUFFER_DEPTH / 2;
 
         if(fill_type == AudioBufferIndexPing) {
-            data_ptr = instance->buffer;
+            samples = instance->buffer;
         } else if(fill_type == AudioBufferIndexPong) {
-            data_ptr = &instance->buffer[AUDIO_BUFFER_DEPTH / 2];
+            samples = &instance->buffer[AUDIO_BUFFER_DEPTH / 2];
         } else {
             furi_crash("Invalid fill type");
         }
@@ -134,14 +117,14 @@ static bool audio_load_file_data(Audio* instance, AudioBufferIndex fill_type) {
 
     bool success = false;
 
-    const size_t read_data_size = storage_file_read(instance->file, data_ptr, data_size);
+    const size_t read_count = audio_file_read(instance->file, samples, samples_count);
 
-    if(read_data_size < data_size) {
-        memset(data_ptr + read_data_size, 0, data_size - read_data_size);
+    if(read_count < samples_count) {
+        memset(&samples[read_count], 0, (samples_count - read_count) * sizeof(int16_t));
     }
 
-    if(read_data_size > 0) {
-        audio_adjust_volume(instance, data_ptr, read_data_size);
+    if(read_count > 0) {
+        audio_adjust_volume(instance, samples, read_count);
         success = true;
 
     } else if(instance->is_sai_running) {
@@ -158,7 +141,7 @@ static bool audio_do_load_queued_file(Audio* instance) {
     bool success = false;
 
     do {
-        if(furi_string_empty(instance->queued_file_path)) {
+        if(!instance->queued_file) {
             AUDIO_TRACE("No queued file to play");
             break;
         }
@@ -169,22 +152,19 @@ static bool audio_do_load_queued_file(Audio* instance) {
         instance->fade_direction = AudioFadeDirectionIn;
         instance->is_stopping = false;
 
-        const char* path = furi_string_get_cstr(instance->queued_file_path);
+        audio_close_file(&instance->file);
+        instance->file = instance->queued_file;
+        instance->queued_file = NULL;
 
-        if(!audio_open_file(instance, path)) {
-            FURI_LOG_E(TAG, "Failed to open file: %s", path);
-            break;
-        }
         if(!audio_load_file_data(instance, AudioBufferIndexBoth)) {
-            FURI_LOG_E(TAG, "Failed to load file data: %s", path);
+            FURI_LOG_E(TAG, "Failed to load file data");
+            audio_close_file(&instance->file);
             break;
         }
 
         audio_sai_start(instance);
         success = true;
     } while(false);
-
-    furi_string_reset(instance->queued_file_path);
 
     if(!success) {
         audio_disable_amplifier(instance);
@@ -212,10 +192,8 @@ static void audio_cooldown_timer_callback(void* context) {
     instance->is_amplifier_enabled = false;
 }
 
-static bool audio_play_file_api_message_handler(Audio* instance, AudioMessage* api_message) {
+static bool audio_play_queued_file(Audio* instance) {
     bool success = true;
-
-    furi_string_set_str(instance->queued_file_path, api_message->file_name);
 
     if(instance->is_sai_running) {
         // next file will be played after current one fades out
@@ -241,6 +219,20 @@ static bool audio_play_file_api_message_handler(Audio* instance, AudioMessage* a
     return success;
 }
 
+static bool audio_play_file_api_message_handler(Audio* instance, AudioMessage* api_message) {
+    bool success = false;
+
+    AudioFile* file = audio_file_open(instance->storage, api_message->file_name);
+
+    if(file) {
+        audio_close_file(&instance->queued_file);
+        instance->queued_file = file;
+        success = audio_play_queued_file(instance);
+    }
+
+    return success;
+}
+
 static bool audio_stop_api_message_handler(Audio* instance, AudioMessage* api_message) {
     UNUSED(api_message);
 
@@ -259,7 +251,7 @@ static bool audio_stop_api_message_handler(Audio* instance, AudioMessage* api_me
         success = true;
     }
 
-    furi_string_reset(instance->queued_file_path);
+    audio_close_file(&instance->queued_file);
     return success;
 }
 
@@ -339,7 +331,7 @@ static void audio_custom_event_callback(uint32_t events, void* context) {
 
     if(should_stop) {
         audio_sai_stop(instance);
-        storage_file_close(instance->file);
+        audio_close_file(&instance->file);
 
         AudioEvent pub_event = {.type = AudioEventPlayEnd};
         furi_pubsub_publish(instance->event_pubsub, &pub_event);
@@ -361,8 +353,6 @@ static Audio* audio_alloc(void) {
     instance->message_queue = furi_message_queue_alloc(AUDIO_MAX_MESSAGES, sizeof(AudioMessage));
     instance->event_pubsub = furi_pubsub_alloc();
     instance->storage = furi_record_open(RECORD_STORAGE);
-    instance->file = storage_file_alloc(instance->storage);
-    instance->queued_file_path = furi_string_alloc();
     instance->warmup_timer = furi_event_loop_timer_alloc(
         instance->event_loop, audio_warmup_timer_callback, FuriEventLoopTimerTypeOnce, instance);
     instance->cooldown_timer = furi_event_loop_timer_alloc(

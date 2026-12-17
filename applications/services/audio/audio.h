@@ -47,18 +47,20 @@ FuriPubSub* audio_get_pubsub(Audio* instance);
 /**
  * @brief Play an audio file from storage.
  *
- * The file MUST be in the following format:
- * - Header: none
- * - Channels: 1
- * - Rate: 44100 Hz
- * - Bits: 16bit LE
+ * The format is selected by the file extension (case-insensitive):
+ * - `.snd`: raw 16-bit LE mono samples without a header, 44100 Hz
+ * - `.wav`: 16-bit PCM, mono or stereo, 44100 Hz
+ * - `.mp3`: MPEG-1 Layer III, mono or stereo, 44100 Hz
+ *
+ * Stereo files are mixed down to mono. Files with other extensions or parameters are rejected.
  *
  * If this function is called when a file is already playing, the new file
  * will start playing immediately without waiting for the playback to end.
+ * If the new file is rejected, the current playback is not affected.
  *
  * @param[in,out] instance pointer to the Audio instance
  * @param[in] file_name full path to the file location on the storage
- * @returns true if the file could be played, false otherwise
+ * @returns true if the file is valid and will be played, false if it could not be opened or is not supported
  */
 bool audio_play_file(Audio* instance, const char* file_name);
 

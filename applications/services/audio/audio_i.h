@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio.h"
+#include "audio_file.h"
 
 #include <furi_hal_sai.h>
 
@@ -88,8 +89,8 @@ struct Audio {
     FuriPubSub* event_pubsub;
 
     Storage* storage;
-    File* file;
-    FuriString* queued_file_path;
+    AudioFile* file;
+    AudioFile* queued_file;
 
     FuriEventLoopTimer* warmup_timer;
     FuriEventLoopTimer* cooldown_timer;

@@ -1,0 +1,38 @@
+/**
+ * @file audio_file.h
+ * @brief Reads samples from audio files of all supported formats.
+ *
+ * The format is selected by the file extension (case-insensitive).
+ */
+#pragma once
+
+#include <storage/storage.h>
+
+typedef struct AudioFile AudioFile;
+
+/**
+ * @brief Open and validate an audio file.
+ *
+ * @param[in] storage pointer to the Storage instance
+ * @param[in] path full path to the file
+ * @returns pointer to the opened file, or @c NULL if it could not be opened or is not supported.
+ *          Must be closed with audio_file_close().
+ */
+AudioFile* audio_file_open(Storage* storage, const char* path);
+
+/**
+ * @brief Close the file and free the instance.
+ *
+ * @param[in] instance pointer to the AudioFile instance
+ */
+void audio_file_close(AudioFile* instance);
+
+/**
+ * @brief Read the next portion of 16-bit mono samples.
+ *
+ * @param[in,out] instance pointer to the AudioFile instance
+ * @param[out] samples pointer to the output buffer
+ * @param[in] samples_count number of samples to read
+ * @returns number of samples read, less than requested ONLY if there is nothing more to read
+ */
+size_t audio_file_read(AudioFile* instance, int16_t* samples, size_t samples_count);
