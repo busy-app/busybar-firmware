@@ -86,8 +86,13 @@ def run_js_case(
     body,
     timeout=25,
     script_name=None,
+    stop_after_result=False,
 ):
-    """Upload one JS case, execute it on the device, and assert its result."""
+    """Run a JS case and check its result and return to the CLI prompt.
+
+    stop_after_result requests external termination after PASS, so retained
+    asynchronous work is still present when the context is torn down.
+    """
     script_path = f"{storage_dir}/js_{script_name or case_name}.js"
     source = build_js_case(case_name, body)
 
@@ -96,20 +101,30 @@ def run_js_case(
     output = ""
     prompt_received = False
     stop_completed = None
+    stop_attempted = False
     try:
         with allure.step(f"Run JavaScript case {case_name}"):
             cli.tn.read_very_eager()
             cli.tn.write(f"js {script_path}\r\n".encode("utf-8"))
-            response = cli.tn.read_until(CLI_PROMPT, timeout=timeout)
+            marker = (
+                f"{RESULT_PREFIX}|PASS|{case_name}".encode("utf-8")
+                if stop_after_result
+                else CLI_PROMPT
+            )
+            response = cli.tn.read_until(marker, timeout=timeout)
             output = response.decode("utf-8", "ignore")
             prompt_received = response.endswith(CLI_PROMPT)
+            if stop_after_result and marker in response:
+                stop_attempted = True
+                stop_completed = _stop_js_case(cli)
+                prompt_received = stop_completed
     finally:
         allure.attach(
             output,
             "JavaScript CLI output",
             allure.attachment_type.TEXT,
         )
-        if not prompt_received:
+        if not prompt_received and not stop_attempted:
             with allure.step("Try to stop the JavaScript case after a CLI timeout"):
                 stop_completed = _stop_js_case(cli)
 
