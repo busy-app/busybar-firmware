@@ -2,7 +2,7 @@
  * @file audio_format.h
  * @brief Common interface of the audio file format decoders.
  *
- * All decoders output 16-bit mono samples at @ref AUDIO_FORMAT_SAMPLE_RATE.
+ * All decoders output 16-bit mono samples at @c AUDIO_FORMAT_SAMPLE_RATE.
  */
 #pragma once
 
