@@ -6,6 +6,11 @@
 
 #include "audio_format.h"
 
+#define AUDIO_FORMAT_SAMPLE_RATE (44100)
+
+#define AUDIO_FORMAT_CHANNELS_MONO   (1)
+#define AUDIO_FORMAT_CHANNELS_STEREO (2)
+
 /**
  * @brief Mix interleaved stereo samples down to mono.
  *
