@@ -17,7 +17,7 @@
 
 #define TAG "Fetch"
 
-#define FETCH_STACK_SIZE (8 * 1024)
+#define FETCH_STACK_SIZE (10 * 1024)
 
 #define FETCH_MAX_JOBS 16
 
@@ -39,6 +39,7 @@
 #endif
 
 #define FETCH_JOB_EVENT_FLAG_DONE (1 << 0)
+#define FETCH_EVENT_FLAG_NO_JOBS  (1 << 0)
 
 #define HTTP_STATUS_INFORMATIONAL_MIN (100)
 #define HTTP_STATUS_INFORMATIONAL_MAX (199)
@@ -73,6 +74,7 @@ struct Fetch {
     FuriMutex* jobs_mutex;
     FuriSemaphore* jobs_semaphore;
 
+    FuriEventFlag* event_flag_jobs_empty;
     MemoryPool* jobs_pool;
     FetchJobSlot* jobs_head;
     FetchJobSlot* jobs_tail;
@@ -171,6 +173,7 @@ static FetchJobSlot* fetch_alloc_job(Fetch* instance) {
         instance->jobs_tail = slot;
         if(instance->jobs_head == NULL) {
             instance->jobs_head = slot;
+            furi_event_flag_clear(instance->event_flag_jobs_empty, FETCH_EVENT_FLAG_NO_JOBS);
         }
     }
     furi_mutex_release(instance->jobs_mutex);
@@ -201,6 +204,9 @@ static void fetch_free_job(Fetch* instance, FetchJobSlot* slot) {
         fetch_chunked_free(job->chunked);
     }
     memory_pool_free_object(instance->jobs_pool, slot);
+    if(instance->jobs_head == NULL) {
+        furi_event_flag_set(instance->event_flag_jobs_empty, FETCH_EVENT_FLAG_NO_JOBS);
+    }
 }
 
 static FetchJob* fetch_take_job(Fetch* instance) {
@@ -932,6 +938,8 @@ Fetch* fetch_alloc(void) {
 
     instance->thread =
         furi_thread_alloc_ex("Fetch", FETCH_STACK_SIZE, fetch_thread_callback, &param);
+    instance->event_flag_jobs_empty = furi_event_flag_alloc();
+    furi_event_flag_set(instance->event_flag_jobs_empty, FETCH_EVENT_FLAG_NO_JOBS);
 
     furi_thread_start(instance->thread);
 
@@ -941,9 +949,11 @@ Fetch* fetch_alloc(void) {
 }
 
 void fetch_free(Fetch* instance) {
-    furi_check(furi_mutex_acquire(instance->jobs_mutex, FuriWaitForever) == FuriStatusOk);
-    furi_check(instance->jobs_head == NULL);
-    furi_mutex_release(instance->jobs_mutex);
+    furi_event_flag_wait(
+        instance->event_flag_jobs_empty,
+        FETCH_EVENT_FLAG_NO_JOBS,
+        FuriFlagWaitAny,
+        FuriWaitForever);
     instance->is_stop_requested = true;
     mg_wakeup(&instance->mgr, instance->api_connection_id, NULL, 0);
     furi_thread_join(instance->thread);

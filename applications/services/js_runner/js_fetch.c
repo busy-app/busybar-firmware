@@ -359,18 +359,18 @@ static void process_fetch_done(JsFetch* instance) {
         if(instance->promise.status == ChildStatusRunning) {
             // Done before headers
             process_error(instance, furi_string_alloc_set("Connection closed unexpectedly"));
-            return;
-        }
-        if(instance->response.status != ChildStatusDone ||
-           instance->sink.status != ChildStatusDone) {
-            DataEventQueue_push_back(
-                instance->chunk_queue,
-                (JsFetchDataEvent){
-                    .type = JsFetchDataEventTypeDone,
-                });
-        }
-        if(instance->sink.status == ChildStatusRunning) {
-            feed_data_sink(instance);
+        } else {
+            if(instance->response.status != ChildStatusDone ||
+               instance->sink.status != ChildStatusDone) {
+                DataEventQueue_push_back(
+                    instance->chunk_queue,
+                    (JsFetchDataEvent){
+                        .type = JsFetchDataEventTypeDone,
+                    });
+            }
+            if(instance->sink.status == ChildStatusRunning) {
+                feed_data_sink(instance);
+            }
         }
     } else {
         // aborted
