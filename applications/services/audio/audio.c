@@ -36,7 +36,7 @@ static void audio_disable_amplifier(Audio* instance) {
 static void audio_on_output_finished_callback(void* context) {
     furi_assert(context);
     Audio* instance = context;
-    furi_event_loop_set_custom_event(instance->event_loop, AUDIO_EVENT_OUTPUT_FINISHED);
+    furi_event_loop_set_custom_event(instance->event_loop, AudioCustomEventOutputFinished);
 }
 
 static void audio_close_playback(AudioPlayback* playback) {
@@ -272,7 +272,7 @@ static void audio_custom_event_callback(uint32_t events, void* context) {
     Audio* instance = context;
 
     /* event loop may re-arm its notify flag after event bits were already drained */
-    if(events & AUDIO_EVENT_OUTPUT_FINISHED) {
+    if(events & AudioCustomEventOutputFinished) {
         audio_handle_output_finished(instance);
     }
 }

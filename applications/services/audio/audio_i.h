@@ -29,7 +29,9 @@
 
 #define AUDIO_CONFIG_FILE APP_DATA_PATH("audio.json")
 
-#define AUDIO_EVENT_OUTPUT_FINISHED (1UL << 0)
+typedef enum {
+    AudioCustomEventOutputFinished = 1UL << 0,
+} AudioCustomEvent;
 
 typedef enum {
     AudioPlaybackStateIdle, /**< No current playback, the output is stopped */
