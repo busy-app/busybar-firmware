@@ -33,7 +33,12 @@ void audio_output_fade_out(AudioOutput* instance) {
 
 void audio_output_set_volume(AudioOutput* instance, float volume) {
     furi_check(instance);
-    furi_check(volume >= AUDIO_OUTPUT_VOLUME_MIN && volume <= AUDIO_OUTPUT_VOLUME_MAX);
+    furi_check(audio_output_is_volume_valid(volume));
 
     atomic_store_explicit(&instance->volume, volume, memory_order_relaxed);
+}
+
+bool audio_output_is_volume_valid(float volume) {
+    // Every comparison with NaN is false, so NaN is rejected here: keep this form
+    return volume >= AUDIO_OUTPUT_VOLUME_MIN && volume <= AUDIO_OUTPUT_VOLUME_MAX;
 }

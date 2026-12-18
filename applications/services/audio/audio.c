@@ -282,12 +282,14 @@ static void audio_load_settings(Audio* instance) {
     float volume = AUDIO_VOLUME_DEFAULT;
     json_config_read_single_number(AUDIO_CONFIG_FILE, "volume", &volume, &default_volume);
 
-    if(!(volume >= AUDIO_OUTPUT_VOLUME_MIN && volume <= AUDIO_OUTPUT_VOLUME_MAX)) {
-        FURI_LOG_W(TAG, "Invalid volume in settings: %f, using default", (double)volume);
+    // The helper already saves the default if the file, its JSON or the number is missing
+    if(!audio_output_is_volume_valid(volume)) {
+        FURI_LOG_W(TAG, "Invalid volume in settings: %f, saving default", (double)volume);
         volume = default_volume;
+        json_config_write_single_number(AUDIO_CONFIG_FILE, "volume", volume);
     }
 
-    atomic_init(&instance->volume, volume);
+    instance->volume = volume;
 }
 
 static Audio* audio_alloc(void) {

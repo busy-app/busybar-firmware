@@ -88,6 +88,17 @@ void audio_output_fade_out(AudioOutput* instance);
  */
 void audio_output_set_volume(AudioOutput* instance, float volume);
 
+/**
+ * @brief Check that a volume value is within the supported range.
+ *
+ * @note Does not use an AudioOutput instance, so it may be called from any thread.
+ *
+ * @param[in] volume volume value to check
+ * @returns @c true if the value is from AUDIO_OUTPUT_VOLUME_MIN to AUDIO_OUTPUT_VOLUME_MAX,
+ *          @c false otherwise, including NaN
+ */
+bool audio_output_is_volume_valid(float volume);
+
 #ifdef __cplusplus
 }
 #endif

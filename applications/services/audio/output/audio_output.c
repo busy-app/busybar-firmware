@@ -227,7 +227,7 @@ AudioOutput* audio_output_alloc(
     AudioOutputFinishedCallback callback,
     void* context) {
     furi_check(decoder);
-    furi_check(volume >= AUDIO_OUTPUT_VOLUME_MIN && volume <= AUDIO_OUTPUT_VOLUME_MAX);
+    furi_check(audio_output_is_volume_valid(volume));
     furi_check(callback);
 
     AudioOutput* instance = malloc(sizeof(AudioOutput));
