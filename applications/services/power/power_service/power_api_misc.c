@@ -30,3 +30,17 @@ float power_get_temperature_battery_celsius(float temperature_battery) {
 
     return ntc_temp;
 }
+
+uint8_t power_charge_limit_to_percent(PowerChargeLimit charge_limit) {
+    furi_check(charge_limit < PowerChargeLimitMax);
+
+    static const uint8_t charge_limit_percent_map[] = {
+        [PowerChargeLimitFull] = 100,
+        [PowerChargeLimitLimited] = 80,
+        [PowerChargeLimitDebug] = 30,
+    };
+
+    static_assert(COUNT_OF(charge_limit_percent_map) == PowerChargeLimitMax);
+
+    return charge_limit_percent_map[charge_limit];
+}
