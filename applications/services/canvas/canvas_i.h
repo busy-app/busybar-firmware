@@ -32,3 +32,5 @@ void canvas_widget_update(CanvasWidget* widget, Widget* root, const CanvasElemen
 void canvas_widget_delete(CanvasWidget* widget);
 
 void canvas_widget_to_front(CanvasWidget* widget);
+
+int32_t canvas_widget_get_index(CanvasWidget* widget);

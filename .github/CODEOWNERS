@@ -49,7 +49,7 @@
 /applications/settings/ble_settings/ @hedger @DrZlo13 @gsurkov @imihajlow @RebornedBrain
 /applications/settings/brightness_settings/ @hedger @DrZlo13 @gsurkov @imihajlow
 /applications/settings/firmware/ @hedger @DrZlo13 @gsurkov @imihajlow @nminaylov @vanyww
-/applications/settings/matter_settings/ @hedger @DrZlo13 @gsurkov @imihajlow @portasynthinca3
+/applications/settings/smart_home_settings/ @hedger @DrZlo13 @gsurkov @imihajlow @portasynthinca3
 /applications/settings/sound_settings/ @hedger @DrZlo13 @gsurkov @imihajlow @portasynthinca3
 /applications/settings/system_settings/ @hedger @DrZlo13 @gsurkov @imihajlow @gornekich
 /applications/settings/time_settings/ @hedger @DrZlo13 @gsurkov @imihajlow @portasynthinca3

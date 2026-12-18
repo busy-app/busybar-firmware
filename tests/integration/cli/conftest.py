@@ -519,8 +519,8 @@ def js_case_runner(request):
 
     if export_dir:
 
-        def export_runner(case_name, body, timeout=25):
-            del timeout
+        def export_runner(case_name, body, timeout=25, stop_after_result=False):
+            del timeout, stop_after_result
             script_path = export_js_case(
                 export_dir,
                 unique_script_name(case_name),
@@ -537,7 +537,7 @@ def js_case_runner(request):
         "kept_js_script_dir" if keep_scripts else "storage_dir"
     )
 
-    def runner(case_name, body, timeout=25):
+    def runner(case_name, body, timeout=25, stop_after_result=False):
         return run_js_case(
             persistent_cli_connection,
             storage_api,
@@ -546,6 +546,7 @@ def js_case_runner(request):
             body,
             timeout,
             script_name=unique_script_name(case_name),
+            stop_after_result=stop_after_result,
         )
 
     return runner
