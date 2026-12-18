@@ -38,6 +38,7 @@ extern "C" {
 #include "url_test/url_test.h"
 #include "js_app_settings_test/js_app_settings_test.h"
 #include "semver_test/semver_test.h"
+#include "brightness_control_test/brightness_control_test.h"
 #undef TEST_FUNCTION_DECLS
 
 typedef int (*TestCallback)(void);
@@ -70,6 +71,7 @@ static TestCallback unit_test_callbacks[] = {
 #include "url_test/url_test.h"
 #include "js_app_settings_test/js_app_settings_test.h"
 #include "semver_test/semver_test.h"
+#include "brightness_control_test/brightness_control_test.h"
 #undef TEST_FUNCTION_REFS
 };
 
