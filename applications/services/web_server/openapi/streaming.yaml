@@ -44,7 +44,7 @@ paths:
         "200":
           description: OK
           content:
-            image/bmp:
+            text/plain:
               schema:
                 $ref: "#/components/schemas/ScreenResponse"
         "400":
