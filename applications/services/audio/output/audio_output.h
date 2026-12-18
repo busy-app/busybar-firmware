@@ -1,24 +1,20 @@
 /**
  * @file audio_output.h
- * @brief Feeds decoded samples to the SAI from a dedicated high-priority thread.
+ * @brief Plays decoded samples through the SAI in a high-priority thread.
  *
- * The SAI plays a circular DMA buffer and reports each time one half of it has been played. That
- * half must be refilled before the SAI has played the other one, i.e. within
- * AUDIO_OUTPUT_BUFFER_DEPTH / 2 samples (about 46 ms). To meet this deadline, the output thread
- * only takes samples from an AudioDecoder and applies the volume and the fade envelope: it never
- * waits for other services.
+ * The output thread copies samples from an AudioDecoder into the SAI buffer and applies the
+ * volume and fade. It must refill each buffer half within about 46 ms, so it never waits for
+ * other services.
  *
- * Every audio_output_start() that returns @c true is followed by exactly one call of the finished
- * callback, made once the SAI has stopped: either all samples of the file have been played, or a
- * fade-out requested with audio_output_fade_out() has completed.
+ * After a successful audio_output_start(), the finished callback is called exactly once, when
+ * the SAI stops: at the end of the file, or after audio_output_fade_out().
  *
- * Threading: all functions must be called from a single thread, the writer of the AudioDecoder.
- * Except for audio_output_set_volume(), they block until the output thread has handled them,
- * which does not involve other services.
+ * Threading: call all functions from one thread, the one that runs the AudioDecoder.
+ * They return quickly: the output thread never waits for other services.
  */
 #pragma once
 
-#include "audio_decoder.h"
+#include "../audio_decoder.h"
 
 #ifdef __cplusplus
 extern "C" {

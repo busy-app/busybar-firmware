@@ -3,7 +3,8 @@
 #include "audio.h"
 #include "audio_decoder.h"
 #include "audio_file.h"
-#include "audio_output.h"
+
+#include "output/audio_output.h"
 #include "formats/audio_format.h"
 
 #include <stdatomic.h>

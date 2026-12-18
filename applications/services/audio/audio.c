@@ -308,10 +308,7 @@ static Audio* audio_alloc(void) {
     audio_load_settings(instance);
 
     instance->output = audio_output_alloc(
-        instance->decoder,
-        atomic_load_explicit(&instance->volume, memory_order_relaxed),
-        audio_output_finished_callback,
-        instance);
+        instance->decoder, instance->volume, audio_output_finished_callback, instance);
 
     furi_event_loop_subscribe_message_queue(
         instance->event_loop,

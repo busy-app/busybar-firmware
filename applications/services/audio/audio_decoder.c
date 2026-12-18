@@ -1,7 +1,9 @@
 #include "audio_decoder.h"
 
-#include <furi.h>
 #include <stdatomic.h>
+
+#include <core/check.h>
+#include <core/log.h>
 
 #define TAG "AudioDecoder"
 
