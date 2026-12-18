@@ -7,6 +7,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <core/pubsub.h>
 
 /** Record key to access the Audio instance. */
@@ -20,18 +21,42 @@ extern "C" {
 typedef struct Audio Audio;
 
 /**
+ * @brief Identifier of a single playback, unique since the system start.
+ */
+typedef uint32_t AudioPlaybackId;
+
+/**
+ * @brief Result of a request to start a playback.
+ */
+typedef struct {
+    bool is_success; /**< Whether the playback was accepted */
+    AudioPlaybackId playback_id; /**< Identifier of the new playback, only valid on success */
+} AudioPlayResult;
+
+/**
  * @brief The types of events that can occur.
  */
 typedef enum {
-    AudioEventVolumeUpdate, /**< Volume has been changed */
-    AudioEventPlayEnd, /**< File ended playing */
+    AudioEventTypeVolumeUpdate, /**< Volume has been changed */
+    AudioEventTypePlayEnd, /**< Playback ended, was stopped or replaced before it started */
+    AudioEventTypeMax, /**< Number of event types */
 } AudioEventType;
+
+/**
+ * @brief Data of an AudioEventTypePlayEnd event.
+ */
+typedef struct {
+    AudioPlaybackId playback_id; /**< Playback that ended */
+} AudioEventPlayEnd;
 
 /**
  * @brief Audio event structure emitted by the PubSub.
  */
 typedef struct {
-    AudioEventType type; /**< The event type */
+    AudioEventType type; /**< The event type, selects the valid union member */
+    union {
+        AudioEventPlayEnd play_end; /**< Valid for AudioEventTypePlayEnd */
+    };
 } AudioEvent;
 
 /**
@@ -58,15 +83,21 @@ FuriPubSub* audio_get_pubsub(Audio* instance);
  * will start playing immediately without waiting for the playback to end.
  * If the new file is rejected, the current playback is not affected.
  *
+ * Exactly one AudioEventTypePlayEnd event with the returned identifier is published for every
+ * accepted file, including files that were stopped or replaced by a newer one before
+ * they started playing.
+ *
  * @param[in,out] instance pointer to the Audio instance
  * @param[in] file_name full path to the file location on the storage
- * @returns true if the file is valid and will be played, false if it could not be opened,
- *          is being written to, or is not supported
+ * @returns result with @c is_success set if the file is valid and will be played,
+ *          cleared if it could not be opened, is being written to, or is not supported
  */
-bool audio_play_file(Audio* instance, const char* file_name);
+AudioPlayResult audio_play_file(Audio* instance, const char* file_name);
 
 /**
- * @brief Stop playing current audio from file.
+ * @brief Stop the current playback and drop the one that is waiting to start, if any.
+ *
+ * The AudioEventTypePlayEnd events of both are published once the output has gone silent.
  *
  * @param[in,out] instance pointer to the Audio instance
  * @returns true if the audio is stopping, false if not playing

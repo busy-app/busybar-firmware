@@ -38,8 +38,9 @@ typedef struct FURI_PACKED {
 } AudioFormatMp3Id3v2Header;
 
 typedef struct {
-    File* file;
+    AudioSource* source;
     uint32_t remaining_size;
+    uint32_t tail_size;
 
     mp3dec_t decoder;
 
@@ -52,9 +53,9 @@ typedef struct {
     size_t samples_count;
 } AudioFormatMp3;
 
-static void* audio_format_mp3_alloc(File* file) {
+static void* audio_format_mp3_alloc(AudioSource* source) {
     AudioFormatMp3* instance = malloc(sizeof(AudioFormatMp3));
-    instance->file = file;
+    instance->source = source;
 
     return instance;
 }
@@ -64,85 +65,122 @@ static void audio_format_mp3_free(AudioFormat* _instance) {
     free(_instance);
 }
 
-static uint32_t audio_format_mp3_get_id3v1_size(AudioFormatMp3* instance, uint32_t file_size) {
-    char id[AUDIO_FORMAT_MP3_ID3_ID_SIZE];
-
-    const bool has_tag =
-        file_size >= AUDIO_FORMAT_MP3_ID3V1_SIZE &&
-        storage_file_seek(instance->file, file_size - AUDIO_FORMAT_MP3_ID3V1_SIZE, true) &&
-        storage_file_read(instance->file, id, sizeof(id)) == sizeof(id) &&
-        memcmp(id, AUDIO_FORMAT_MP3_ID3V1_ID, sizeof(id)) == 0;
-
-    return has_tag ? AUDIO_FORMAT_MP3_ID3V1_SIZE : 0;
-}
-
-static uint32_t audio_format_mp3_get_id3v2_size(AudioFormatMp3* instance) {
-    AudioFormatMp3Id3v2Header header;
+static uint32_t audio_format_mp3_get_id3v2_size(const AudioFormatMp3Id3v2Header* header) {
     uint32_t tag_size = 0;
 
-    if(storage_file_seek(instance->file, 0, true) &&
-       storage_file_read(instance->file, &header, sizeof(header)) == sizeof(header) &&
-       memcmp(header.id, AUDIO_FORMAT_MP3_ID3V2_ID, sizeof(header.id)) == 0) {
+    if(memcmp(header->id, AUDIO_FORMAT_MP3_ID3V2_ID, sizeof(header->id)) == 0) {
         // Only the lower 7 bits of each byte are used
-        for(size_t i = 0; i < COUNT_OF(header.size); i++) {
-            tag_size = (tag_size << 7) | (header.size[i] & 0x7F);
+        for(size_t i = 0; i < COUNT_OF(header->size); i++) {
+            tag_size = (tag_size << 7) | (header->size[i] & 0x7F);
         }
 
-        tag_size += sizeof(header);
+        tag_size += sizeof(*header);
 
-        if(header.flags & AUDIO_FORMAT_MP3_ID3V2_FLAG_FOOTER) {
-            tag_size += sizeof(header);
+        if(header->flags & AUDIO_FORMAT_MP3_ID3V2_FLAG_FOOTER) {
+            tag_size += sizeof(*header);
         }
     }
 
     return tag_size;
 }
 
+/* The last bytes of the data are read separately as they may contain an ID3v1 tag. */
 static bool audio_format_mp3_skip_tags(AudioFormatMp3* instance) {
-    const uint32_t file_size = storage_file_size(instance->file);
-    const uint32_t id3v1_size = audio_format_mp3_get_id3v1_size(instance, file_size);
-    const uint32_t id3v2_size = audio_format_mp3_get_id3v2_size(instance);
+    const uint32_t source_size = audio_source_get_size(instance->source);
+    AudioFormatMp3Id3v2Header header;
 
     bool success = false;
 
     do {
-        if(id3v2_size + id3v1_size >= file_size) {
+        if(source_size <= sizeof(header)) {
             FURI_LOG_E(TAG, "No audio data");
             break;
         }
 
-        if(!storage_file_seek(instance->file, id3v2_size, true)) {
-            FURI_LOG_E(TAG, "Failed to seek to audio data");
+        if(audio_source_read(instance->source, &header, sizeof(header)) != sizeof(header)) {
+            FURI_LOG_E(TAG, "Failed to read header");
             break;
         }
 
-        instance->remaining_size = file_size - id3v1_size - id3v2_size;
+        const uint32_t id3v2_size = audio_format_mp3_get_id3v2_size(&header);
+
+        if(id3v2_size >= source_size) {
+            FURI_LOG_E(TAG, "No audio data");
+            break;
+        }
+
+        if(id3v2_size == 0) {
+            memcpy(instance->input, &header, sizeof(header));
+            instance->input_size = sizeof(header);
+
+        } else if(!audio_source_skip(instance->source, id3v2_size - sizeof(header))) {
+            FURI_LOG_E(TAG, "Failed to skip ID3v2 tag: %lu bytes", id3v2_size);
+            break;
+        }
+
+        const uint32_t unread_size = source_size - MAX(id3v2_size, sizeof(header));
+
+        instance->tail_size = MIN(unread_size, (uint32_t)AUDIO_FORMAT_MP3_ID3V1_SIZE);
+        instance->remaining_size = unread_size - instance->tail_size;
         success = true;
     } while(false);
 
     return success;
 }
 
-static size_t audio_format_mp3_fill_input(AudioFormatMp3* instance) {
-    size_t available_size = instance->input_size - instance->input_offset;
+static void audio_format_mp3_read_input(AudioFormatMp3* instance) {
+    const size_t data_size =
+        MIN(sizeof(instance->input) - instance->input_size, instance->remaining_size);
+    const size_t read_size =
+        audio_source_read(instance->source, &instance->input[instance->input_size], data_size);
 
-    if(available_size < AUDIO_FORMAT_MP3_INPUT_MIN_SIZE && instance->remaining_size > 0) {
-        memmove(instance->input, &instance->input[instance->input_offset], available_size);
-
-        const size_t data_size =
-            MIN(sizeof(instance->input) - available_size, instance->remaining_size);
-        const size_t read_size =
-            storage_file_read(instance->file, &instance->input[available_size], data_size);
-
-        instance->remaining_size =
-            (read_size == data_size) ? instance->remaining_size - data_size : 0;
-
-        available_size += read_size;
-        instance->input_offset = 0;
-        instance->input_size = available_size;
+    if(read_size == data_size) {
+        instance->remaining_size -= data_size;
+    } else {
+        instance->remaining_size = 0;
+        instance->tail_size = 0;
     }
 
-    return available_size;
+    instance->input_size += read_size;
+}
+
+/* An ID3v1 tag must not reach the decoder: it would drop the last frame, as no valid header follows it. */
+static void audio_format_mp3_read_tail(AudioFormatMp3* instance) {
+    uint8_t* tail = &instance->input[instance->input_size];
+    const size_t read_size = audio_source_read(instance->source, tail, instance->tail_size);
+    const bool is_id3v1 = read_size == AUDIO_FORMAT_MP3_ID3V1_SIZE &&
+                          memcmp(tail, AUDIO_FORMAT_MP3_ID3V1_ID, AUDIO_FORMAT_MP3_ID3_ID_SIZE) ==
+                              0;
+
+    if(!is_id3v1) {
+        instance->input_size += read_size;
+    }
+
+    instance->tail_size = 0;
+}
+
+static size_t audio_format_mp3_fill_input(AudioFormatMp3* instance) {
+    const size_t available_size = instance->input_size - instance->input_offset;
+
+    if(available_size < AUDIO_FORMAT_MP3_INPUT_MIN_SIZE &&
+       (instance->remaining_size > 0 || instance->tail_size > 0)) {
+        memmove(instance->input, &instance->input[instance->input_offset], available_size);
+        instance->input_offset = 0;
+        instance->input_size = available_size;
+
+        if(instance->remaining_size > 0) {
+            audio_format_mp3_read_input(instance);
+        }
+
+        const size_t free_size = sizeof(instance->input) - instance->input_size;
+
+        if(instance->remaining_size == 0 && instance->tail_size > 0 &&
+           instance->tail_size <= free_size) {
+            audio_format_mp3_read_tail(instance);
+        }
+    }
+
+    return instance->input_size - instance->input_offset;
 }
 
 /* If samples is NULL, the frame is located, but neither decoded nor consumed. */
@@ -285,7 +323,7 @@ static size_t
         memcpy(
             &samples[total_count],
             &instance->samples[instance->samples_offset],
-            count * sizeof(int16_t));
+            count * AUDIO_FORMAT_SAMPLE_SIZE);
 
         instance->samples_offset += count;
         total_count += count;

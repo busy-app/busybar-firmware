@@ -2,11 +2,17 @@
  * @file audio_format.h
  * @brief Common interface of the audio file format decoders.
  *
- * All decoders output 16-bit mono samples at @c AUDIO_FORMAT_SAMPLE_RATE.
+ * All decoders output 16-bit mono samples at 44.1 kHz.
  */
 #pragma once
 
-#include <storage/storage.h>
+#include "../audio_source.h"
+
+/** Size of a single decoded sample in bytes. */
+#define AUDIO_FORMAT_SAMPLE_SIZE (sizeof(int16_t))
+
+/** Sample rate for the decoder output in Hertz. */
+#define AUDIO_FORMAT_SAMPLE_RATE (44100)
 
 /**
  * @brief AudioFormat instance opaque type.
@@ -16,20 +22,22 @@ typedef void AudioFormat;
 /**
  * @brief Allocate a decoder.
  *
- * @param[in] file pointer to an open file, must outlive the decoder
+ * @param[in] source pointer to the source of encoded data, must outlive the decoder
  * @returns pointer to the decoder instance
  */
-typedef AudioFormat* (*AudioFormatAllocCallback)(File* file);
+typedef AudioFormat* (*AudioFormatAllocCallback)(AudioSource* source);
 
 /**
- * @brief Free a decoder. Does not close the file.
+ * @brief Free a decoder. Does not free the source.
  *
  * @param[in] instance pointer to the decoder instance
  */
 typedef void (*AudioFormatFreeCallback)(AudioFormat* instance);
 
 /**
- * @brief Validate the file and prepare for reading samples from its beginning.
+ * @brief Validate the data and prepare for reading samples from its beginning.
+ *
+ * The source must be at the beginning of the data.
  *
  * @param[in,out] instance pointer to the decoder instance
  * @returns @c true if the file is valid and supported, @c false otherwise

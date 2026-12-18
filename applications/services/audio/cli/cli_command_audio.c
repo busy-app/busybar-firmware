@@ -65,7 +65,7 @@ void cli_command_audio(PipeSide* pipe, FuriString* args, void* context) {
 
     Audio* audio = furi_record_open(RECORD_AUDIO);
     if(cmd == CliAudioCommandPlay) {
-        if(!audio_play_file(audio, furi_string_get_cstr(str_tmp))) {
+        if(!audio_play_file(audio, furi_string_get_cstr(str_tmp)).is_success) {
             printf("Failed to play file %s\r\n", furi_string_get_cstr(str_tmp));
         }
     } else if(cmd == CliAudioCommandStop) {

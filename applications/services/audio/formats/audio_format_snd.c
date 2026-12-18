@@ -6,12 +6,12 @@
 #define TAG "AudioFormatSnd"
 
 typedef struct {
-    File* file;
+    AudioSource* source;
 } AudioFormatSnd;
 
-static AudioFormat* audio_format_snd_alloc(File* file) {
+static AudioFormat* audio_format_snd_alloc(AudioSource* source) {
     AudioFormatSnd* instance = malloc(sizeof(AudioFormatSnd));
-    instance->file = file;
+    instance->source = source;
     return instance;
 }
 
@@ -24,7 +24,7 @@ static bool audio_format_snd_open(AudioFormat* _instance) {
     furi_assert(_instance);
     AudioFormatSnd* instance = _instance;
 
-    const bool has_samples = storage_file_size(instance->file) >= sizeof(int16_t);
+    const bool has_samples = audio_source_get_size(instance->source) >= AUDIO_FORMAT_SAMPLE_SIZE;
 
     if(!has_samples) {
         FURI_LOG_E(TAG, "File is empty");
@@ -38,10 +38,10 @@ static size_t
     furi_assert(_instance);
     AudioFormatSnd* instance = _instance;
 
-    const size_t bytes_count = samples_count * sizeof(int16_t);
-    const size_t bytes_read = storage_file_read(instance->file, samples, bytes_count);
+    const size_t bytes_count = samples_count * AUDIO_FORMAT_SAMPLE_SIZE;
+    const size_t bytes_read = audio_source_read(instance->source, samples, bytes_count);
 
-    return bytes_read / sizeof(int16_t);
+    return bytes_read / AUDIO_FORMAT_SAMPLE_SIZE;
 }
 
 const AudioFormatInterface audio_format_snd = {

@@ -2,6 +2,7 @@
 
 #include "audio.h"
 #include "audio_file.h"
+#include "formats/audio_format.h"
 
 #include <furi_hal_sai.h>
 
@@ -73,15 +74,25 @@ typedef enum {
 } AudioMessageType;
 
 typedef struct {
+    const char* file_name;
+    AudioPlayResult* out_result;
+} AudioMessagePlayFile;
+
+typedef struct {
     AudioMessageType type;
     FuriApiLock lock;
     bool* result;
     union {
         float* get_volume;
-        const char* file_name;
+        AudioMessagePlayFile play_file;
         float set_volume;
     };
 } AudioMessage;
+
+typedef struct {
+    AudioFile* file;
+    AudioPlaybackId id;
+} AudioPlayback;
 
 struct Audio {
     FuriEventLoop* event_loop;
@@ -89,8 +100,9 @@ struct Audio {
     FuriPubSub* event_pubsub;
 
     Storage* storage;
-    AudioFile* file;
-    AudioFile* queued_file;
+    AudioPlayback current;
+    AudioPlayback queued;
+    AudioPlaybackId last_playback_id;
 
     FuriEventLoopTimer* warmup_timer;
     FuriEventLoopTimer* cooldown_timer;
@@ -103,4 +115,5 @@ struct Audio {
     bool is_amplifier_enabled;
     bool is_sai_running;
     bool is_stopping;
+    bool should_drop_queued;
 };

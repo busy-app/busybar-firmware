@@ -8,7 +8,7 @@
 #define TAG "AudioFile"
 
 struct AudioFile {
-    File* file;
+    AudioSource* source;
     const AudioFormatInterface* interface;
     AudioFormat* format;
 };
@@ -18,7 +18,6 @@ AudioFile* audio_file_open(Storage* storage, const char* path) {
     furi_check(path);
 
     AudioFile* instance = malloc(sizeof(AudioFile));
-    instance->file = storage_file_alloc(storage);
 
     bool success = false;
 
@@ -30,18 +29,13 @@ AudioFile* audio_file_open(Storage* storage, const char* path) {
             break;
         }
 
-        // Waiting for a file being uploaded would deadlock with the thread that is uploading it
-        if(!storage_file_open(
-               instance->file, path, FSAM_READ, FSOM_OPEN_EXISTING | FSOM_NONBLOCKING)) {
-            FURI_LOG_E(
-                TAG,
-                "Failed to open file: %s (%s)",
-                path,
-                storage_file_get_error_desc(instance->file));
+        instance->source = audio_source_alloc_file(storage, path);
+
+        if(!instance->source) {
             break;
         }
 
-        instance->format = instance->interface->alloc(instance->file);
+        instance->format = instance->interface->alloc(instance->source);
 
         if(!instance->interface->open(instance->format)) {
             FURI_LOG_E(TAG, "Invalid or unsupported file: %s", path);
@@ -66,7 +60,10 @@ void audio_file_close(AudioFile* instance) {
         instance->interface->free(instance->format);
     }
 
-    storage_file_free(instance->file);
+    if(instance->source) {
+        audio_source_free(instance->source);
+    }
+
     free(instance);
 }
 

@@ -9,17 +9,20 @@ static void audio_send_message(Audio* instance, const AudioMessage* message) {
     }
 }
 
-bool audio_play_file(Audio* instance, const char* file_name) {
+AudioPlayResult audio_play_file(Audio* instance, const char* file_name) {
     furi_check(instance);
     furi_check(file_name);
 
-    bool result;
+    AudioPlayResult result;
 
     const AudioMessage msg = {
         .type = AudioMessageTypePlayFile,
         .lock = api_lock_alloc_locked(),
-        .result = &result,
-        .file_name = file_name,
+        .play_file =
+            {
+                .file_name = file_name,
+                .out_result = &result,
+            },
     };
 
     audio_send_message(instance, &msg);

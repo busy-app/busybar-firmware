@@ -16,7 +16,7 @@
 
 #define AUDIO_FORMAT_WAV_BITS_PER_SAMPLE (16)
 #define AUDIO_FORMAT_WAV_MAX_CHUNKS      (64)
-#define AUDIO_FORMAT_WAV_BUFFER_FRAMES   (1024)
+#define AUDIO_FORMAT_WAV_BUFFER_FRAMES   (1024U)
 
 typedef struct FURI_PACKED {
     char riff_id[AUDIO_FORMAT_WAV_ID_SIZE];
@@ -48,15 +48,15 @@ typedef struct FURI_PACKED {
 } AudioFormatWavFmtExtensible;
 
 typedef struct {
-    File* file;
+    AudioSource* source;
     uint32_t remaining_size;
     uint16_t channels_count;
     int16_t stereo_buffer[AUDIO_FORMAT_WAV_BUFFER_FRAMES * AUDIO_FORMAT_CHANNELS_STEREO];
 } AudioFormatWav;
 
-static AudioFormat* audio_format_wav_alloc(File* file) {
+static AudioFormat* audio_format_wav_alloc(AudioSource* source) {
     AudioFormatWav* instance = malloc(sizeof(AudioFormatWav));
-    instance->file = file;
+    instance->source = source;
 
     return instance;
 }
@@ -73,7 +73,7 @@ static bool audio_format_wav_id_equal(const char* id, const char* expected_id) {
 static bool audio_format_wav_check_file_header(AudioFormatWav* instance) {
     AudioFormatWavFileHeader header;
 
-    const bool is_valid = storage_file_read(instance->file, &header, sizeof(header)) ==
+    const bool is_valid = audio_source_read(instance->source, &header, sizeof(header)) ==
                               sizeof(header) &&
                           audio_format_wav_id_equal(header.riff_id, AUDIO_FORMAT_WAV_ID_RIFF) &&
                           audio_format_wav_id_equal(header.wave_id, AUDIO_FORMAT_WAV_ID_WAVE);
@@ -83,6 +83,23 @@ static bool audio_format_wav_check_file_header(AudioFormatWav* instance) {
     }
 
     return is_valid;
+}
+
+// Chunks are aligned to 2 bytes, the padding is not included in the size
+static uint64_t audio_format_wav_get_padded_size(uint32_t chunk_size) {
+    return (uint64_t)chunk_size + (chunk_size % 2);
+}
+
+static bool
+    audio_format_wav_skip_chunk(AudioFormatWav* instance, uint32_t chunk_size, size_t read_size) {
+    const size_t skip_size = (size_t)(audio_format_wav_get_padded_size(chunk_size) - read_size);
+    const bool success = audio_source_skip(instance->source, skip_size);
+
+    if(!success) {
+        FURI_LOG_E(TAG, "Failed to skip chunk: %zu bytes", skip_size);
+    }
+
+    return success;
 }
 
 static bool audio_format_wav_read_fmt(AudioFormatWav* instance, uint32_t chunk_size) {
@@ -97,8 +114,12 @@ static bool audio_format_wav_read_fmt(AudioFormatWav* instance, uint32_t chunk_s
             break;
         }
 
-        if(storage_file_read(instance->file, &fmt, fmt_size) != fmt_size) {
+        if(audio_source_read(instance->source, &fmt, fmt_size) != fmt_size) {
             FURI_LOG_E(TAG, "Failed to read format chunk");
+            break;
+        }
+
+        if(!audio_format_wav_skip_chunk(instance, chunk_size, fmt_size)) {
             break;
         }
 
@@ -127,7 +148,7 @@ static bool audio_format_wav_read_fmt(AudioFormatWav* instance, uint32_t chunk_s
             break;
         }
 
-        if(fmt.base.block_align != fmt.base.channels_count * sizeof(int16_t)) {
+        if(fmt.base.block_align != fmt.base.channels_count * AUDIO_FORMAT_SAMPLE_SIZE) {
             FURI_LOG_E(TAG, "Invalid block alignment: %u", fmt.base.block_align);
             break;
         }
@@ -148,7 +169,7 @@ static bool audio_format_wav_set_data_size(AudioFormatWav* instance, uint64_t da
             break;
         }
 
-        const size_t frame_size = instance->channels_count * sizeof(int16_t);
+        const size_t frame_size = instance->channels_count * AUDIO_FORMAT_SAMPLE_SIZE;
         instance->remaining_size = data_size - (data_size % frame_size);
 
         if(instance->remaining_size == 0) {
@@ -166,7 +187,7 @@ static bool audio_format_wav_open(AudioFormat* _instance) {
     furi_assert(_instance);
     AudioFormatWav* instance = _instance;
 
-    const uint64_t file_size = storage_file_size(instance->file);
+    const uint64_t source_size = audio_source_get_size(instance->source);
     uint64_t offset = sizeof(AudioFormatWavFileHeader);
 
     bool success = false;
@@ -175,27 +196,33 @@ static bool audio_format_wav_open(AudioFormat* _instance) {
     for(size_t i = 0; should_continue; i++) {
         AudioFormatWavChunkHeader chunk;
 
-        if(i == AUDIO_FORMAT_WAV_MAX_CHUNKS || offset + sizeof(chunk) > file_size ||
-           !storage_file_seek(instance->file, offset, true) ||
-           storage_file_read(instance->file, &chunk, sizeof(chunk)) != sizeof(chunk)) {
+        if(i == AUDIO_FORMAT_WAV_MAX_CHUNKS || offset + sizeof(chunk) > source_size ||
+           audio_source_read(instance->source, &chunk, sizeof(chunk)) != sizeof(chunk)) {
             FURI_LOG_E(TAG, "Data chunk not found");
             break;
         }
 
         offset += sizeof(chunk);
+        const uint64_t next_offset = offset + audio_format_wav_get_padded_size(chunk.size);
 
         if(audio_format_wav_id_equal(chunk.id, AUDIO_FORMAT_WAV_ID_DATA)) {
             // Streaming encoders cannot know the size in advance and set it to the maximum value
             success =
-                audio_format_wav_set_data_size(instance, MIN(chunk.size, file_size - offset));
+                audio_format_wav_set_data_size(instance, MIN(chunk.size, source_size - offset));
+            should_continue = false;
+
+        } else if(next_offset > source_size) {
+            FURI_LOG_E(TAG, "Chunk exceeds the data size: %lu", chunk.size);
             should_continue = false;
 
         } else if(audio_format_wav_id_equal(chunk.id, AUDIO_FORMAT_WAV_ID_FMT)) {
             should_continue = audio_format_wav_read_fmt(instance, chunk.size);
+
+        } else {
+            should_continue = audio_format_wav_skip_chunk(instance, chunk.size, 0);
         }
 
-        // Chunks are aligned to 2 bytes, the padding is not included in the size
-        offset += (uint64_t)chunk.size + (chunk.size % 2);
+        offset = next_offset;
     }
 
     return success;
@@ -203,9 +230,9 @@ static bool audio_format_wav_open(AudioFormat* _instance) {
 
 static size_t
     audio_format_wav_read_frames(AudioFormatWav* instance, int16_t* buffer, size_t frames_count) {
-    const size_t frame_size = instance->channels_count * sizeof(int16_t);
+    const size_t frame_size = instance->channels_count * AUDIO_FORMAT_SAMPLE_SIZE;
     const size_t data_size = MIN(frames_count * frame_size, instance->remaining_size);
-    const size_t read_size = storage_file_read(instance->file, buffer, data_size);
+    const size_t read_size = audio_source_read(instance->source, buffer, data_size);
 
     instance->remaining_size = (read_size == data_size) ? instance->remaining_size - data_size : 0;
 
@@ -213,25 +240,34 @@ static size_t
 }
 
 static size_t
+    audio_format_wav_read_stereo(AudioFormatWav* instance, int16_t* samples, size_t samples_count) {
+    size_t total_count = 0;
+
+    while(total_count < samples_count && instance->remaining_size > 0) {
+        const size_t frames_to_read =
+            MIN(samples_count - total_count, AUDIO_FORMAT_WAV_BUFFER_FRAMES);
+
+        const size_t frames_count =
+            audio_format_wav_read_frames(instance, instance->stereo_buffer, frames_to_read);
+
+        audio_format_mix_to_mono(instance->stereo_buffer, &samples[total_count], frames_count);
+        total_count += frames_count;
+    }
+
+    return total_count;
+}
+
+static size_t
     audio_format_wav_read(AudioFormat* _instance, int16_t* samples, size_t samples_count) {
     furi_assert(_instance);
     AudioFormatWav* instance = _instance;
 
-    size_t total_count = 0;
+    size_t total_count;
 
     if(instance->channels_count == AUDIO_FORMAT_CHANNELS_MONO) {
         total_count = audio_format_wav_read_frames(instance, samples, samples_count);
-
     } else {
-        while(total_count < samples_count && instance->remaining_size > 0) {
-            const size_t frames_count = audio_format_wav_read_frames(
-                instance,
-                instance->stereo_buffer,
-                MIN(samples_count - total_count, (size_t)AUDIO_FORMAT_WAV_BUFFER_FRAMES));
-
-            audio_format_mix_to_mono(instance->stereo_buffer, &samples[total_count], frames_count);
-            total_count += frames_count;
-        }
+        total_count = audio_format_wav_read_stereo(instance, samples, samples_count);
     }
 
     return total_count;
