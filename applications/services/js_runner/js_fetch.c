@@ -188,6 +188,7 @@ static jerry_value_t fetch(
         js_runner_add_fetch_thread(app, instance);
 
         instance->app = app;
+        instance->request.tls_session_scope = furi_string_get_cstr(app->app_id);
         instance->event_queue = app->fetch.event_queue;
     });
 
