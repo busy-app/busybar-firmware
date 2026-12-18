@@ -7,7 +7,6 @@
 
 #include <furi_hal_sai.h>
 
-#include <core/thread.h>
 #include <core/event_loop.h>
 
 #include <toolbox/api_lock.h>
@@ -19,9 +18,6 @@
 #define AUDIO_OUTPUT_STACK_SIZE  (2 * 1024UL)
 
 #define AUDIO_OUTPUT_MAX_MESSAGES (4)
-
-#define AUDIO_OUTPUT_VOLUME_MIN (0.0F)
-#define AUDIO_OUTPUT_VOLUME_MAX (1.0F)
 
 /**
  * Fade envelope:
@@ -39,9 +35,13 @@
  *     |                                               |
  *     | <-- start of playback     end of playback --> |
  */
-#define AUDIO_OUTPUT_FADE_SAMPLES  (AUDIO_FORMAT_SAMPLE_RATE / 10)
-#define AUDIO_OUTPUT_FADE_IN_RATE  (100)
-#define AUDIO_OUTPUT_FADE_OUT_RATE (10)
+#define AUDIO_OUTPUT_FADE_IN_SAMPLES  (AUDIO_FORMAT_SAMPLE_RATE / 1000) /* 1 ms */
+#define AUDIO_OUTPUT_FADE_OUT_SAMPLES (AUDIO_FORMAT_SAMPLE_RATE / 100) /* 10 ms */
+
+/* The fade position goes from 0 (silent) to AUDIO_OUTPUT_FADE_SCALE (full volume) */
+#define AUDIO_OUTPUT_FADE_SCALE    (AUDIO_FORMAT_SAMPLE_RATE / 10)
+#define AUDIO_OUTPUT_FADE_IN_STEP  (AUDIO_OUTPUT_FADE_SCALE / AUDIO_OUTPUT_FADE_IN_SAMPLES)
+#define AUDIO_OUTPUT_FADE_OUT_STEP (AUDIO_OUTPUT_FADE_SCALE / AUDIO_OUTPUT_FADE_OUT_SAMPLES)
 
 typedef enum {
     AudioOutputBufferIndexNone = 0,

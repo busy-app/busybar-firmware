@@ -33,7 +33,7 @@ static void audio_disable_amplifier(Audio* instance) {
     }
 }
 
-static void audio_output_finished_callback(void* context) {
+static void audio_on_output_finished_callback(void* context) {
     furi_assert(context);
     Audio* instance = context;
     furi_event_loop_set_custom_event(instance->event_loop, AUDIO_EVENT_OUTPUT_FINISHED);
@@ -74,8 +74,8 @@ static void audio_finish_current_playback(Audio* instance) {
     audio_end_playback(instance, &instance->current);
 }
 
-/* The output starts once the decoder is ready, see audio_decoder_ready_callback(). */
-static void audio_do_load_queued_file(Audio* instance) {
+/* The output starts once the decoder is ready, see audio_on_decoder_ready_callback(). */
+static void audio_start_queued_playback(Audio* instance) {
     furi_check(instance->playback_state == AudioPlaybackStateIdle);
     furi_assert(!instance->current.file);
 
@@ -102,7 +102,7 @@ static void audio_do_load_queued_file(Audio* instance) {
     }
 }
 
-static void audio_decoder_ready_callback(void* context) {
+static void audio_on_decoder_ready_callback(void* context) {
     furi_assert(context);
     Audio* instance = context;
     furi_assert(instance->playback_state == AudioPlaybackStatePriming);
@@ -122,7 +122,7 @@ static void audio_warmup_timer_callback(void* context) {
     Audio* instance = context;
 
     AUDIO_TRACE("Amplifier warmup done");
-    audio_do_load_queued_file(instance);
+    audio_start_queued_playback(instance);
 }
 
 static void audio_cooldown_timer_callback(void* context) {
@@ -144,7 +144,7 @@ static void audio_play_queued_file(Audio* instance) {
     } else if(instance->playback_state == AudioPlaybackStatePriming) {
         // nothing has been played yet, the amplifier is warmed up
         audio_finish_current_playback(instance);
-        audio_do_load_queued_file(instance);
+        audio_start_queued_playback(instance);
 
     } else {
         const bool was_amplifier_enabled = audio_enable_amplifier(instance);
@@ -154,7 +154,7 @@ static void audio_play_queued_file(Audio* instance) {
                 // warmup already in progress, start playing after it completes
             } else {
                 // amplifier is warmed up, start playing immediately
-                audio_do_load_queued_file(instance);
+                audio_start_queued_playback(instance);
             }
         } else {
             // amplifier disabled, begin warmup and start playing after it
@@ -253,7 +253,7 @@ static void audio_message_queue_callback(FuriEventLoopObject* object, void* cont
     }
 }
 
-static void audio_finish_output(Audio* instance) {
+static void audio_handle_output_finished(Audio* instance) {
     furi_assert(instance->playback_state == AudioPlaybackStatePlaying);
 
     AUDIO_TRACE("Output finished");
@@ -264,7 +264,7 @@ static void audio_finish_output(Audio* instance) {
         audio_end_playback(instance, &instance->queued);
     }
 
-    audio_do_load_queued_file(instance);
+    audio_start_queued_playback(instance);
 }
 
 static void audio_custom_event_callback(uint32_t events, void* context) {
@@ -273,7 +273,7 @@ static void audio_custom_event_callback(uint32_t events, void* context) {
 
     /* event loop may re-arm its notify flag after event bits were already drained */
     if(events & AUDIO_EVENT_OUTPUT_FINISHED) {
-        audio_finish_output(instance);
+        audio_handle_output_finished(instance);
     }
 }
 
@@ -282,7 +282,7 @@ static void audio_load_settings(Audio* instance) {
     float volume = AUDIO_VOLUME_DEFAULT;
     json_config_read_single_number(AUDIO_CONFIG_FILE, "volume", &volume, &default_volume);
 
-    if(!(volume >= AUDIO_VOLUME_MIN && volume <= AUDIO_VOLUME_MAX)) {
+    if(!(volume >= AUDIO_OUTPUT_VOLUME_MIN && volume <= AUDIO_OUTPUT_VOLUME_MAX)) {
         FURI_LOG_W(TAG, "Invalid volume in settings: %f, using default", (double)volume);
         volume = default_volume;
     }
@@ -303,12 +303,12 @@ static Audio* audio_alloc(void) {
         instance->event_loop, audio_cooldown_timer_callback, FuriEventLoopTimerTypeOnce, instance);
 
     instance->decoder = audio_decoder_alloc(
-        instance->event_loop, AUDIO_OUTPUT_BUFFER_DEPTH, audio_decoder_ready_callback, instance);
+        instance->event_loop, AUDIO_OUTPUT_BUFFER_DEPTH, audio_on_decoder_ready_callback, instance);
 
     audio_load_settings(instance);
 
     instance->output = audio_output_alloc(
-        instance->decoder, instance->volume, audio_output_finished_callback, instance);
+        instance->decoder, instance->volume, audio_on_output_finished_callback, instance);
 
     furi_event_loop_subscribe_message_queue(
         instance->event_loop,

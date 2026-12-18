@@ -5,7 +5,6 @@
 #include "audio_file.h"
 
 #include "output/audio_output.h"
-#include "formats/audio_format.h"
 
 #include <stdatomic.h>
 
@@ -23,9 +22,7 @@
 
 #define AUDIO_MAX_MESSAGES (8)
 
-#define AUDIO_VOLUME_MIN     (0.0F)
-#define AUDIO_VOLUME_MAX     (1.0F)
-#define AUDIO_VOLUME_DEFAULT (AUDIO_VOLUME_MAX)
+#define AUDIO_VOLUME_DEFAULT (AUDIO_OUTPUT_VOLUME_MAX)
 
 #define AUDIO_AMPLIFIER_WARMUP_MS   (100)
 #define AUDIO_AMPLIFIER_COOLDOWN_MS (3000)

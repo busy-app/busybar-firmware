@@ -48,7 +48,7 @@ bool audio_stop(Audio* instance) {
 
 void audio_set_volume(Audio* instance, float volume) {
     furi_check(instance);
-    furi_check(volume >= AUDIO_VOLUME_MIN && volume <= AUDIO_VOLUME_MAX);
+    furi_check(volume >= AUDIO_OUTPUT_VOLUME_MIN && volume <= AUDIO_OUTPUT_VOLUME_MAX);
 
     volume = roundf(volume * 100.f) / 100.f;
 

@@ -1,5 +1,7 @@
 #include "audio_output_i.h"
 
+#include <core/thread.h>
+
 typedef void (*AudioOutputMessageHandler)(AudioOutput* instance, AudioOutputMessage* message);
 
 static void audio_output_sai_callback(FuriHalSaiEvent event, void* context) {
@@ -10,19 +12,19 @@ static void audio_output_sai_callback(FuriHalSaiEvent event, void* context) {
 
 static FURI_ALWAYS_INLINE float
     audio_output_get_effective_volume(const AudioOutput* instance, float volume) {
-    return volume * ((float)instance->fade_counter / AUDIO_OUTPUT_FADE_SAMPLES); // NOLINT
+    return volume * ((float)instance->fade_counter / AUDIO_OUTPUT_FADE_SCALE); // NOLINT
 }
 
 static FURI_ALWAYS_INLINE void audio_output_update_fade_counter(AudioOutput* instance) {
     if(instance->fade_direction == AudioOutputFadeDirectionIn) {
-        instance->fade_counter += AUDIO_OUTPUT_FADE_IN_RATE;
+        instance->fade_counter += AUDIO_OUTPUT_FADE_IN_STEP;
     } else if(instance->fade_direction == AudioOutputFadeDirectionOut) {
-        instance->fade_counter -= AUDIO_OUTPUT_FADE_OUT_RATE;
+        instance->fade_counter -= AUDIO_OUTPUT_FADE_OUT_STEP;
     } else {
         furi_crash("Invalid AudioOutputFadeDirection value");
     }
 
-    instance->fade_counter = CLAMP(instance->fade_counter, AUDIO_OUTPUT_FADE_SAMPLES, 0);
+    instance->fade_counter = CLAMP(instance->fade_counter, AUDIO_OUTPUT_FADE_SCALE, 0);
 }
 
 static void

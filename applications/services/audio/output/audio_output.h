@@ -23,6 +23,12 @@ extern "C" {
 /** Depth of the DMA buffer in samples, also the number of samples taken by audio_output_start() */
 #define AUDIO_OUTPUT_BUFFER_DEPTH (0x1000)
 
+/** Lowest volume value (mute) */
+#define AUDIO_OUTPUT_VOLUME_MIN (0.0F)
+
+/** Highest volume value (full volume) */
+#define AUDIO_OUTPUT_VOLUME_MAX (1.0F)
+
 /** AudioOutput opaque type declaration. */
 typedef struct AudioOutput AudioOutput;
 
