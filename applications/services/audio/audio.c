@@ -1,8 +1,9 @@
 #include "audio_i.h"
 
+#include <furi_hal_sai.h>
 #include <json_helper.h>
 
-typedef bool (*AudioApiMessageHandler)(Audio* instance, AudioMessage* api_message);
+typedef void (*AudioApiMessageHandler)(Audio* instance, AudioMessage* api_message);
 
 static bool audio_enable_amplifier(Audio* instance) {
     const bool was_amplifier_enabled = instance->is_amplifier_enabled;
@@ -32,165 +33,80 @@ static void audio_disable_amplifier(Audio* instance) {
     }
 }
 
-static void audio_sai_callback(FuriHalSaiEvent event, void* context) {
+static void audio_on_output_finished_callback(void* context) {
     furi_assert(context);
     Audio* instance = context;
-    furi_event_loop_set_custom_event(instance->event_loop, 1UL << event);
+    furi_event_loop_set_custom_event(instance->event_loop, AudioCustomEventOutputFinished);
 }
 
-static void audio_sai_init(Audio* instance) {
-    furi_hal_sai_set_buffer(instance->buffer, COUNT_OF(instance->buffer));
-    furi_hal_sai_set_callback(audio_sai_callback, instance);
+static void audio_close_playback(AudioPlayback* playback) {
+    if(playback->file) {
+        audio_file_close(playback->file);
+    }
+
+    memset(playback, 0, sizeof(AudioPlayback));
 }
 
-static void audio_sai_start(Audio* instance) {
-    if(!instance->is_sai_running) {
-        AUDIO_TRACE("SAI start");
-
-        furi_hal_sai_start();
-        instance->is_sai_running = true;
+static void audio_end_playback(Audio* instance, AudioPlayback* playback) {
+    if(playback->file) {
+        AudioEvent pub_event = {
+            .type = AudioEventTypePlayEnd,
+            .play_end =
+                {
+                    .playback_id = playback->id,
+                },
+        };
+        audio_close_playback(playback);
+        furi_pubsub_publish(instance->event_pubsub, &pub_event);
     }
 }
 
-static void audio_sai_stop(Audio* instance) {
-    if(instance->is_sai_running) {
-        AUDIO_TRACE("SAI stop");
-
-        furi_hal_sai_stop();
-        instance->is_sai_running = false;
-    }
+static AudioPlaybackId audio_get_next_playback_id(Audio* instance) {
+    return ++instance->last_playback_id;
 }
 
-static bool audio_open_file(Audio* instance, const char* file_name) {
-    bool success = false;
+static void audio_finish_current_playback(Audio* instance) {
+    if(instance->current.file) {
+        audio_decoder_stop(instance->decoder);
+    }
 
-    do {
-        if(storage_file_is_open(instance->file)) {
-            if(!storage_file_close(instance->file)) {
-                break;
-            }
-        }
-
-        if(!storage_file_open(instance->file, file_name, FSAM_READ, FSOM_OPEN_EXISTING)) {
-            storage_file_close(instance->file);
-            break;
-        }
-
-        success = true;
-    } while(false);
-
-    return success;
+    instance->playback_state = AudioPlaybackStateIdle;
+    audio_end_playback(instance, &instance->current);
 }
 
-static FURI_ALWAYS_INLINE float audio_get_effective_volume(const Audio* instance) {
-    return instance->volume * ((float)instance->fade_counter / AUDIO_FADE_SAMPLES); // NOLINT
-}
+/* The output starts once the decoder is ready, see audio_on_decoder_ready_callback(). */
+static void audio_start_queued_playback(Audio* instance) {
+    furi_check(instance->playback_state == AudioPlaybackStateIdle);
+    furi_assert(!instance->current.file);
 
-static FURI_ALWAYS_INLINE void audio_update_fade_counter(Audio* instance) {
-    if(instance->fade_direction == AudioFadeDirectionIn) {
-        instance->fade_counter += AUDIO_FADE_IN_RATE;
-    } else if(instance->fade_direction == AudioFadeDirectionOut) {
-        instance->fade_counter -= AUDIO_FADE_OUT_RATE;
-    } else {
-        furi_crash("Invalid AudioFadeDirection value");
-    }
-
-    instance->fade_counter = CLAMP(instance->fade_counter, AUDIO_FADE_SAMPLES, 0);
-}
-
-static void audio_adjust_volume(Audio* instance, void* data_ptr, size_t data_size) {
-    int16_t* buffer = data_ptr;
-    const size_t count = data_size / sizeof(int16_t);
-
-    for(size_t i = 0; i < count; i++) {
-        buffer[i] = roundf(buffer[i] * audio_get_effective_volume(instance));
-        audio_update_fade_counter(instance);
-    }
-}
-
-static bool audio_load_file_data(Audio* instance, AudioBufferIndex fill_type) {
-    if(instance->is_stopping) {
-        return false;
-    }
-
-    void* data_ptr;
-    size_t data_size;
-
-    if(fill_type == AudioBufferIndexBoth) {
-        data_ptr = instance->buffer;
-        data_size = AUDIO_BUFFER_DEPTH * sizeof(int16_t);
-
-    } else {
-        data_size = (AUDIO_BUFFER_DEPTH / 2) * sizeof(int16_t);
-
-        if(fill_type == AudioBufferIndexPing) {
-            data_ptr = instance->buffer;
-        } else if(fill_type == AudioBufferIndexPong) {
-            data_ptr = &instance->buffer[AUDIO_BUFFER_DEPTH / 2];
-        } else {
-            furi_crash("Invalid fill type");
-        }
-    }
-
-    bool success = false;
-
-    const size_t read_data_size = storage_file_read(instance->file, data_ptr, data_size);
-
-    if(read_data_size < data_size) {
-        memset(data_ptr + read_data_size, 0, data_size - read_data_size);
-    }
-
-    if(read_data_size > 0) {
-        audio_adjust_volume(instance, data_ptr, read_data_size);
-        success = true;
-
-    } else if(instance->is_sai_running) {
-        instance->is_stopping = true;
-        success = true;
-    }
-
-    return success;
-}
-
-static bool audio_do_load_queued_file(Audio* instance) {
-    furi_check(!instance->is_sai_running);
-
-    bool success = false;
-
-    do {
-        if(furi_string_empty(instance->queued_file_path)) {
-            AUDIO_TRACE("No queued file to play");
-            break;
-        }
-
+    if(instance->queued.file) {
         AUDIO_TRACE("Loading queued file");
 
-        instance->fade_counter = 0;
-        instance->fade_direction = AudioFadeDirectionIn;
-        instance->is_stopping = false;
+        instance->current = instance->queued;
+        instance->queued = (AudioPlayback){0};
 
-        const char* path = furi_string_get_cstr(instance->queued_file_path);
+        audio_decoder_start(instance->decoder, instance->current.file);
+        instance->playback_state = AudioPlaybackStatePriming;
 
-        if(!audio_open_file(instance, path)) {
-            FURI_LOG_E(TAG, "Failed to open file: %s", path);
-            break;
-        }
-        if(!audio_load_file_data(instance, AudioBufferIndexBoth)) {
-            FURI_LOG_E(TAG, "Failed to load file data: %s", path);
-            break;
-        }
-
-        audio_sai_start(instance);
-        success = true;
-    } while(false);
-
-    furi_string_reset(instance->queued_file_path);
-
-    if(!success) {
+    } else {
+        AUDIO_TRACE("No queued file to play");
         audio_disable_amplifier(instance);
     }
+}
 
-    return success;
+static void audio_on_decoder_ready_callback(void* context) {
+    furi_assert(context);
+    Audio* instance = context;
+    furi_assert(instance->playback_state == AudioPlaybackStatePriming);
+
+    if(audio_output_start(instance->output)) {
+        AUDIO_TRACE("Output started");
+        instance->playback_state = AudioPlaybackStatePlaying;
+    } else {
+        FURI_LOG_E(TAG, "File contains no audio");
+        audio_disable_amplifier(instance);
+        audio_finish_current_playback(instance);
+    }
 }
 
 static void audio_warmup_timer_callback(void* context) {
@@ -198,7 +114,7 @@ static void audio_warmup_timer_callback(void* context) {
     Audio* instance = context;
 
     AUDIO_TRACE("Amplifier warmup done");
-    audio_do_load_queued_file(instance);
+    audio_start_queued_playback(instance);
 }
 
 static void audio_cooldown_timer_callback(void* context) {
@@ -212,14 +128,15 @@ static void audio_cooldown_timer_callback(void* context) {
     instance->is_amplifier_enabled = false;
 }
 
-static bool audio_play_file_api_message_handler(Audio* instance, AudioMessage* api_message) {
-    bool success = true;
+static void audio_schedule_queued_playback(Audio* instance) {
+    if(instance->playback_state == AudioPlaybackStatePlaying) {
+        // next file will be played after the output has finished fading out the current one
+        audio_output_fade_out(instance->output);
 
-    furi_string_set_str(instance->queued_file_path, api_message->file_name);
-
-    if(instance->is_sai_running) {
-        // next file will be played after current one fades out
-        instance->fade_direction = AudioFadeDirectionOut;
+    } else if(instance->playback_state == AudioPlaybackStatePriming) {
+        // nothing has been played yet, the amplifier is warmed up
+        audio_finish_current_playback(instance);
+        audio_start_queued_playback(instance);
 
     } else {
         const bool was_amplifier_enabled = audio_enable_amplifier(instance);
@@ -229,7 +146,7 @@ static bool audio_play_file_api_message_handler(Audio* instance, AudioMessage* a
                 // warmup already in progress, start playing after it completes
             } else {
                 // amplifier is warmed up, start playing immediately
-                success = audio_do_load_queued_file(instance);
+                audio_start_queued_playback(instance);
             }
         } else {
             // amplifier disabled, begin warmup and start playing after it
@@ -237,54 +154,69 @@ static bool audio_play_file_api_message_handler(Audio* instance, AudioMessage* a
                 instance->warmup_timer, furi_ms_to_ticks(AUDIO_AMPLIFIER_WARMUP_MS));
         }
     }
-
-    return success;
 }
 
-static bool audio_stop_api_message_handler(Audio* instance, AudioMessage* api_message) {
-    UNUSED(api_message);
+static void audio_play_file_api_message_handler(Audio* instance, AudioMessage* api_message) {
+    const AudioMessagePlayFile* message = &api_message->play_file;
+    furi_assert(message->out_result);
 
-    bool success = false;
+    AudioPlayResult result = {0};
+    AudioFile* file = audio_file_open(instance->storage, message->file_name);
 
-    if(instance->is_sai_running) {
-        instance->fade_direction = AudioFadeDirectionOut;
-        success = true;
+    if(file) {
+        const AudioPlaybackId queued_id = audio_get_next_playback_id(instance);
 
-    } else if(furi_event_loop_timer_is_running(instance->warmup_timer)) {
-        // SAI never started; signal play end immediately but continue with warmup
-        audio_disable_amplifier(instance);
+        audio_end_playback(instance, &instance->queued);
+        instance->queued = (AudioPlayback){.file = file, .id = queued_id};
+        instance->should_drop_queued = false;
 
-        AudioEvent pub_event = {.type = AudioEventPlayEnd};
-        furi_pubsub_publish(instance->event_pubsub, &pub_event);
-        success = true;
+        audio_schedule_queued_playback(instance);
+        result = (AudioPlayResult){.is_success = true, .playback_id = queued_id};
     }
 
-    furi_string_reset(instance->queued_file_path);
-    return success;
+    *message->out_result = result;
 }
 
-static bool audio_set_volume_api_message_handler(Audio* instance, AudioMessage* api_message) {
-    instance->volume = api_message->set_volume;
-    json_config_write_single_number(AUDIO_CONFIG_FILE, "volume", instance->volume);
+static void audio_stop_api_message_handler(Audio* instance, AudioMessage* api_message) {
+    const AudioMessageStop* message = &api_message->stop;
+    furi_assert(message->out_is_playing);
 
-    AudioEvent pub_event = {.type = AudioEventVolumeUpdate};
+    const bool is_playing = instance->playback_state != AudioPlaybackStateIdle ||
+                            instance->queued.file;
+
+    if(instance->playback_state == AudioPlaybackStatePlaying) {
+        // The queued playback ends together with the current one, once the output is silent
+        audio_output_fade_out(instance->output);
+        instance->should_drop_queued = true;
+    } else if(instance->playback_state == AudioPlaybackStatePriming) {
+        audio_finish_current_playback(instance);
+        audio_end_playback(instance, &instance->queued);
+        audio_disable_amplifier(instance);
+    } else {
+        // Output never started, the amplifier is disabled after the warmup finds nothing to play
+        audio_end_playback(instance, &instance->queued);
+    }
+
+    *message->out_is_playing = is_playing;
+}
+
+static void audio_update_volume_api_message_handler(Audio* instance, AudioMessage* api_message) {
+    UNUSED(api_message);
+
+    // Every caller stores the volume before sending: the last message sees the last value
+    const float volume = atomic_load_explicit(&instance->volume, memory_order_relaxed);
+
+    audio_output_set_volume(instance->output, volume);
+    json_config_write_single_number(AUDIO_CONFIG_FILE, "volume", volume);
+
+    AudioEvent pub_event = {.type = AudioEventTypeVolumeUpdate};
     furi_pubsub_publish(instance->event_pubsub, &pub_event);
-
-    return true;
-}
-
-static bool audio_get_volume_api_message_handler(Audio* instance, AudioMessage* api_message) {
-    furi_assert(api_message->get_volume);
-    *api_message->get_volume = instance->volume;
-
-    return true;
 }
 
 static const AudioApiMessageHandler audio_api_message_handlers[] = {
     [AudioMessageTypePlayFile] = audio_play_file_api_message_handler,
     [AudioMessageTypeStop] = audio_stop_api_message_handler,
-    [AudioMessageTypeSetVolume] = audio_set_volume_api_message_handler,
-    [AudioMessageTypeGetVolume] = audio_get_volume_api_message_handler,
+    [AudioMessageTypeUpdateVolume] = audio_update_volume_api_message_handler,
 };
 
 static_assert(COUNT_OF(audio_api_message_handlers) == AudioMessageTypeMax);
@@ -299,11 +231,7 @@ static void audio_message_queue_callback(FuriEventLoopObject* object, void* cont
         const AudioMessageType type = api_message.type;
         furi_check(type < AudioMessageTypeMax);
 
-        const bool result = audio_api_message_handlers[type](instance, &api_message);
-
-        if(api_message.result != NULL) {
-            *api_message.result = result;
-        }
+        audio_api_message_handlers[type](instance, &api_message);
 
         if(api_message.lock != NULL) {
             api_lock_unlock(api_message.lock);
@@ -311,47 +239,43 @@ static void audio_message_queue_callback(FuriEventLoopObject* object, void* cont
     }
 }
 
+static void audio_handle_output_finished(Audio* instance) {
+    furi_assert(instance->playback_state == AudioPlaybackStatePlaying);
+
+    AUDIO_TRACE("Output finished");
+    audio_finish_current_playback(instance);
+
+    if(instance->should_drop_queued) {
+        instance->should_drop_queued = false;
+        audio_end_playback(instance, &instance->queued);
+    }
+
+    audio_start_queued_playback(instance);
+}
+
 static void audio_custom_event_callback(uint32_t events, void* context) {
     furi_assert(context);
     Audio* instance = context;
-    AudioBufferIndex buffer_index = events;
 
-    /* event loop may re-arm its notify flag after event bits were already drained */
-    if(buffer_index == AudioBufferIndexNone) {
-        return;
-    }
-
-    bool should_stop = false;
-
-    if(instance->fade_direction == AudioFadeDirectionOut && instance->fade_counter == 0) {
-        AUDIO_TRACE("Fade out finished");
-        should_stop = true;
-
-    } else {
-        if(buffer_index >= AudioBufferIndexBoth) {
-            FURI_LOG_W(TAG, "Possible SAI underrun");
-        }
-
-        if(!audio_load_file_data(instance, buffer_index)) {
-            should_stop = true;
-        }
-    }
-
-    if(should_stop) {
-        audio_sai_stop(instance);
-        storage_file_close(instance->file);
-
-        AudioEvent pub_event = {.type = AudioEventPlayEnd};
-        furi_pubsub_publish(instance->event_pubsub, &pub_event);
-
-        audio_do_load_queued_file(instance);
+    /* The event loop may re-arm its notify flag after the event bits were already drained */
+    if(events & AudioCustomEventOutputFinished) {
+        audio_handle_output_finished(instance);
     }
 }
 
 static void audio_load_settings(Audio* instance) {
     float default_volume = AUDIO_VOLUME_DEFAULT;
-    json_config_read_single_number(
-        AUDIO_CONFIG_FILE, "volume", &instance->volume, &default_volume);
+    float volume = AUDIO_VOLUME_DEFAULT;
+    json_config_read_single_number(AUDIO_CONFIG_FILE, "volume", &volume, &default_volume);
+
+    // The helper already saves the default if the file, its JSON or the number is missing
+    if(!audio_output_is_volume_valid(volume)) {
+        FURI_LOG_W(TAG, "Invalid volume in settings: %f, saving default", (double)volume);
+        volume = default_volume;
+        json_config_write_single_number(AUDIO_CONFIG_FILE, "volume", volume);
+    }
+
+    instance->volume = volume;
 }
 
 static Audio* audio_alloc(void) {
@@ -361,15 +285,18 @@ static Audio* audio_alloc(void) {
     instance->message_queue = furi_message_queue_alloc(AUDIO_MAX_MESSAGES, sizeof(AudioMessage));
     instance->event_pubsub = furi_pubsub_alloc();
     instance->storage = furi_record_open(RECORD_STORAGE);
-    instance->file = storage_file_alloc(instance->storage);
-    instance->queued_file_path = furi_string_alloc();
     instance->warmup_timer = furi_event_loop_timer_alloc(
         instance->event_loop, audio_warmup_timer_callback, FuriEventLoopTimerTypeOnce, instance);
     instance->cooldown_timer = furi_event_loop_timer_alloc(
         instance->event_loop, audio_cooldown_timer_callback, FuriEventLoopTimerTypeOnce, instance);
 
+    instance->decoder = audio_decoder_alloc(
+        instance->event_loop, AUDIO_OUTPUT_BUFFER_DEPTH, audio_on_decoder_ready_callback, instance);
+
     audio_load_settings(instance);
-    audio_sai_init(instance);
+
+    instance->output = audio_output_alloc(
+        instance->decoder, instance->volume, audio_on_output_finished_callback, instance);
 
     furi_event_loop_subscribe_message_queue(
         instance->event_loop,
