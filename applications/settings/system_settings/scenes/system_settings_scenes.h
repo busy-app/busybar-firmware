@@ -21,6 +21,9 @@ typedef enum {
     SceneIdOffBehavior,
     SceneIdOffBehaviorInformation,
 
+    SceneIdChargingMenu,
+    SceneIdChargingInformation,
+
     SceneIdsCount,
 } SceneId;
 

@@ -78,6 +78,7 @@ typedef enum {
     PowerMessageTypeIsBatteryReady,
     PowerMessageTypeChargeEnable,
     PowerMessageTypeSetChargeLimit,
+    PowerMessageTypeGetChargeLimit,
     PowerMessageTypeSetChargeCurrent,
     PowerMessageTypePdGetInfo,
     PowerMessageTypePdRequest,
@@ -101,6 +102,8 @@ typedef struct {
         } pd_mode;
         PowerInfo* power_info;
         PowerPdInfo* pd_info;
+        PowerChargeLimit charge_limit;
+        PowerChargeLimit* out_charge_limit;
         bool* param_bool;
         int32_t* param_int;
         char* param_str_owned;

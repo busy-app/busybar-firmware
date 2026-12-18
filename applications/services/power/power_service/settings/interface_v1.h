@@ -1,3 +1,5 @@
+#pragma once
+
 #include <setting_provider.h>
 
 typedef enum {
@@ -9,3 +11,5 @@ typedef enum {
 typedef struct {
     int charge_limit; //<! Battery charge limit (%)
 } PowerSettingsV1;
+
+extern const SettingProviderSetting power_v1_settings_root;
