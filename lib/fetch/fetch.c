@@ -958,5 +958,6 @@ void fetch_free(Fetch* instance) {
     mg_wakeup(&instance->mgr, instance->api_connection_id, NULL, 0);
     furi_thread_join(instance->thread);
     furi_thread_free(instance->thread);
+    furi_event_flag_free(instance->event_flag_jobs_empty);
     free(instance);
 }
