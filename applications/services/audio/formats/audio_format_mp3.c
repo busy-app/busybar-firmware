@@ -57,7 +57,9 @@ typedef struct FURI_PACKED {
 
 typedef struct {
     AudioSource* source;
+    uint32_t audio_size;
     uint32_t remaining_size;
+    uint32_t trailer_size;
 
     mp3dec_t decoder;
 
@@ -101,16 +103,17 @@ static uint32_t audio_format_mp3_get_id3v2_size(const AudioFormatMp3Id3v2Header*
     return tag_size;
 }
 
-/* An ID3v1 tag, if any, follows an APE tag. The trailer may overlap the audio data. */
+/* The data ends at the end of the file, an ID3v1 tag, if any, follows an APE tag. An APE tag may
+ * extend before the start of the data, it is validated against the size of the audio data. */
 static uint32_t audio_format_mp3_get_trailing_tags_size(
-    const uint8_t* trailer,
-    size_t trailer_size,
+    const uint8_t* data,
+    size_t data_size,
     uint32_t audio_size) {
-    size_t end = trailer_size;
+    size_t end = data_size;
     uint32_t tags_size = 0;
 
     if(end >= AUDIO_FORMAT_MP3_ID3V1_SIZE && memcmp(
-                                                 &trailer[end - AUDIO_FORMAT_MP3_ID3V1_SIZE],
+                                                 &data[end - AUDIO_FORMAT_MP3_ID3V1_SIZE],
                                                  AUDIO_FORMAT_MP3_ID3V1_ID,
                                                  AUDIO_FORMAT_MP3_ID3_ID_SIZE) == 0) {
         end -= AUDIO_FORMAT_MP3_ID3V1_SIZE;
@@ -120,7 +123,7 @@ static uint32_t audio_format_mp3_get_trailing_tags_size(
     AudioFormatMp3ApeFooter footer;
 
     if(end >= sizeof(footer)) {
-        memcpy(&footer, &trailer[end - sizeof(footer)], sizeof(footer));
+        memcpy(&footer, &data[end - sizeof(footer)], sizeof(footer));
 
         if(memcmp(footer.id, AUDIO_FORMAT_MP3_APE_ID, sizeof(footer.id)) == 0) {
             const uint64_t ape_size =
@@ -138,12 +141,10 @@ static uint32_t audio_format_mp3_get_trailing_tags_size(
     return tags_size;
 }
 
-/* Tags must not reach the decoder: as no valid frame header follows the last frame, it would be
- * dropped, together with every frame of a short file. */
-static bool audio_format_mp3_find_audio_data(AudioFormatMp3* instance) {
+/* The last bytes of the data are read separately as they may contain trailing tags. */
+static bool audio_format_mp3_skip_id3v2(AudioFormatMp3* instance) {
     const uint32_t source_size = audio_source_get_size(instance->source);
     AudioFormatMp3Id3v2Header header;
-    uint8_t trailer[AUDIO_FORMAT_MP3_TRAILER_SIZE];
 
     bool success = false;
 
@@ -158,35 +159,27 @@ static bool audio_format_mp3_find_audio_data(AudioFormatMp3* instance) {
             break;
         }
 
-        const uint32_t audio_start = audio_format_mp3_get_id3v2_size(&header);
+        const uint32_t id3v2_size = audio_format_mp3_get_id3v2_size(&header);
 
-        if(audio_start >= source_size) {
+        if(id3v2_size >= source_size) {
             FURI_LOG_E(TAG, "No audio data");
             break;
         }
 
-        const uint32_t audio_size = source_size - audio_start;
-        const size_t trailer_size = MIN(audio_size, sizeof(trailer));
+        if(id3v2_size == 0) {
+            memcpy(instance->input, &header, sizeof(header));
+            instance->input_size = sizeof(header);
 
-        if(!audio_source_seek(instance->source, source_size - trailer_size) ||
-           audio_source_read(instance->source, trailer, trailer_size) != trailer_size) {
-            FURI_LOG_E(TAG, "Failed to read trailer");
+        } else if(!audio_source_skip(instance->source, id3v2_size - sizeof(header))) {
+            FURI_LOG_E(TAG, "Failed to skip ID3v2 tag: %lu bytes", id3v2_size);
             break;
         }
 
-        if(!audio_source_seek(instance->source, audio_start)) {
-            FURI_LOG_E(TAG, "Failed to skip ID3v2 tag: %lu bytes", audio_start);
-            break;
-        }
+        const uint32_t unread_size = source_size - MAX(id3v2_size, sizeof(header));
 
-        instance->remaining_size = audio_size - audio_format_mp3_get_trailing_tags_size(
-                                                    trailer, trailer_size, audio_size);
-
-        if(instance->remaining_size == 0) {
-            FURI_LOG_E(TAG, "No audio data");
-            break;
-        }
-
+        instance->audio_size = source_size - id3v2_size;
+        instance->trailer_size = MIN(unread_size, (uint32_t)AUDIO_FORMAT_MP3_TRAILER_SIZE);
+        instance->remaining_size = unread_size - instance->trailer_size;
         success = true;
     } while(false);
 
@@ -199,19 +192,62 @@ static void audio_format_mp3_read_input(AudioFormatMp3* instance) {
     const size_t read_size =
         audio_source_read(instance->source, &instance->input[instance->input_size], data_size);
 
-    instance->remaining_size = (read_size == data_size) ? instance->remaining_size - data_size : 0;
+    if(read_size == data_size) {
+        instance->remaining_size -= data_size;
+    } else {
+        instance->remaining_size = 0;
+        instance->trailer_size = 0;
+    }
+
     instance->input_size += read_size;
+}
+
+/* Tags must not reach the decoder: as no valid frame header follows the last frame, it would be
+ * dropped, together with every frame of a short file. */
+static void audio_format_mp3_read_trailer(AudioFormatMp3* instance) {
+    const size_t trailer_size = instance->trailer_size;
+    const size_t read_size =
+        audio_source_read(instance->source, &instance->input[instance->input_size], trailer_size);
+
+    instance->input_size += read_size;
+    instance->trailer_size = 0;
+
+    if(read_size == trailer_size) {
+        const size_t unread_size = instance->input_size - instance->input_offset;
+        const uint32_t tags_size = audio_format_mp3_get_trailing_tags_size(
+            &instance->input[instance->input_offset], unread_size, instance->audio_size);
+
+        if(tags_size > unread_size) {
+            FURI_LOG_W(
+                TAG,
+                "Tags already passed to the decoder: %lu of %zu bytes",
+                tags_size,
+                unread_size);
+        }
+
+        instance->input_size -= MIN(tags_size, unread_size);
+    }
 }
 
 static size_t audio_format_mp3_fill_input(AudioFormatMp3* instance) {
     const size_t available_size = instance->input_size - instance->input_offset;
 
-    if(available_size < AUDIO_FORMAT_MP3_INPUT_MIN_SIZE && instance->remaining_size > 0) {
+    if(available_size < AUDIO_FORMAT_MP3_INPUT_MIN_SIZE &&
+       (instance->remaining_size > 0 || instance->trailer_size > 0)) {
         memmove(instance->input, &instance->input[instance->input_offset], available_size);
         instance->input_offset = 0;
         instance->input_size = available_size;
 
-        audio_format_mp3_read_input(instance);
+        if(instance->remaining_size > 0) {
+            audio_format_mp3_read_input(instance);
+        }
+
+        const size_t free_size = sizeof(instance->input) - instance->input_size;
+
+        if(instance->remaining_size == 0 && instance->trailer_size > 0 &&
+           instance->trailer_size <= free_size) {
+            audio_format_mp3_read_trailer(instance);
+        }
     }
 
     return instance->input_size - instance->input_offset;
@@ -307,7 +343,7 @@ static bool audio_format_mp3_open(AudioFormat* _instance) {
     bool success = false;
 
     do {
-        if(!audio_format_mp3_find_audio_data(instance)) {
+        if(!audio_format_mp3_skip_id3v2(instance)) {
             break;
         }
 

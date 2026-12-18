@@ -155,7 +155,6 @@ static bool audio_load_file_data(Audio* instance, AudioBufferIndex fill_type) {
     }
 
     if(read_count > 0) {
-        audio_adjust_volume(instance, samples, read_count);
         success = true;
 
     } else if(result.status == AudioDecoderReadStatusUnderrun) {
@@ -165,6 +164,11 @@ static bool audio_load_file_data(Audio* instance, AudioBufferIndex fill_type) {
     } else if(instance->playback_state == AudioPlaybackStatePlaying) {
         instance->playback_state = AudioPlaybackStateDraining;
         success = true;
+    }
+
+    if(success) {
+        // The padding counts too, so that a fade-out ends even while the decoder stalls
+        audio_adjust_volume(instance, samples, samples_count);
     }
 
     return success;

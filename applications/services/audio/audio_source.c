@@ -47,12 +47,6 @@ bool audio_source_skip(AudioSource* instance, size_t data_size) {
     return storage_file_seek(instance->file, data_size, false);
 }
 
-bool audio_source_seek(AudioSource* instance, uint32_t offset) {
-    furi_check(instance);
-
-    return storage_file_seek(instance->file, offset, true);
-}
-
 uint64_t audio_source_get_size(AudioSource* instance) {
     furi_check(instance);
 
