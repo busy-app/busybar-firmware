@@ -12,7 +12,9 @@ static void audio_output_sai_callback(FuriHalSaiEvent event, void* context) {
 
 static FURI_ALWAYS_INLINE float
     audio_output_get_effective_volume(const AudioOutput* instance, float volume) {
-    return volume * ((float)instance->fade_position / AUDIO_OUTPUT_FADE_SCALE); // NOLINT
+    // The fade lengths are whole numbers of samples on purpose, so their integer division is wanted
+    // NOLINTNEXTLINE(bugprone-integer-division)
+    return volume * ((float)instance->fade_position / AUDIO_OUTPUT_FADE_SCALE);
 }
 
 static FURI_ALWAYS_INLINE void audio_output_update_fade_position(AudioOutput* instance) {
@@ -133,6 +135,7 @@ static void audio_output_refill_buffer(AudioOutput* instance, AudioOutputBufferP
         should_stop = true;
 
     } else {
+        // Whole buffer is pending only if this thread missed one half or more
         if(buffer_part == AudioOutputBufferPartWhole) {
             FURI_LOG_W(TAG, "Possible SAI underrun");
         }

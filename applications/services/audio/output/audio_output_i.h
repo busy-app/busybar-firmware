@@ -38,8 +38,9 @@
 #define AUDIO_OUTPUT_FADE_IN_SAMPLES  (AUDIO_FORMAT_SAMPLE_RATE / 1000) /* 1 ms */
 #define AUDIO_OUTPUT_FADE_OUT_SAMPLES (AUDIO_FORMAT_SAMPLE_RATE / 100) /* 10 ms */
 
-/* The fade position goes from 0 (silent) to AUDIO_OUTPUT_FADE_SCALE (full volume) */
-#define AUDIO_OUTPUT_FADE_SCALE    (AUDIO_FORMAT_SAMPLE_RATE / 10)
+/* The fade position goes from 0 (silent) to AUDIO_OUTPUT_FADE_SCALE (full volume).
+ * A multiple of both fade lengths, so that each fade takes a whole number of steps. */
+#define AUDIO_OUTPUT_FADE_SCALE    (AUDIO_OUTPUT_FADE_IN_SAMPLES * AUDIO_OUTPUT_FADE_OUT_SAMPLES)
 #define AUDIO_OUTPUT_FADE_IN_STEP  (AUDIO_OUTPUT_FADE_SCALE / AUDIO_OUTPUT_FADE_IN_SAMPLES)
 #define AUDIO_OUTPUT_FADE_OUT_STEP (AUDIO_OUTPUT_FADE_SCALE / AUDIO_OUTPUT_FADE_OUT_SAMPLES)
 

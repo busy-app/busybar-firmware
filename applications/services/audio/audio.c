@@ -79,14 +79,7 @@ static void audio_start_queued_playback(Audio* instance) {
     furi_check(instance->playback_state == AudioPlaybackStateIdle);
     furi_assert(!instance->current.file);
 
-    bool success = false;
-
-    do {
-        if(!instance->queued.file) {
-            AUDIO_TRACE("No queued file to play");
-            break;
-        }
-
+    if(instance->queued.file) {
         AUDIO_TRACE("Loading queued file");
 
         instance->current = instance->queued;
@@ -94,10 +87,9 @@ static void audio_start_queued_playback(Audio* instance) {
 
         audio_decoder_start(instance->decoder, instance->current.file);
         instance->playback_state = AudioPlaybackStatePriming;
-        success = true;
-    } while(false);
 
-    if(!success) {
+    } else {
+        AUDIO_TRACE("No queued file to play");
         audio_disable_amplifier(instance);
     }
 }
@@ -111,7 +103,7 @@ static void audio_on_decoder_ready_callback(void* context) {
         AUDIO_TRACE("Output started");
         instance->playback_state = AudioPlaybackStatePlaying;
     } else {
-        FURI_LOG_E(TAG, "Failed to load file data");
+        FURI_LOG_E(TAG, "File contains no audio");
         audio_disable_amplifier(instance);
         audio_finish_current_playback(instance);
     }
@@ -265,7 +257,7 @@ static void audio_custom_event_callback(uint32_t events, void* context) {
     furi_assert(context);
     Audio* instance = context;
 
-    /* event loop may re-arm its notify flag after event bits were already drained */
+    /* The event loop may re-arm its notify flag after the event bits were already drained */
     if(events & AudioCustomEventOutputFinished) {
         audio_handle_output_finished(instance);
     }

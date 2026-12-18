@@ -10,7 +10,6 @@
  * the SAI stops: at the end of the file, or after audio_output_fade_out().
  *
  * Threading: call all functions from one thread, the one that runs the AudioDecoder.
- * They return quickly: the output thread never waits for other services.
  */
 #pragma once
 
