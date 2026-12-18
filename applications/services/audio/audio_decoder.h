@@ -61,27 +61,18 @@ typedef void (*AudioDecoderReadyCallback)(void* context);
 /**
  * @brief Allocate a decoder that runs on an event loop.
  *
- * @param[in,out] event_loop pointer to the event loop of the current thread, must outlive the decoder
+ * @param[in,out] event_loop pointer to the event loop of the current thread, must never be freed
  * @param[in] ready_samples_count number of decoded samples needed to report readiness,
  *                                must not exceed the decoder buffer depth
  * @param[in] callback pointer to the ready callback
  * @param[in,out] context pointer to a user-specific object (will be passed to the callback)
- * @returns pointer to the allocated instance, must be freed with audio_decoder_free()
+ * @returns pointer to the allocated instance, never freed
  */
 AudioDecoder* audio_decoder_alloc(
     FuriEventLoop* event_loop,
     size_t ready_samples_count,
     AudioDecoderReadyCallback callback,
     void* context);
-
-/**
- * @brief Free the decoder.
- *
- * @warning The decoder must be stopped with audio_decoder_stop() first.
- *
- * @param[in] instance pointer to the AudioDecoder instance
- */
-void audio_decoder_free(AudioDecoder* instance);
 
 /**
  * @brief Discard all decoded samples and start decoding a file.

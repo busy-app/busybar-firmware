@@ -107,14 +107,6 @@ AudioDecoder* audio_decoder_alloc(
     return instance;
 }
 
-void audio_decoder_free(AudioDecoder* instance) {
-    furi_check(instance);
-    furi_check(!instance->file);
-
-    furi_stream_buffer_free(instance->stream_buffer);
-    free(instance);
-}
-
 void audio_decoder_start(AudioDecoder* instance, AudioFile* file) {
     furi_check(instance);
     furi_check(file);
