@@ -52,9 +52,10 @@ void audio_set_volume(Audio* instance, float volume) {
 
     volume = roundf(volume * 100.f) / 100.f;
 
+    atomic_store_explicit(&instance->volume, volume, memory_order_relaxed);
+
     const AudioMessage msg = {
-        .type = AudioMessageTypeSetVolume,
-        .set_volume = volume,
+        .type = AudioMessageTypeUpdateVolume,
     };
 
     audio_send_message(instance, &msg);
@@ -63,16 +64,7 @@ void audio_set_volume(Audio* instance, float volume) {
 float audio_get_volume(Audio* instance) {
     furi_check(instance);
 
-    float volume;
-    AudioMessage msg = {
-        .type = AudioMessageTypeGetVolume,
-        .get_volume = &volume,
-        .lock = api_lock_alloc_locked(),
-    };
-
-    audio_send_message(instance, &msg);
-
-    return volume;
+    return atomic_load_explicit(&instance->volume, memory_order_relaxed);
 }
 
 FuriPubSub* audio_get_pubsub(Audio* instance) {

@@ -3,15 +3,7 @@
 #include <furi.h>
 #include <stdatomic.h>
 
-#include <toolbox/api_lock.h>
-
 #define TAG "AudioDecoder"
-
-#define AUDIO_DECODER_THREAD_NAME "AudioDecoder"
-/* minimp3 keeps its ~16 KiB scratch area on the stack */
-#define AUDIO_DECODER_STACK_SIZE  (20 * 1024UL)
-
-#define AUDIO_DECODER_MAX_MESSAGES (4)
 
 /* 371 ms at 44100 Hz: covers the Storage delays seen while applications start (up to ~115 ms) */
 #define AUDIO_DECODER_BUFFER_DEPTH (0x4000)
@@ -19,28 +11,8 @@
 
 #define AUDIO_DECODER_SAMPLE_SIZE (sizeof(int16_t))
 
-typedef enum {
-    AudioDecoderMessageTypeStart,
-    AudioDecoderMessageTypeStop,
-    AudioDecoderMessageTypeExit,
-    AudioDecoderMessageTypeMax,
-} AudioDecoderMessageType;
-
-typedef struct {
-    AudioFile* file;
-} AudioDecoderMessageStart;
-
-typedef struct {
-    AudioDecoderMessageType type;
-    FuriApiLock lock;
-    union {
-        AudioDecoderMessageStart start;
-    };
-} AudioDecoderMessage;
-
 struct AudioDecoder {
-    FuriThread* thread;
-    FuriMessageQueue* message_queue;
+    FuriEventLoop* event_loop;
     FuriStreamBuffer* stream_buffer;
     size_t ready_size;
 
@@ -49,8 +21,7 @@ struct AudioDecoder {
 
     atomic_bool is_finished;
 
-    /* Owned by the decoder thread */
-    FuriEventLoop* event_loop;
+    /* Owned by the writer thread */
     AudioFile* file;
     int16_t chunk[AUDIO_DECODER_CHUNK_DEPTH];
     size_t chunk_offset;
@@ -59,9 +30,7 @@ struct AudioDecoder {
     bool is_ready_signaled;
 };
 
-typedef void (*AudioDecoderMessageHandler)(AudioDecoder* instance, AudioDecoderMessage* message);
-
-static bool audio_decoder_is_ready_internal(AudioDecoder* instance) {
+static bool audio_decoder_is_ready(AudioDecoder* instance) {
     return atomic_load_explicit(&instance->is_finished, memory_order_acquire) ||
            furi_stream_buffer_bytes_available(instance->stream_buffer) >= instance->ready_size;
 }
@@ -90,7 +59,7 @@ static void audio_decoder_send_chunk(AudioDecoder* instance) {
 }
 
 /* Level-triggered: called while the buffer has free space, one chunk at a time, so that
- * messages are processed in between. */
+ * the other events of the loop are processed in between. */
 static void audio_decoder_stream_buffer_callback(FuriEventLoopObject* object, void* context) {
     furi_assert(context);
     AudioDecoder* instance = context;
@@ -108,19 +77,50 @@ static void audio_decoder_stream_buffer_callback(FuriEventLoopObject* object, vo
         furi_event_loop_unsubscribe(instance->event_loop, instance->stream_buffer);
     }
 
-    if(!instance->is_ready_signaled && audio_decoder_is_ready_internal(instance)) {
+    // The callback may stop the decoder, so the instance state must not be used after it
+    if(!instance->is_ready_signaled && audio_decoder_is_ready(instance)) {
         instance->is_ready_signaled = true;
         instance->callback(instance->context);
     }
 }
 
-static void
-    audio_decoder_start_message_handler(AudioDecoder* instance, AudioDecoderMessage* message) {
-    furi_assert(!instance->file);
+AudioDecoder* audio_decoder_alloc(
+    FuriEventLoop* event_loop,
+    size_t ready_samples_count,
+    AudioDecoderReadyCallback callback,
+    void* context) {
+    furi_check(event_loop);
+    furi_check(ready_samples_count > 0 && ready_samples_count <= AUDIO_DECODER_BUFFER_DEPTH);
+    furi_check(callback);
+
+    AudioDecoder* instance = malloc(sizeof(AudioDecoder));
+
+    instance->event_loop = event_loop;
+    instance->stream_buffer = furi_stream_buffer_alloc(
+        AUDIO_DECODER_BUFFER_DEPTH * AUDIO_DECODER_SAMPLE_SIZE, AUDIO_DECODER_SAMPLE_SIZE);
+    instance->ready_size = ready_samples_count * AUDIO_DECODER_SAMPLE_SIZE;
+    instance->callback = callback;
+    instance->context = context;
+
+    return instance;
+}
+
+void audio_decoder_free(AudioDecoder* instance) {
+    furi_check(instance);
+    furi_check(!instance->file);
+
+    furi_stream_buffer_free(instance->stream_buffer);
+    free(instance);
+}
+
+void audio_decoder_start(AudioDecoder* instance, AudioFile* file) {
+    furi_check(instance);
+    furi_check(file);
+    furi_check(!instance->file);
 
     furi_stream_buffer_reset(instance->stream_buffer);
 
-    instance->file = message->start.file;
+    instance->file = file;
     instance->chunk_offset = 0;
     instance->chunk_count = 0;
     instance->is_end_of_file = false;
@@ -135,139 +135,11 @@ static void
         instance);
 }
 
-static void
-    audio_decoder_stop_message_handler(AudioDecoder* instance, AudioDecoderMessage* message) {
-    UNUSED(message);
-
-    furi_event_loop_maybe_unsubscribe(instance->event_loop, instance->stream_buffer);
-    instance->file = NULL;
-}
-
-static void
-    audio_decoder_exit_message_handler(AudioDecoder* instance, AudioDecoderMessage* message) {
-    UNUSED(message);
-    furi_assert(!instance->file);
-
-    furi_event_loop_stop(instance->event_loop);
-}
-
-static const AudioDecoderMessageHandler audio_decoder_message_handlers[] = {
-    [AudioDecoderMessageTypeStart] = audio_decoder_start_message_handler,
-    [AudioDecoderMessageTypeStop] = audio_decoder_stop_message_handler,
-    [AudioDecoderMessageTypeExit] = audio_decoder_exit_message_handler,
-};
-
-static_assert(COUNT_OF(audio_decoder_message_handlers) == AudioDecoderMessageTypeMax);
-
-static void audio_decoder_message_queue_callback(FuriEventLoopObject* object, void* context) {
-    furi_assert(context);
-    AudioDecoder* instance = context;
-    furi_assert(object == instance->message_queue);
-
-    AudioDecoderMessage message;
-    while(furi_message_queue_get(instance->message_queue, &message, 0) == FuriStatusOk) {
-        furi_check(message.type < AudioDecoderMessageTypeMax);
-        audio_decoder_message_handlers[message.type](instance, &message);
-        api_lock_unlock(message.lock);
-    }
-}
-
-static int32_t audio_decoder_thread_callback(void* context) {
-    furi_assert(context);
-    AudioDecoder* instance = context;
-
-    instance->event_loop = furi_event_loop_alloc();
-
-    furi_event_loop_subscribe_message_queue(
-        instance->event_loop,
-        instance->message_queue,
-        FuriEventLoopEventIn,
-        audio_decoder_message_queue_callback,
-        instance);
-
-    furi_event_loop_run(instance->event_loop);
-
-    furi_event_loop_unsubscribe(instance->event_loop, instance->message_queue);
-    furi_event_loop_free(instance->event_loop);
-
-    return 0;
-}
-
-static void audio_decoder_send_message(AudioDecoder* instance, AudioDecoderMessage* message) {
-    message->lock = api_lock_alloc_locked();
-
-    furi_check(
-        furi_message_queue_put(instance->message_queue, message, FuriWaitForever) == FuriStatusOk);
-
-    api_lock_wait_unlock_and_free(message->lock);
-}
-
-AudioDecoder* audio_decoder_alloc(
-    size_t ready_samples_count,
-    AudioDecoderReadyCallback callback,
-    void* context) {
-    furi_check(ready_samples_count > 0 && ready_samples_count <= AUDIO_DECODER_BUFFER_DEPTH);
-    furi_check(callback);
-
-    AudioDecoder* instance = malloc(sizeof(AudioDecoder));
-
-    instance->message_queue =
-        furi_message_queue_alloc(AUDIO_DECODER_MAX_MESSAGES, sizeof(AudioDecoderMessage));
-    instance->stream_buffer = furi_stream_buffer_alloc(
-        AUDIO_DECODER_BUFFER_DEPTH * AUDIO_DECODER_SAMPLE_SIZE, AUDIO_DECODER_SAMPLE_SIZE);
-    instance->ready_size = ready_samples_count * AUDIO_DECODER_SAMPLE_SIZE;
-    instance->callback = callback;
-    instance->context = context;
-
-    instance->thread = furi_thread_alloc_ex(
-        AUDIO_DECODER_THREAD_NAME,
-        AUDIO_DECODER_STACK_SIZE,
-        audio_decoder_thread_callback,
-        instance);
-    // The buffer runs ahead of playback, so decoding does not need to preempt other threads
-    furi_thread_set_priority(instance->thread, FuriThreadPriorityNormal);
-    furi_thread_start(instance->thread);
-
-    return instance;
-}
-
-void audio_decoder_free(AudioDecoder* instance) {
-    furi_check(instance);
-
-    AudioDecoderMessage message = {.type = AudioDecoderMessageTypeExit};
-    audio_decoder_send_message(instance, &message);
-
-    furi_thread_join(instance->thread);
-    furi_thread_free(instance->thread);
-
-    furi_stream_buffer_free(instance->stream_buffer);
-    furi_message_queue_free(instance->message_queue);
-    free(instance);
-}
-
-void audio_decoder_start(AudioDecoder* instance, AudioFile* file) {
-    furi_check(instance);
-    furi_check(file);
-
-    AudioDecoderMessage message = {
-        .type = AudioDecoderMessageTypeStart,
-        .start.file = file,
-    };
-
-    audio_decoder_send_message(instance, &message);
-}
-
 void audio_decoder_stop(AudioDecoder* instance) {
     furi_check(instance);
 
-    AudioDecoderMessage message = {.type = AudioDecoderMessageTypeStop};
-    audio_decoder_send_message(instance, &message);
-}
-
-bool audio_decoder_is_ready(AudioDecoder* instance) {
-    furi_check(instance);
-
-    return audio_decoder_is_ready_internal(instance);
+    furi_event_loop_maybe_unsubscribe(instance->event_loop, instance->stream_buffer);
+    instance->file = NULL;
 }
 
 AudioDecoderReadResult

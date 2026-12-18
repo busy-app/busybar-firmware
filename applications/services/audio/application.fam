@@ -12,6 +12,7 @@ App(
         "audio_api.c",
         "audio_decoder.c",
         "audio_file.c",
+        "audio_output.c",
         "audio_source.c",
         "formats/audio_format.c",
         "formats/audio_format_mp3.c",

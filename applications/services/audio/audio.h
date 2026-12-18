@@ -107,7 +107,10 @@ bool audio_stop(Audio* instance);
 /**
  * @brief Set the playback volume.
  *
- * The volume MUST be in range 0.0 (mute) to 1.0 (full volume).
+ * The volume MUST be in range 0.0 (mute) to 1.0 (full volume). It is rounded to 0.01.
+ *
+ * Returns before the volume has been saved: audio_get_volume() returns the new value at once,
+ * and an AudioEventTypeVolumeUpdate event is published once the volume has been saved.
  *
  * @param[in,out] instance pointer to the Audio instance
  * @param[in] volume new volume value (see above range)
@@ -119,6 +122,8 @@ void audio_set_volume(Audio* instance, float volume);
  * @brief Get the playback volume.
  *
  * The volume is in range 0.0 (mute) to 1.0 (full volume).
+ *
+ * @note Does not block, so it may be called from any thread, including AudioEvent subscribers.
  *
  * @param[in] instance pointer to the Audio instance
  * @returns volume value (see above range)
