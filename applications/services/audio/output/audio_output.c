@@ -65,7 +65,7 @@ static bool audio_output_load_samples(AudioOutput* instance, AudioOutputBufferIn
     const size_t read_count = result.samples_count;
 
     if(read_count < samples_count) {
-        memset(&samples[read_count], 0, (samples_count - read_count) * AUDIO_OUTPUT_SAMPLE_SIZE);
+        memset(&samples[read_count], 0, (samples_count - read_count) * sizeof(samples[0]));
 
         if(result.status == AudioDecoderReadStatusUnderrun) {
             FURI_LOG_W(TAG, "Decoder underrun: %zu of %zu samples", read_count, samples_count);

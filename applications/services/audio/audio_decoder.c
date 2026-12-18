@@ -11,7 +11,7 @@
 #define AUDIO_DECODER_BUFFER_DEPTH (0x4000)
 #define AUDIO_DECODER_CHUNK_DEPTH  (0x400)
 
-#define AUDIO_DECODER_SAMPLE_SIZE (sizeof(int16_t))
+#define AUDIO_DECODER_SAMPLE_SIZE (SIZEOF_MEMBER(AudioDecoder, chunk[0]))
 
 struct AudioDecoder {
     FuriEventLoop* event_loop;
