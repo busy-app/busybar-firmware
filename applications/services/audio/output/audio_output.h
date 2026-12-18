@@ -38,26 +38,19 @@ typedef void (*AudioOutputFinishedCallback)(void* context);
 /**
  * @brief Allocate an output, take over the SAI and start the output thread.
  *
- * @param[in] decoder pointer to the AudioDecoder to take samples from, must outlive the output
+ * The output thread is a service thread: it runs until the device is powered off or reset.
+ *
+ * @param[in] decoder pointer to the AudioDecoder to take samples from, must never be freed
  * @param[in] volume initial volume value, from 0.0 (mute) to 1.0 (full volume)
  * @param[in] callback pointer to the finished callback
  * @param[in,out] context pointer to a user-specific object (will be passed to the callback)
- * @returns pointer to the allocated instance, must be freed with audio_output_free()
+ * @returns pointer to the allocated instance, never freed
  */
 AudioOutput* audio_output_alloc(
     AudioDecoder* decoder,
     float volume,
     AudioOutputFinishedCallback callback,
     void* context);
-
-/**
- * @brief Stop the output thread and free the instance.
- *
- * @warning The output must be stopped: never started, or finished.
- *
- * @param[in] instance pointer to the AudioOutput instance
- */
-void audio_output_free(AudioOutput* instance);
 
 /**
  * @brief Fill the DMA buffer from the decoder and start the SAI, fading in.

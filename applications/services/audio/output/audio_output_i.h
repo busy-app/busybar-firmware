@@ -68,7 +68,6 @@ typedef enum {
 typedef enum {
     AudioOutputMessageTypeStart,
     AudioOutputMessageTypeFadeOut,
-    AudioOutputMessageTypeExit,
     AudioOutputMessageTypeMax,
 } AudioOutputMessageType;
 
@@ -85,7 +84,6 @@ typedef struct {
 } AudioOutputMessage;
 
 struct AudioOutput {
-    FuriThread* thread;
     FuriMessageQueue* message_queue;
     AudioDecoder* decoder;
 
@@ -102,5 +100,3 @@ struct AudioOutput {
     int32_t fade_counter;
     int16_t buffer[AUDIO_OUTPUT_BUFFER_DEPTH];
 };
-
-void audio_output_send_message(AudioOutput* instance, AudioOutputMessage* message);

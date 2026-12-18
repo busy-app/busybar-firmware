@@ -1,6 +1,6 @@
 #include "audio_output_i.h"
 
-void audio_output_send_message(AudioOutput* instance, AudioOutputMessage* message) {
+static void audio_output_send_message(AudioOutput* instance, AudioOutputMessage* message) {
     message->lock = api_lock_alloc_locked();
 
     furi_check(

@@ -175,17 +175,9 @@ static void
     }
 }
 
-static void audio_output_exit_message_handler(AudioOutput* instance, AudioOutputMessage* message) {
-    UNUSED(message);
-    furi_assert(instance->state == AudioOutputStateStopped);
-
-    furi_event_loop_stop(instance->event_loop);
-}
-
 static const AudioOutputMessageHandler audio_output_message_handlers[] = {
     [AudioOutputMessageTypeStart] = audio_output_start_message_handler,
     [AudioOutputMessageTypeFadeOut] = audio_output_fade_out_message_handler,
-    [AudioOutputMessageTypeExit] = audio_output_exit_message_handler,
 };
 
 static_assert(COUNT_OF(audio_output_message_handlers) == AudioOutputMessageTypeMax);
@@ -224,11 +216,6 @@ static int32_t audio_output_thread_callback(void* context) {
 
     furi_event_loop_run(instance->event_loop);
 
-    furi_hal_sai_set_callback(NULL, NULL);
-
-    furi_event_loop_unsubscribe(instance->event_loop, instance->message_queue);
-    furi_event_loop_free(instance->event_loop);
-
     return 0;
 }
 
@@ -250,24 +237,11 @@ AudioOutput* audio_output_alloc(
     instance->context = context;
     atomic_init(&instance->volume, volume);
 
-    instance->thread = furi_thread_alloc_ex(
+    FuriThread* thread = furi_thread_alloc_service(
         AUDIO_OUTPUT_THREAD_NAME, AUDIO_OUTPUT_STACK_SIZE, audio_output_thread_callback, instance);
     // Each half of the DMA buffer must be refilled before the SAI has played the other one
-    furi_thread_set_priority(instance->thread, FuriThreadPriorityHigh);
-    furi_thread_start(instance->thread);
+    furi_thread_set_priority(thread, FuriThreadPriorityHigh);
+    furi_thread_start(thread);
 
     return instance;
-}
-
-void audio_output_free(AudioOutput* instance) {
-    furi_check(instance);
-
-    AudioOutputMessage message = {.type = AudioOutputMessageTypeExit};
-    audio_output_send_message(instance, &message);
-
-    furi_thread_join(instance->thread);
-    furi_thread_free(instance->thread);
-
-    furi_message_queue_free(instance->message_queue);
-    free(instance);
 }
