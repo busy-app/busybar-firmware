@@ -88,3 +88,14 @@ void js_runner_defer(JsRunnerApp* app, JsRunnerDeferredCallback cb, void* contex
 
 /** @brief Cancel a deferred callback execution */
 void js_runner_cancel_defer(JsRunnerApp* app, JsRunnerDeferredCallback cb, void* context);
+
+/** @brief Keep an object owned by another garbage-collected object until after GC completes and then call a callback on it.
+ *
+ * @param[in] app JS app instance.
+ * @param[in] object the object to keep and eventually resolve.
+ * @param[in] callback callback to call on object.
+ */
+void js_runner_orphan_object(
+    JsRunnerApp* app,
+    jerry_value_t object,
+    JsRunnerOrphanedCallback callback);
