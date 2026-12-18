@@ -39,7 +39,6 @@ before running real tests.
 | `DAPLINK_U5_ID` / `DAPLINK_917_ID` | DAPLink serial numbers for reflash/reset |
 | `PROJECT_WORKSPACE` | Workspace path passed to the device flasher |
 | `CLOUD_BASE_URL` / `CLOUD_EMAIL` / `CLOUD_PASSWORD` | Cloud-linking tests |
-| `WIFI_SSID` / `WIFI_PASSWORD` / `WIFI_SECURITY` | Wi-Fi join tests |
 | `BLE_DEVICE_NAME` | BLE advertising name for `uses_ble` tests |
 | `SESSION_LOG_DIR` | Where crash detector & 503-incident logs are written |
 | `LOG_LEVEL` / `LOG_TO_FILE` | Optional logging overrides |
@@ -61,6 +60,37 @@ print('BUSYBAR_IP        =', Config.BUSYBAR_IP)
 print('DAPLINK_U5_ID     =', Config.DAPLINK_U5_ID or '<unset>')
 "
 ```
+
+## Wi-Fi tests
+
+Wi-Fi tests use the existing `BusyBar-Lab` network by default. Set
+`WIFI_PASSWORD` in the runner's restricted environment file or in
+`tests/config/.env` for local runs. `WIFI_SSID` and `WIFI_SECURITY` override
+the defaults `BusyBar-Lab` and `WPA2`. Set `WEB_BASE_URL` to the BusyBar's USB
+address. The network needs DHCP and a route from the runner to the BusyBar
+for HTTP tests. Cloud and Fetch tests also need DNS and internet access.
+See the [Matter network requirements](integration/matter/README.md).
+
+Use `test_wifi_network` to control when the BusyBar connects,
+`connected_test_wifi` for a ready connection, and `wifi_external_base_url` for
+HTTP requests over Wi-Fi. Teardown restores the saved BusyBar Wi-Fi profile.
+
+Tests can request `temporary_test_wifi_network` to create an additional
+WPA2 AP on MikroTik for that test. Only these tests need the RouterOS settings
+below. Missing Wi-Fi settings skip affected tests locally and fail them in CI.
+
+| Variable | Purpose |
+| --- | --- |
+| `BSB_WIFI_REST_URL` | MikroTik HTTPS URL, optionally ending in `/rest` |
+| `BSB_WIFI_REST_USER` / `BSB_WIFI_REST_PASSWORD` | RouterOS account with `read,write,api,rest-api` policies |
+| `BSB_WIFI_REST_CA_B64` | Base64-encoded PEM CA for a private certificate |
+| `BSB_WIFI_RADIO` | Parent radio, defaults to `wifi2` |
+| `BSB_WIFI_BRIDGE` | Test bridge, defaults to `bsb-lab` |
+
+For temporary APs, import `lease-watchdog.rsc` from Flipper One System Testing.
+At teardown, the watchdog removes the AP and rejects any delayed create for
+it. Pytest renews its lease every 20 seconds. If the test process stops, the
+router removes the AP after the 90-second lease deadline.
 
 ## Running tests
 

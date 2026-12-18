@@ -53,6 +53,7 @@ def account_backend_guard(account_api: AccountAPI):
 def linked_device_session(
     account_api: AccountAPI,
     mqtt_config: MqttHarnessConfig,
+    connected_test_wifi,
     account_backend_guard,
 ) -> LinkedMqttSession:
     account_api.set_backend(

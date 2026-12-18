@@ -6,27 +6,23 @@ import json
 import logging
 import time
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from ipaddress import IPv4Address, IPv4Interface, ip_interface
 from typing import Any
+from urllib.parse import urlsplit
 
 import allure
-import pytest
+from requests.exceptions import ReadTimeout
 
-from clients.api import APIError, WIFI_SSID, WifiAPI, WifiStatusResponse
+from clients.api import APIError, WifiAPI, WifiStatusResponse
+from clients.api.wifi import WIFI_DISCONNECT_TIMEOUT_SECONDS, WifiSecurityMethod
 from clients.cli import SimpleCLIConnection
-from utils.wait import wait_for
+from utils.wait import wait_for, wait_for_stable
 
 
 WIFI_LINK_STABLE_SAMPLES = 3
 WIFI_LINK_POLL_INTERVAL_SECONDS = 0.5
-WIFI_CONNECTION_ACTIVE_STATES = frozenset(
-    (
-        "connected",
-        "connecting",
-        "reconnecting",
-    )
-)
+WIFI_DISCONNECT_ACK_TIMEOUT_SECONDS = 5
 FETCH_NETWORK_ATTEMPTS = 2
 FETCH_RECOVERY_TIMEOUT_SECONDS = 100.0
 FETCH_ATTEMPT_TIMEOUT_SECONDS = 25.0
@@ -81,14 +77,19 @@ class FetchRecoveryError(AssertionError):
         super().__init__(message)
 
 
-def wifi_connection_is_active(status: WifiStatusResponse) -> bool:
-    """Return whether Wi-Fi is connected or converging to connected."""
-    return status.state in WIFI_CONNECTION_ACTIVE_STATES
+@dataclass(frozen=True)
+class LabWifiNetwork:
+    ssid: str
+    bssid: str | None
+    passphrase: str = field(repr=False)
+    security: WifiSecurityMethod = "WPA2"
 
-
-def wifi_connect_was_already_satisfied(status_code: int, body: str) -> bool:
-    """Recognize the idempotent connect race reported by the firmware API."""
-    return status_code == 400 and "already connected" in body.lower()
+    def matches(self, status: WifiStatusResponse) -> bool:
+        return (
+            status.state == "connected"
+            and status.ssid == self.ssid
+            and (self.bssid is None or (status.bssid or "").lower() == self.bssid)
+        )
 
 
 def wait_for_wifi_state(
@@ -126,113 +127,98 @@ def wait_for_wifi_link_stable(
     wifi_api: WifiAPI,
     timeout: float = 30,
     *,
-    expected_ssid: str | None = None,
-    stable_samples: int = WIFI_LINK_STABLE_SAMPLES,
-    poll_interval: float = WIFI_LINK_POLL_INTERVAL_SECONDS,
+    network: LabWifiNetwork,
 ) -> WifiStatusResponse:
-    """Wait for a stable connected link with the same usable IPv4 address."""
-    if stable_samples < 1:
-        raise ValueError("stable_samples must be at least 1")
-
-    last_fingerprint: tuple[str | None, IPv4Address] | None = None
-    observed_stable_samples = 0
-
-    def is_stably_connected(status: WifiStatusResponse) -> bool:
-        nonlocal last_fingerprint, observed_stable_samples
-
-        address = _usable_ipv4_address(status)
-        ssid_matches = expected_ssid is None or status.ssid == expected_ssid
-        if status.state != "connected" or address is None or not ssid_matches:
-            last_fingerprint = None
-            observed_stable_samples = 0
-            return False
-
-        fingerprint = (status.ssid, address)
-        if fingerprint == last_fingerprint:
-            observed_stable_samples += 1
-        else:
-            last_fingerprint = fingerprint
-            observed_stable_samples = 1
-
-        return observed_stable_samples >= stable_samples
-
-    return wait_for(
-        "Wi-Fi link to remain connected with a stable usable IPv4 address",
+    """Wait for the expected network and a stable usable IPv4 address."""
+    target = f"{network.ssid!r} ({network.bssid})" if network.bssid else repr(network.ssid)
+    return wait_for_stable(
+        f"Wi-Fi link to {target} with a stable IPv4 address",
         wifi_api.get_status,
-        is_stably_connected,
+        _usable_ipv4_address,
+        predicate=lambda status: network.matches(status) and _usable_ipv4_address(status) is not None,
+        stable_samples=WIFI_LINK_STABLE_SAMPLES,
         timeout=timeout,
-        interval=poll_interval,
+        interval=WIFI_LINK_POLL_INTERVAL_SECONDS,
     )
 
 
-def ensure_disconnected(wifi_api: WifiAPI, timeout: float = 20) -> None:
+def ensure_disconnected(
+    wifi_api: WifiAPI,
+    timeout: float = WIFI_DISCONNECT_TIMEOUT_SECONDS,
+    *,
+    initial_status: WifiStatusResponse | None = None,
+) -> None:
     """Bring the device into the disconnected state, tolerating transitions."""
-    if wifi_api.get_status().state == "disconnected":
+    status = initial_status if initial_status is not None else wifi_api.get_status()
+    if status.state == "disconnected":
         return
 
-    disconnect_error: APIError | None = None
+    assert timeout > 0, "Wi-Fi disconnect budget expired before sending the request"
+    disconnect_error = None
     try:
-        wifi_api.disconnect()
-    except APIError as error:
-        disconnect_error = error
-        logger.warning(
-            "Wi-Fi disconnect returned HTTP %s; waiting for state convergence",
-            error.status_code,
+        # A timed-out POST may still be in progress. Poll instead of sending it again.
+        wifi_api.disconnect(timeout=min(WIFI_DISCONNECT_ACK_TIMEOUT_SECONDS, timeout))
+    except (APIError, ReadTimeout) as error:
+        disconnect_error = (
+            f"HTTP {error.status_code}: {error.response.text.strip() or '(empty body)'}"
+            if isinstance(error, APIError)
+            else str(error)
         )
+        logger.warning("Wi-Fi disconnect returned %s; waiting for state convergence", disconnect_error)
 
     try:
         wait_for_wifi_state(wifi_api, ["disconnected"], timeout=timeout)
     except AssertionError as error:
         if disconnect_error is None:
             raise
-        body = disconnect_error.response.text.strip() or "(empty body)"
-        raise AssertionError(
-            f"{error}; disconnect request failed with HTTP "
-            f"{disconnect_error.status_code}: {body}"
-        ) from error
+        raise AssertionError(f"{error}; disconnect request returned {disconnect_error}") from error
 
 
 def connect_to_test_network_or_fail(
     wifi_api: WifiAPI,
-    timeout: float = 30,
+    network: LabWifiNetwork,
+    timeout: float = 75,
 ) -> WifiStatusResponse:
-    """Connect to the test SSID and wait for a stable usable link."""
+    """Join the requested network and confirm its identity and DHCP link."""
     deadline = time.monotonic() + timeout
-    initial_status = wifi_api.get_status()
-    if wifi_connection_is_active(initial_status):
-        logger.info(
-            "Wi-Fi is already active (%s); waiting for a stable link",
-            initial_status.state,
+    status = wait_for(
+        "Wi-Fi service to initialize",
+        wifi_api.get_status,
+        lambda value: value.state != "unknown",
+        timeout=min(10, timeout),
+        interval=WIFI_LINK_POLL_INTERVAL_SECONDS,
+    )
+    if not network.matches(status):
+        ensure_disconnected(
+            wifi_api,
+            timeout=min(WIFI_DISCONNECT_TIMEOUT_SECONDS, deadline - time.monotonic()),
+            initial_status=status,
         )
-    else:
-        response = wifi_api.connect_to_test_network(timeout=timeout)
-        already_connected = wifi_connect_was_already_satisfied(
-            response.status_code,
-            response.text,
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, f"Wi-Fi connect budget expired before joining {network.ssid!r}"
+        response = wifi_api.connect(network.ssid, network.passphrase, security=network.security, timeout=remaining)
+        already_connected = (
+            response.status_code == 400 and "already connected" in response.text.lower()
         )
-        if response.status_code != 200 and not already_connected:
-            body = response.text.strip() or "(empty body)"
-            pytest.fail(
-                f"POST /api/wifi/connect to {WIFI_SSID!r} failed: "
-                f"HTTP {response.status_code} — {body}"
-            )
-        if response.status_code != 200:
-            logger.info(
-                "Wi-Fi became active before POST /api/wifi/connect completed; "
-                "waiting for a stable link"
-            )
+        assert response.status_code == 200 or already_connected, (
+            f"POST /api/wifi/connect to {network.ssid!r} returned HTTP {response.status_code}: "
+            f"{response.text.strip() or '(empty body)'}"
+        )
 
     remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        pytest.fail(
-            f"Connected to {WIFI_SSID!r}, but the {timeout:.1f}s connection "
-            "budget was exhausted before link validation"
-        )
-    return wait_for_wifi_link_stable(
-        wifi_api,
-        timeout=remaining,
-        expected_ssid=WIFI_SSID or None,
+    assert remaining > 0, (
+        f"The {timeout:.1f}s Wi-Fi connect budget expired before validating the link to {network.ssid!r}"
     )
+    return wait_for_wifi_link_stable(wifi_api, timeout=remaining, network=network)
+
+
+def wifi_external_url(status: WifiStatusResponse, web_base_url: str) -> str:
+    """Build the external HTTP URL from a verified Wi-Fi link."""
+    address = _usable_ipv4_address(status)
+    assert address and not address.is_loopback and str(address) != urlsplit(web_base_url).hostname, (
+        f"Expected a Wi-Fi address separate from {web_base_url}, got {address!r}"
+    )
+    return f"http://{address}"
 
 
 def _attempts_json(attempts: list[FetchAttemptDiagnostic]) -> str:
@@ -244,6 +230,7 @@ def fetch_over_wifi_with_recovery(
     wifi_api: WifiAPI,
     url: str,
     *,
+    network: LabWifiNetwork,
     max_attempts: int = FETCH_NETWORK_ATTEMPTS,
     total_timeout: float = FETCH_RECOVERY_TIMEOUT_SECONDS,
     fetch_timeout: float = FETCH_ATTEMPT_TIMEOUT_SECONDS,
@@ -279,6 +266,7 @@ def fetch_over_wifi_with_recovery(
         status = wait_for_wifi_link_stable(
             wifi_api,
             timeout=min(link_timeout, remaining),
+            network=network,
         )
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -386,6 +374,7 @@ def fetch_over_wifi_with_recovery(
                     break
                 connect_to_test_network_or_fail(
                     wifi_api,
+                    network,
                     timeout=min(reconnect_timeout, remaining),
                 )
 

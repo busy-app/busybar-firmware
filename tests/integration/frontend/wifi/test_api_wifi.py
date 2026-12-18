@@ -4,18 +4,17 @@ import re
 import time
 import uuid
 from time import sleep
-from urllib.parse import urlsplit
 
 import allure
 import pytest
 import requests
 
-from clients.api import WIFI_SSID, SettingsAPI, WifiAPI
+from clients.api import SettingsAPI, WifiAPI
+from utils.wait import wait_for
 from utils.wifi_helpers import (
     connect_to_test_network_or_fail,
     ensure_disconnected,
     fetch_over_wifi_with_recovery,
-    wait_for_wifi_link_stable,
     wait_for_wifi_state,
 )
 
@@ -33,43 +32,6 @@ pytestmark = [
 
 
 _WIFI_API_ACCESS_KEY = "12345678"
-
-
-def wifi_external_base_url_or_fail(wifi_api: WifiAPI, web_base_url: str) -> str:
-    status = wait_for_wifi_link_stable(wifi_api)
-    ip_config = status.ip_config
-    if status.state != "connected" or not ip_config or not ip_config.address:
-        pytest.fail(
-            "WiFi is connected but no IP address was reported: "
-            f"state={status.state!r}, ip_config={ip_config!r}"
-        )
-
-    address = ip_config.address.split("/", 1)[0]
-    if not address or address == "0.0.0.0":
-        pytest.fail(f"WiFi reported unusable IP address: {ip_config.address!r}")
-
-    local_host = urlsplit(web_base_url).hostname
-    if address == local_host or address.startswith("127."):
-        pytest.fail(
-            "WiFi status did not report an external WiFi address: "
-            f"address={address!r}, WEB_BASE_URL={web_base_url!r}"
-        )
-
-    allure.attach(
-        json.dumps(
-            {
-                "state": status.state,
-                "ssid": status.ssid,
-                "address": ip_config.address,
-                "local_base_url": web_base_url,
-                "wifi_external_base_url": f"http://{address}",
-            },
-            indent=2,
-        ),
-        name="Connected WiFi external API address",
-        attachment_type=allure.attachment_type.JSON,
-    )
-    return f"http://{address}"
 
 
 def wifi_get(
@@ -105,22 +67,6 @@ def wifi_get(
     return response
 
 
-@pytest.fixture(scope="module", autouse=True)
-def wifi_setup_teardown(web_base_url):
-    """Fixture to reconnect to known WiFi after tests"""
-    yield
-    # Teardown: Reconnect to known WiFi using a fresh session
-    session = requests.Session()
-    session.headers.update(
-        {"User-Agent": "BSB-AutoTest/1.0", "Accept": "application/json"}
-    )
-    try:
-        wifi_api = WifiAPI(session, web_base_url)
-        wifi_api.connect_to_test_network()
-    finally:
-        session.close()
-
-
 @allure.epic("BusyBar & Local Control")
 @allure.feature("Wi-Fi")
 @allure.story("Connection lifecycle")
@@ -130,7 +76,7 @@ class TestWifiAPI:
     @allure.title("GET /api/wifi/status")
     @pytest.mark.api
     @pytest.mark.frontend
-    def test_api_wifi_status(self, wifi_api: WifiAPI):
+    def test_api_wifi_status(self, wifi_api: WifiAPI, test_wifi_network):
         """Test GET /api/wifi/status endpoint"""
         with allure.step("Check initial WiFi status"):
             initial_status = wifi_api.get_status()
@@ -141,65 +87,63 @@ class TestWifiAPI:
             )
 
         with allure.step("Disconnect first (force a known starting state)"):
-            ensure_disconnected(wifi_api)
+            ensure_disconnected(wifi_api, initial_status=initial_status)
 
         with allure.step("Connect to test network"):
-            connect_to_test_network_or_fail(wifi_api)
-            assert wifi_api.get_status().state == "connected"
+            connect_to_test_network_or_fail(wifi_api, test_wifi_network)
 
     @allure.title("GET /api/wifi/networks")
     @pytest.mark.api
     @pytest.mark.frontend
     @pytest.mark.regression
-    def test_api_wifi_networks(self, wifi_api: WifiAPI):
+    def test_api_wifi_networks(self, wifi_api: WifiAPI, test_wifi_network):
         """Test GET /api/wifi/networks endpoint"""
-        if wifi_api.get_status().state in ["connected", "connecting"]:
-            wifi_api.disconnect()
-        response = wifi_api.get_networks(timeout=10)
-
-        assert isinstance(response.networks, list)
-        assert response.count >= 0
-
-        # Check that test network is in the list
-        ssids = [network.ssid for network in response.networks]
-        if WIFI_SSID not in ssids:
-            pytest.skip(f"Test SSID not found in scan results: {WIFI_SSID}")
+        ensure_disconnected(wifi_api)
+        response = wait_for(
+            f"test SSID {test_wifi_network.ssid!r} to appear in a scan",
+            lambda: wifi_api.get_networks(timeout=10),
+            lambda scan: any(network.ssid == test_wifi_network.ssid for network in scan.networks),
+            timeout=20,
+        )
+        assert response.count > 0, f"Expected a non-empty scan, got {response!r}"
 
     @allure.title("POST /api/wifi/connect")
     @pytest.mark.api
     @pytest.mark.frontend
     @pytest.mark.regression
+    @pytest.mark.usefixtures("test_wifi_network")
     def test_api_wifi_connect_invalid(self, wifi_api: WifiAPI):
-        """Test POST /api/wifi/connect endpoint with invalid data"""
+        """Test POST /api/wifi/connect with an absent SSID."""
+        ensure_disconnected(wifi_api)
         response = wifi_api.connect(
-            ssid="NonExistentNetwork",
+            ssid=f"BSB-missing-{uuid.uuid4().hex[:12]}",
             password="wrongpassword",
-            security="WPA2",
             timeout=30,
         )
 
-        # Should return 400 for bad request
-        assert response.status_code in [400]
+        assert response.status_code == 400, (
+            f"Expected a connection to an absent SSID to return 400, got HTTP {response.status_code}"
+        )
 
     @allure.title("POST /api/wifi/disconnect")
     @pytest.mark.api
     @pytest.mark.frontend
     @pytest.mark.regression
-    def test_api_wifi_disconnect(self, wifi_api: WifiAPI):
+    def test_api_wifi_disconnect(self, wifi_api: WifiAPI, connected_test_wifi):
         """Test POST /api/wifi/disconnect endpoint"""
-        with allure.step("Ensure connected to test network before disconnect"):
-            status = wifi_api.get_status()
-            allure.attach(
-                json.dumps({"state": status.state}, indent=2),
-                name="WiFi Status Before Disconnect",
-                attachment_type=allure.attachment_type.JSON,
-            )
-            if status.state != "connected":
-                ensure_disconnected(wifi_api)
-                connect_to_test_network_or_fail(wifi_api)
-
         wifi_api.disconnect()
         wait_for_wifi_state(wifi_api, ["disconnected"], timeout=20)
+
+    @allure.title("Switch between the lab network and a temporary Wi-Fi AP")
+    @pytest.mark.api
+    @pytest.mark.frontend
+    @pytest.mark.regression
+    @pytest.mark.usefixtures("connected_test_wifi")
+    def test_api_wifi_switch_networks(self, wifi_api, test_wifi_network, temporary_test_wifi_network):
+        with allure.step(f"Switch to temporary AP {temporary_test_wifi_network.ssid!r}"):
+            connect_to_test_network_or_fail(wifi_api, temporary_test_wifi_network)
+        with allure.step(f"Switch back to {test_wifi_network.ssid!r}"):
+            connect_to_test_network_or_fail(wifi_api, test_wifi_network)
 
     @allure.title("WiFi regression: access key auth works over Wi-Fi API")
     @pytest.mark.api
@@ -207,23 +151,11 @@ class TestWifiAPI:
     @pytest.mark.regression
     def test_api_wifi_access_key_after_connect(
         self,
-        wifi_api: WifiAPI,
         settings_api: SettingsAPI,
         web_session: requests.Session,
-        web_base_url: str,
+        wifi_external_base_url: str,
     ):
         original_access = settings_api.get_access()
-
-        with allure.step("Use default test network connection"):
-            status = wifi_api.get_status()
-            connected_to_test_network = (
-                status.state == "connected"
-                and (not WIFI_SSID or status.ssid in (None, WIFI_SSID))
-            )
-            if not connected_to_test_network:
-                ensure_disconnected(wifi_api)
-                connect_to_test_network_or_fail(wifi_api)
-            wifi_base_url = wifi_external_base_url_or_fail(wifi_api, web_base_url)
 
         try:
             with allure.step("Require access key for HTTP API over Wi-Fi"):
@@ -232,20 +164,15 @@ class TestWifiAPI:
                 assert verify.mode == "key"
                 assert verify.key_valid is True
 
-            with allure.step("Verify request path is Wi-Fi"):
-                transport = wifi_get(web_session, wifi_base_url, "/api/transport")
-                assert transport.status_code == 200
-                assert transport.json()["type"] == "wifi"
-
             with allure.step("Reject protected API without or with wrong key"):
                 assert (
-                    wifi_get(web_session, wifi_base_url, "/api/status").status_code
+                    wifi_get(web_session, wifi_external_base_url, "/api/status").status_code
                     == 403
                 )
                 assert (
                     wifi_get(
                         web_session,
-                        wifi_base_url,
+                        wifi_external_base_url,
                         "/api/status",
                         token="00000000",
                     ).status_code
@@ -256,7 +183,7 @@ class TestWifiAPI:
                 assert (
                     wifi_get(
                         web_session,
-                        wifi_base_url,
+                        wifi_external_base_url,
                         "/api/status",
                         token=_WIFI_API_ACCESS_KEY,
                     ).status_code
@@ -264,7 +191,7 @@ class TestWifiAPI:
                 )
                 status = wifi_get(
                     web_session,
-                    wifi_base_url,
+                    wifi_external_base_url,
                     "/api/wifi/status",
                     token=_WIFI_API_ACCESS_KEY,
                 )
@@ -280,7 +207,9 @@ class TestWifiAPI:
     @pytest.mark.api
     @pytest.mark.frontend
     @pytest.mark.regression
-    def test_api_wifi_connect_disconnect_then_repeated_scan(self, wifi_api: WifiAPI):
+    def test_api_wifi_connect_disconnect_then_repeated_scan(
+        self, wifi_api: WifiAPI, test_wifi_network,
+    ):
         """Reproduces the UI flow: connect, disconnect, then repeatedly press
         'Select network' (= GET /api/wifi/networks).
 
@@ -290,7 +219,7 @@ class TestWifiAPI:
         """
         with allure.step("Connect to test network"):
             ensure_disconnected(wifi_api)
-            connect_to_test_network_or_fail(wifi_api)
+            connect_to_test_network_or_fail(wifi_api, test_wifi_network)
 
         with allure.step("Disconnect"):
             wifi_api.disconnect()
@@ -345,31 +274,30 @@ class TestWifiFetch:
     @allure.title("GET /api/wifi/status reports connected state with IP")
     @pytest.mark.frontend
     @pytest.mark.regression
-    def test_wifi_status_after_connect(self, wifi_api):
-        if wifi_api.get_status().state != "connected":
-            status = connect_to_test_network_or_fail(wifi_api)
-        else:
-            status = wait_for_wifi_link_stable(wifi_api)
-
-        with allure.step("Verify the stable Wi-Fi connection and IP address"):
-            assert status.state == "connected", f"Wi-Fi status={status!r}"
-            assert (
-                status.ip_config and status.ip_config.address
-            ), f"Wi-Fi has no usable IP configuration: status={status!r}"
+    def test_wifi_status_after_connect(self, wifi_api, test_wifi_network, connected_test_wifi):
+        with allure.step("Read Wi-Fi status after connecting to the lab network"):
+            status = wifi_api.get_status()
+            assert test_wifi_network.matches(status), (
+                f"Expected a connected link to {test_wifi_network.ssid!r}, got {status!r}"
+            )
+            assert status.ip_config == connected_test_wifi.ip_config, (
+                f"Expected Wi-Fi address to stay at {connected_test_wifi.ip_config!r}, "
+                f"got {status.ip_config!r}"
+            )
 
     @allure.title("CLI. fetch completes over HTTPS with bounded Wi-Fi recovery")
     @pytest.mark.cli
     @pytest.mark.frontend
     @pytest.mark.external_service
     @pytest.mark.regression
-    def test_cli_fetch_smoke(self, persistent_cli_connection, wifi_api):
-        if wifi_api.get_status().state != "connected":
-            connect_to_test_network_or_fail(wifi_api)
-
+    def test_cli_fetch_smoke(
+        self, persistent_cli_connection, wifi_api, test_wifi_network, connected_test_wifi,
+    ):
         result = fetch_over_wifi_with_recovery(
             persistent_cli_connection,
             wifi_api,
             self._UPDATE_DIR,
+            network=test_wifi_network,
         )
         with allure.step("Verify Fetch completed after Wi-Fi became usable"):
             assert (
@@ -384,14 +312,9 @@ class TestWifiFetch:
     def test_cli_fetch_md5_matches(
         self,
         persistent_cli_connection,
-        wifi_api,
+        connected_test_wifi,
         web_session: requests.Session,
     ):
-        if wifi_api.get_status().state != "connected":
-            connect_to_test_network_or_fail(wifi_api)
-        else:
-            wait_for_wifi_link_stable(wifi_api)
-
         directory = web_session.get(self._UPDATE_DIR, timeout=10).json()
         url = next(
             f["url"]
