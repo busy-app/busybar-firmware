@@ -237,7 +237,7 @@ AudioOutput* audio_output_alloc(
     instance->decoder = decoder;
     instance->callback = callback;
     instance->context = context;
-    atomic_init(&instance->volume, volume);
+    instance->volume = volume;
 
     FuriThread* thread = furi_thread_alloc_service(
         AUDIO_OUTPUT_THREAD_NAME, AUDIO_OUTPUT_STACK_SIZE, audio_output_thread_callback, instance);
