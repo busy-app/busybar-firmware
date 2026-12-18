@@ -21,7 +21,7 @@
 
 #define FETCH_MAX_JOBS 16
 
-#define FETCH_INACTIVITY_TIMEOUT_MS (5 * 1000)
+#define FETCH_INACTIVITY_TIMEOUT_MS (10 * 1000)
 
 #define FETCH_USER_AGENT                         \
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " \
