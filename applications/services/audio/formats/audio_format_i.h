@@ -6,8 +6,14 @@
 
 #include "audio_format.h"
 
-#define AUDIO_FORMAT_CHANNELS_MONO   (1)
-#define AUDIO_FORMAT_CHANNELS_STEREO (2)
+/**
+ * @brief Number of channels in mono/stereo formats.
+ */
+typedef enum {
+    AudioFormatChannelCountUnknown = 0,
+    AudioFormatChannelCountMono = 1,
+    AudioFormatChannelCountStereo = 2,
+} AudioFormatChannelCount;
 
 /**
  * @brief Mix interleaved stereo samples down to mono.

@@ -307,7 +307,7 @@ static bool audio_format_mp3_is_supported(const mp3dec_frame_info_t* info) {
 /* Encoders may store stream information in the first frame, which decodes to silence. */
 static void
     audio_format_mp3_skip_info_frame(AudioFormatMp3* instance, const mp3dec_frame_info_t* info) {
-    const size_t id_offset = info->frame_offset + (info->channels == AUDIO_FORMAT_CHANNELS_MONO ?
+    const size_t id_offset = info->frame_offset + (info->channels == AudioFormatChannelCountMono ?
                                                        AUDIO_FORMAT_MP3_INFO_OFFSET_MONO :
                                                        AUDIO_FORMAT_MP3_INFO_OFFSET_STEREO);
 
@@ -326,7 +326,7 @@ static bool audio_format_mp3_decode_frame(AudioFormatMp3* instance) {
     const size_t samples_count = audio_format_mp3_next_frame(instance, instance->samples, &info);
     const bool success = samples_count > 0 && audio_format_mp3_is_supported(&info);
 
-    if(success && info.channels == AUDIO_FORMAT_CHANNELS_STEREO) {
+    if(success && info.channels == AudioFormatChannelCountStereo) {
         audio_format_mix_to_mono(instance->samples, instance->samples, samples_count);
     }
 

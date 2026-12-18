@@ -50,8 +50,8 @@ typedef struct FURI_PACKED {
 typedef struct {
     AudioSource* source;
     uint32_t remaining_size;
-    uint16_t channels_count;
-    int16_t stereo_buffer[AUDIO_FORMAT_WAV_BUFFER_FRAMES * AUDIO_FORMAT_CHANNELS_STEREO];
+    AudioFormatChannelCount channels_count;
+    int16_t stereo_buffer[AUDIO_FORMAT_WAV_BUFFER_FRAMES * AudioFormatChannelCountStereo];
 } AudioFormatWav;
 
 static AudioFormat* audio_format_wav_alloc(AudioSource* source) {
@@ -132,8 +132,8 @@ static bool audio_format_wav_read_fmt(AudioFormatWav* instance, uint32_t chunk_s
             break;
         }
 
-        if(fmt.base.channels_count != AUDIO_FORMAT_CHANNELS_MONO &&
-           fmt.base.channels_count != AUDIO_FORMAT_CHANNELS_STEREO) {
+        if(fmt.base.channels_count != AudioFormatChannelCountMono &&
+           fmt.base.channels_count != AudioFormatChannelCountStereo) {
             FURI_LOG_E(TAG, "Unsupported channel count: %u", fmt.base.channels_count);
             break;
         }
@@ -164,7 +164,7 @@ static bool audio_format_wav_set_data_size(AudioFormatWav* instance, uint64_t da
     bool success = false;
 
     do {
-        if(instance->channels_count == 0) {
+        if(instance->channels_count == AudioFormatChannelCountUnknown) {
             FURI_LOG_E(TAG, "No format chunk before data");
             break;
         }
@@ -264,7 +264,7 @@ static size_t
 
     size_t total_count;
 
-    if(instance->channels_count == AUDIO_FORMAT_CHANNELS_MONO) {
+    if(instance->channels_count == AudioFormatChannelCountMono) {
         total_count = audio_format_wav_read_frames(instance, samples, samples_count);
     } else {
         total_count = audio_format_wav_read_stereo(instance, samples, samples_count);
