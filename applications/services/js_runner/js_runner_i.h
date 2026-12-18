@@ -76,12 +76,19 @@ void js_runner_handle_fatal_error(jerry_fatal_code_t code);
  * @return true if root path (and file operations) is available, false otherwise */
 bool js_runner_get_root_path(FuriString* path);
 
-void js_runner_add_fetch_thread(JsRunnerApp* app, JsFetch* fetch);
-void js_runner_del_fetch_thread(JsRunnerApp* app, JsFetch* fetch);
+void js_runner_add_fetch_op(JsRunnerApp* app, JsFetch* fetch);
+void js_runner_del_fetch_op(JsRunnerApp* app, JsFetch* fetch);
 
 const char* js_runner_app_get_id(const JsRunnerApp* app);
 
 void js_runner_heap_destructor(void* object, void* user_p);
+
+/** @brief Get Fetch instance associated with this app.
+ *
+ * @param app JS app instance.
+ * @return Fetch instance
+ */
+Fetch* js_runner_get_fetch(JsRunnerApp* app);
 
 /** @brief Defer execution of a callback until before jerry_cleanup. */
 void js_runner_defer(JsRunnerApp* app, JsRunnerDeferredCallback cb, void* context);
