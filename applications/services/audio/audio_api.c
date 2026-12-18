@@ -33,17 +33,20 @@ AudioPlayResult audio_play_file(Audio* instance, const char* file_name) {
 bool audio_stop(Audio* instance) {
     furi_check(instance);
 
-    bool result;
+    bool is_playing;
 
     const AudioMessage msg = {
         .type = AudioMessageTypeStop,
         .lock = api_lock_alloc_locked(),
-        .result = &result,
+        .stop =
+            {
+                .out_is_playing = &is_playing,
+            },
     };
 
     audio_send_message(instance, &msg);
 
-    return result;
+    return is_playing;
 }
 
 void audio_set_volume(Audio* instance, float volume) {

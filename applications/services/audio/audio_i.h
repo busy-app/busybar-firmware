@@ -53,11 +53,15 @@ typedef struct {
 } AudioMessagePlayFile;
 
 typedef struct {
+    bool* out_is_playing;
+} AudioMessageStop;
+
+typedef struct {
     AudioMessageType type;
     FuriApiLock lock;
-    bool* result;
     union {
         AudioMessagePlayFile play_file;
+        AudioMessageStop stop;
     };
 } AudioMessage;
 

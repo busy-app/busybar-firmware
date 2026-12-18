@@ -3,7 +3,7 @@
 #include <furi_hal_sai.h>
 #include <json_helper.h>
 
-typedef bool (*AudioApiMessageHandler)(Audio* instance, AudioMessage* api_message);
+typedef void (*AudioApiMessageHandler)(Audio* instance, AudioMessage* api_message);
 
 static bool audio_enable_amplifier(Audio* instance) {
     const bool was_amplifier_enabled = instance->is_amplifier_enabled;
@@ -136,7 +136,7 @@ static void audio_cooldown_timer_callback(void* context) {
     instance->is_amplifier_enabled = false;
 }
 
-static void audio_play_queued_file(Audio* instance) {
+static void audio_schedule_queued_playback(Audio* instance) {
     if(instance->playback_state == AudioPlaybackStatePlaying) {
         // next file will be played after the output has finished fading out the current one
         audio_output_fade_out(instance->output);
@@ -164,7 +164,7 @@ static void audio_play_queued_file(Audio* instance) {
     }
 }
 
-static bool audio_play_file_api_message_handler(Audio* instance, AudioMessage* api_message) {
+static void audio_play_file_api_message_handler(Audio* instance, AudioMessage* api_message) {
     const AudioMessagePlayFile* message = &api_message->play_file;
     furi_assert(message->out_result);
 
@@ -178,16 +178,16 @@ static bool audio_play_file_api_message_handler(Audio* instance, AudioMessage* a
         instance->queued = (AudioPlayback){.file = file, .id = queued_id};
         instance->should_drop_queued = false;
 
-        audio_play_queued_file(instance);
+        audio_schedule_queued_playback(instance);
         result = (AudioPlayResult){.is_success = true, .playback_id = queued_id};
     }
 
     *message->out_result = result;
-    return result.is_success;
 }
 
-static bool audio_stop_api_message_handler(Audio* instance, AudioMessage* api_message) {
-    UNUSED(api_message);
+static void audio_stop_api_message_handler(Audio* instance, AudioMessage* api_message) {
+    const AudioMessageStop* message = &api_message->stop;
+    furi_assert(message->out_is_playing);
 
     const bool is_playing = instance->playback_state != AudioPlaybackStateIdle ||
                             instance->queued.file;
@@ -205,10 +205,10 @@ static bool audio_stop_api_message_handler(Audio* instance, AudioMessage* api_me
         audio_end_playback(instance, &instance->queued);
     }
 
-    return is_playing;
+    *message->out_is_playing = is_playing;
 }
 
-static bool audio_update_volume_api_message_handler(Audio* instance, AudioMessage* api_message) {
+static void audio_update_volume_api_message_handler(Audio* instance, AudioMessage* api_message) {
     UNUSED(api_message);
 
     // Every caller stores the volume before sending: the last message sees the last value
@@ -219,8 +219,6 @@ static bool audio_update_volume_api_message_handler(Audio* instance, AudioMessag
 
     AudioEvent pub_event = {.type = AudioEventTypeVolumeUpdate};
     furi_pubsub_publish(instance->event_pubsub, &pub_event);
-
-    return true;
 }
 
 static const AudioApiMessageHandler audio_api_message_handlers[] = {
@@ -241,11 +239,7 @@ static void audio_message_queue_callback(FuriEventLoopObject* object, void* cont
         const AudioMessageType type = api_message.type;
         furi_check(type < AudioMessageTypeMax);
 
-        const bool result = audio_api_message_handlers[type](instance, &api_message);
-
-        if(api_message.result != NULL) {
-            *api_message.result = result;
-        }
+        audio_api_message_handlers[type](instance, &api_message);
 
         if(api_message.lock != NULL) {
             api_lock_unlock(api_message.lock);

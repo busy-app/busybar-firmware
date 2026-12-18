@@ -12,19 +12,19 @@ static void audio_output_sai_callback(FuriHalSaiEvent event, void* context) {
 
 static FURI_ALWAYS_INLINE float
     audio_output_get_effective_volume(const AudioOutput* instance, float volume) {
-    return volume * ((float)instance->fade_counter / AUDIO_OUTPUT_FADE_SCALE); // NOLINT
+    return volume * ((float)instance->fade_position / AUDIO_OUTPUT_FADE_SCALE); // NOLINT
 }
 
-static FURI_ALWAYS_INLINE void audio_output_update_fade_counter(AudioOutput* instance) {
+static FURI_ALWAYS_INLINE void audio_output_update_fade_position(AudioOutput* instance) {
     if(instance->fade_direction == AudioOutputFadeDirectionIn) {
-        instance->fade_counter += AUDIO_OUTPUT_FADE_IN_STEP;
+        instance->fade_position += AUDIO_OUTPUT_FADE_IN_STEP;
     } else if(instance->fade_direction == AudioOutputFadeDirectionOut) {
-        instance->fade_counter -= AUDIO_OUTPUT_FADE_OUT_STEP;
+        instance->fade_position -= AUDIO_OUTPUT_FADE_OUT_STEP;
     } else {
         furi_crash("Invalid AudioOutputFadeDirection value");
     }
 
-    instance->fade_counter = CLAMP(instance->fade_counter, AUDIO_OUTPUT_FADE_SCALE, 0);
+    instance->fade_position = CLAMP(instance->fade_position, AUDIO_OUTPUT_FADE_SCALE, 0);
 }
 
 static void
@@ -33,75 +33,91 @@ static void
 
     for(size_t i = 0; i < samples_count; i++) {
         samples[i] = roundf(samples[i] * audio_output_get_effective_volume(instance, volume));
-        audio_output_update_fade_counter(instance);
+        audio_output_update_fade_position(instance);
     }
 }
 
-static bool audio_output_load_samples(AudioOutput* instance, AudioOutputBufferIndex buffer_index) {
-    if(instance->state == AudioOutputStateDraining) {
-        return false;
-    }
+static int16_t* audio_output_get_buffer_part(
+    AudioOutput* instance,
+    AudioOutputBufferPart buffer_part,
+    size_t* out_samples_count) {
+    int16_t* part = NULL;
 
-    int16_t* samples;
-    size_t samples_count;
-
-    if(buffer_index == AudioOutputBufferIndexBoth) {
-        samples = instance->buffer;
-        samples_count = AUDIO_OUTPUT_BUFFER_DEPTH;
-
+    if(buffer_part == AudioOutputBufferPartWhole) {
+        part = instance->buffer;
+        *out_samples_count = AUDIO_OUTPUT_BUFFER_DEPTH;
+    } else if(buffer_part == AudioOutputBufferPartFirstHalf) {
+        part = instance->buffer;
+        *out_samples_count = AUDIO_OUTPUT_BUFFER_DEPTH / 2;
+    } else if(buffer_part == AudioOutputBufferPartSecondHalf) {
+        part = &instance->buffer[AUDIO_OUTPUT_BUFFER_DEPTH / 2];
+        *out_samples_count = AUDIO_OUTPUT_BUFFER_DEPTH / 2;
     } else {
-        samples_count = AUDIO_OUTPUT_BUFFER_DEPTH / 2;
-
-        if(buffer_index == AudioOutputBufferIndexPing) {
-            samples = instance->buffer;
-        } else if(buffer_index == AudioOutputBufferIndexPong) {
-            samples = &instance->buffer[AUDIO_OUTPUT_BUFFER_DEPTH / 2];
-        } else {
-            furi_crash("Invalid buffer index");
-        }
+        furi_crash("Invalid buffer part");
     }
 
-    bool success = false;
+    return part;
+}
+
+static AudioDecoderReadResult
+    audio_output_read_samples(AudioOutput* instance, int16_t* destination, size_t samples_count) {
     const AudioDecoderReadResult result =
-        audio_decoder_read(instance->decoder, samples, samples_count);
+        audio_decoder_read(instance->decoder, destination, samples_count);
     const size_t read_count = result.samples_count;
 
     if(read_count < samples_count) {
-        memset(&samples[read_count], 0, (samples_count - read_count) * sizeof(samples[0]));
+        memset(&destination[read_count], 0, (samples_count - read_count) * sizeof(destination[0]));
 
         if(result.status == AudioDecoderReadStatusUnderrun) {
             FURI_LOG_W(TAG, "Decoder underrun: %zu of %zu samples", read_count, samples_count);
         }
     }
 
-    if(read_count > 0) {
-        success = true;
+    return result;
+}
 
-    } else if(result.status == AudioDecoderReadStatusUnderrun) {
-        // Play silence and keep waiting for the decoder
-        success = true;
+static bool audio_output_load_samples(AudioOutput* instance, AudioOutputBufferPart buffer_part) {
+    bool should_play = false;
 
-    } else if(instance->state == AudioOutputStateRunning) {
-        instance->state = AudioOutputStateDraining;
-        success = true;
+    if(instance->state != AudioOutputStateDraining) {
+        size_t samples_count;
+        int16_t* destination = audio_output_get_buffer_part(instance, buffer_part, &samples_count);
+        const AudioDecoderReadResult result =
+            audio_output_read_samples(instance, destination, samples_count);
+
+        if(result.samples_count > 0) {
+            should_play = true;
+
+        } else if(result.status == AudioDecoderReadStatusUnderrun) {
+            // Play silence and keep waiting for the decoder
+            should_play = true;
+
+        } else if(instance->state == AudioOutputStateRunning) {
+            instance->state = AudioOutputStateDraining;
+            should_play = true;
+        }
+
+        if(should_play) {
+            // The padding counts too, so that a fade-out ends even while the decoder stalls
+            audio_output_adjust_volume(instance, destination, samples_count);
+        }
     }
 
-    if(success) {
-        // The padding counts too, so that a fade-out ends even while the decoder stalls
-        audio_output_adjust_volume(instance, samples, samples_count);
-    }
-
-    return success;
+    return should_play;
 }
 
 /* A refill that ends after the DMA has entered the refilled half outputs stale samples. */
-static void audio_output_check_refill_deadline(AudioOutputBufferIndex buffer_index) {
+static void audio_output_check_refill_deadline(AudioOutputBufferPart buffer_part) {
     const uint32_t position = furi_hal_sai_get_position();
-    const bool is_in_ping = position < AUDIO_OUTPUT_BUFFER_DEPTH / 2;
+    const bool is_in_first_half = position < AUDIO_OUTPUT_BUFFER_DEPTH / 2;
 
-    if((buffer_index == AudioOutputBufferIndexPing) == is_in_ping) {
+    if((buffer_part == AudioOutputBufferPartFirstHalf) == is_in_first_half) {
         FURI_LOG_W(TAG, "SAI underrun: late buffer refill, DMA at sample %lu", position);
     }
+}
+
+static bool audio_output_is_faded_out(const AudioOutput* instance) {
+    return instance->fade_direction == AudioOutputFadeDirectionOut && instance->fade_position == 0;
 }
 
 static void audio_output_stop(AudioOutput* instance) {
@@ -110,27 +126,21 @@ static void audio_output_stop(AudioOutput* instance) {
     instance->callback(instance->context);
 }
 
-static void
-    audio_output_refill_buffer(AudioOutput* instance, AudioOutputBufferIndex buffer_index) {
-    /* SAI may have set an event right before it was stopped */
-    if(instance->state == AudioOutputStateStopped) {
-        return;
-    }
-
+static void audio_output_refill_buffer(AudioOutput* instance, AudioOutputBufferPart buffer_part) {
     bool should_stop = false;
 
-    if(instance->fade_direction == AudioOutputFadeDirectionOut && instance->fade_counter == 0) {
+    if(audio_output_is_faded_out(instance)) {
         should_stop = true;
 
     } else {
-        if(buffer_index == AudioOutputBufferIndexBoth) {
+        if(buffer_part == AudioOutputBufferPartWhole) {
             FURI_LOG_W(TAG, "Possible SAI underrun");
         }
 
-        if(!audio_output_load_samples(instance, buffer_index)) {
+        if(!audio_output_load_samples(instance, buffer_part)) {
             should_stop = true;
-        } else if(buffer_index != AudioOutputBufferIndexBoth) {
-            audio_output_check_refill_deadline(buffer_index);
+        } else if(buffer_part != AudioOutputBufferPartWhole) {
+            audio_output_check_refill_deadline(buffer_part);
         }
     }
 
@@ -142,11 +152,12 @@ static void
 static void audio_output_custom_event_callback(uint32_t events, void* context) {
     furi_assert(context);
     AudioOutput* instance = context;
-    const AudioOutputBufferIndex buffer_index = events & AudioOutputBufferIndexBoth;
+    const AudioOutputBufferPart buffer_part = events & AudioOutputBufferPartWhole;
 
-    /* event loop may re-arm its notify flag after event bits were already drained */
-    if(buffer_index != AudioOutputBufferIndexNone) {
-        audio_output_refill_buffer(instance, buffer_index);
+    /* The event loop may re-arm its notify flag after the event bits were already drained,
+     * and the SAI may have set an event right before it was stopped */
+    if(buffer_part != AudioOutputBufferPartNone && instance->state != AudioOutputStateStopped) {
+        audio_output_refill_buffer(instance, buffer_part);
     }
 }
 
@@ -155,10 +166,10 @@ static void
     furi_assert(instance->state == AudioOutputStateStopped);
     furi_assert(message->start.out_is_started);
 
-    instance->fade_counter = 0;
+    instance->fade_position = 0;
     instance->fade_direction = AudioOutputFadeDirectionIn;
 
-    const bool is_started = audio_output_load_samples(instance, AudioOutputBufferIndexBoth);
+    const bool is_started = audio_output_load_samples(instance, AudioOutputBufferPartWhole);
 
     if(is_started) {
         furi_hal_sai_start();

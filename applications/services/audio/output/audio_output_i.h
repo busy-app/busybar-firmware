@@ -43,12 +43,15 @@
 #define AUDIO_OUTPUT_FADE_IN_STEP  (AUDIO_OUTPUT_FADE_SCALE / AUDIO_OUTPUT_FADE_IN_SAMPLES)
 #define AUDIO_OUTPUT_FADE_OUT_STEP (AUDIO_OUTPUT_FADE_SCALE / AUDIO_OUTPUT_FADE_OUT_SAMPLES)
 
+/* A part of the DMA buffer to fill. When the SAI has played a half, its callback sets that half's
+ * bit as a custom event. */
 typedef enum {
-    AudioOutputBufferIndexNone = 0,
-    AudioOutputBufferIndexPing = (1UL << FuriHalSaiEventHalfTransfer),
-    AudioOutputBufferIndexPong = (1UL << FuriHalSaiEventTransferComplete),
-    AudioOutputBufferIndexBoth = (AudioOutputBufferIndexPing | AudioOutputBufferIndexPong),
-} AudioOutputBufferIndex;
+    AudioOutputBufferPartNone = 0,
+    AudioOutputBufferPartFirstHalf = (1UL << FuriHalSaiEventHalfTransfer),
+    AudioOutputBufferPartSecondHalf = (1UL << FuriHalSaiEventTransferComplete),
+    AudioOutputBufferPartWhole =
+        (AudioOutputBufferPartFirstHalf | AudioOutputBufferPartSecondHalf),
+} AudioOutputBufferPart;
 
 typedef enum {
     AudioOutputStateStopped, /**< The SAI is stopped */
@@ -95,6 +98,6 @@ struct AudioOutput {
     FuriEventLoop* event_loop;
     AudioOutputState state;
     AudioOutputFadeDirection fade_direction;
-    int32_t fade_counter;
+    int32_t fade_position;
     int16_t buffer[AUDIO_OUTPUT_BUFFER_DEPTH];
 };
