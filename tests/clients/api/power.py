@@ -22,9 +22,16 @@ class SleepSettings(BaseModel):
 
 
 class ChargingSettings(BaseModel):
-    """Battery charge limit in percent, from 60 to 100 inclusive."""
+    """User-selectable battery charge limit preset."""
 
-    charge_limit: int = Field(strict=True, ge=60, le=100)
+    charge_limit: Literal["full", "limited"]
+
+
+class ChargingSettingsInfo(BaseModel):
+    """Current preset and its percentage, including the read-only debug preset."""
+
+    charge_limit: Literal["full", "limited", "debug"]
+    charge_limit_percent: int = Field(strict=True, ge=0, le=100)
 
 
 class PowerAPI(BaseAPI):
@@ -40,8 +47,8 @@ class PowerAPI(BaseAPI):
             json=settings.model_dump(exclude_none=True),
         )
 
-    def get_charging(self) -> ChargingSettings:
-        return self.get("/api/power/charging", ChargingSettings)
+    def get_charging(self) -> ChargingSettingsInfo:
+        return self.get("/api/power/charging", ChargingSettingsInfo)
 
     def set_charging(self, settings: ChargingSettings) -> ResultResponse:
         return self.post(
