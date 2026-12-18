@@ -9,6 +9,7 @@
 #include <furi/furi.h>
 #include <toolbox/api_lock.h>
 #include <gui/gui.h>
+#include <fetch/fetch.h>
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wattributes"
@@ -108,6 +109,8 @@ DEQUE_DEF(OrphanedList, JsRunnerOrphaned, M_POD_OPLIST);
 typedef struct JsRunnerApp {
     const FuriString* app_id;
     FuriThread* thread;
+
+    Fetch* fetch_service;
 
     size_t heap_size;
     void* jrs_context;

@@ -141,11 +141,11 @@
         "containers",
         "anim_file",
         "utz",
-        "fetch",
         "storage_utils",
         "js_app",
         "xpm",
-        "http"
+        "http",
+        "fetch"
     ],
     "fw_modules": [
         "fw_elf",

@@ -35,11 +35,11 @@ for libname in [
     "zlib",
     "utz",
     "proto",
-    "fetch",
     "storage_utils",
     "js_app",
     "xpm",
     "http",
+    "fetch",
     "minimp3",
     ## SI917
     "sl_glue",
