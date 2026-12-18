@@ -304,7 +304,7 @@ class TestAudioPlay:
     ):
         """Uploaded audio should still be playing after amplifier warmup."""
         test_app_id = asset_cleanup("test_audio_play1")
-        audio_path = ASSETS_DIR / f"smb_powerup.{audio_format}"
+        audio_path = ASSETS_DIR / f"powerup.{audio_format}"
 
         with allure.step(f"Upload {audio_path.name}"):
             assets_api.upload_asset(
@@ -317,7 +317,7 @@ class TestAudioPlay:
             assets_api.play_audio(test_app_id, audio_path.name)
 
         with allure.step("Verify playback is active after warmup"):
-            # Stop also succeeds during the 100 ms warmup. Each clip lasts about 1 s.
+            # Stop also succeeds during the 100 ms warmup. Each clip lasts 1.5 s.
             sleep(0.3)
             result = assets_api.stop_audio()
             assert result.result == "OK", f"Unexpected stop result: {result.result}"
