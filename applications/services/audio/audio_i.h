@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio.h"
+#include "audio_decoder.h"
 #include "audio_file.h"
 #include "formats/audio_format.h"
 
@@ -59,6 +60,19 @@ typedef enum {
     AudioBufferIndexBoth = (AudioBufferIndexPing | AudioBufferIndexPong),
 } AudioBufferIndex;
 
+/* Custom event loop events, in addition to the AudioBufferIndex bits */
+#define AUDIO_EVENT_DECODER_READY (1UL << 2)
+
+static_assert((AUDIO_EVENT_DECODER_READY & AudioBufferIndexBoth) == 0);
+
+typedef enum {
+    AudioPlaybackStateIdle, /**< No current playback, the SAI is stopped */
+    AudioPlaybackStatePriming, /**< The decoder is filling up, the SAI is stopped */
+    AudioPlaybackStatePlaying, /**< The SAI outputs the decoded samples */
+    AudioPlaybackStateDraining, /**< The file has ended, the SAI outputs the last samples */
+    AudioPlaybackStateMax,
+} AudioPlaybackState;
+
 typedef enum {
     AudioFadeDirectionIn, //<! Raise volume
     AudioFadeDirectionOut, //<! Lower volume
@@ -103,6 +117,7 @@ struct Audio {
     AudioPlayback current;
     AudioPlayback queued;
     AudioPlaybackId last_playback_id;
+    AudioDecoder* decoder;
 
     FuriEventLoopTimer* warmup_timer;
     FuriEventLoopTimer* cooldown_timer;
@@ -111,9 +126,8 @@ struct Audio {
     int32_t fade_counter;
     int16_t buffer[AUDIO_BUFFER_DEPTH];
 
+    AudioPlaybackState playback_state;
     AudioFadeDirection fade_direction;
     bool is_amplifier_enabled;
-    bool is_sai_running;
-    bool is_stopping;
     bool should_drop_queued;
 };

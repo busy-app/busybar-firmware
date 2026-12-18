@@ -317,6 +317,15 @@ void furi_hal_sai_set_callback(FuriHalSaiCallback callback, void* context) {
     furi_hal_sai.callback_context = context;
 }
 
+uint32_t furi_hal_sai_get_position(void) {
+    furi_check(furi_hal_sai.dma_data_size);
+
+    const uint32_t remaining_size = LL_DMA_GetBlkDataLength(GPDMA1, furi_hal_sai.dma_channel);
+    const uint32_t buffer_depth = furi_hal_sai.dma_data_size / sizeof(int16_t);
+
+    return ((furi_hal_sai.dma_data_size - remaining_size) / sizeof(int16_t)) % buffer_depth;
+}
+
 void furi_hal_sai_enable_amplifier(void) {
     FURI_CRITICAL_ENTER();
 
