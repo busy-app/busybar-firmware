@@ -5,6 +5,7 @@
 typedef enum {
     SceneEventShutDown = AppEventSceneEventsStart,
     SceneEventRestart,
+    SceneEventChargeLimit,
     SceneEventInfo,
 } SceneEvent;
 
@@ -43,6 +44,13 @@ static void system_settings_scene_power_menu_on_enter(void* context) {
             instance);
         submenu_add_item(
             data->front_menu,
+            "Charge limit",
+            NULL,
+            SceneEventChargeLimit,
+            system_settings_scene_power_menu_menu_item_callback,
+            instance);
+        submenu_add_item(
+            data->front_menu,
             "Info",
             NULL,
             SceneEventInfo,
@@ -54,6 +62,8 @@ static void system_settings_scene_power_menu_on_enter(void* context) {
         submenu_add_item(data->back_menu, "Shut down", NULL, SceneEventShutDown, NULL, instance);
         submenu_add_item(
             data->back_menu, "Restart device", NULL, SceneEventRestart, NULL, instance);
+        submenu_add_item(
+            data->back_menu, "Charge limit", NULL, SceneEventChargeLimit, NULL, instance);
         submenu_add_item(data->back_menu, "Info", NULL, SceneEventInfo, NULL, instance);
         submenu_set_selected_item_index(data->back_menu, data->menu_index);
 
@@ -97,6 +107,10 @@ static bool
         } else if(event->event == SceneEventRestart) {
             system_settings_push_location(instance, "RESTART");
             scene_manager_next_scene(instance->scene_manager, SceneIdPowerRestartConfirm);
+            consumed = true;
+        } else if(event->event == SceneEventChargeLimit) {
+            system_settings_push_location(instance, "CHARGE LIMIT");
+            scene_manager_next_scene(instance->scene_manager, SceneIdChargingMenu);
             consumed = true;
         } else if(event->event == SceneEventInfo) {
             system_settings_push_location(instance, "INFO");
