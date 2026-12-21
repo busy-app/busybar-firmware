@@ -339,6 +339,44 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/power/charging:
+    get:
+      tags:
+        - Settings
+      summary: Get charging settings
+      operationId: getChargingSettings
+      responses:
+        "200":
+          description: Information retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChargingSettingsInfo"
+    post:
+      tags:
+        - Settings
+      summary: Set charging settings
+      operationId: setChargingSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChargingSettings"
+      responses:
+        "200":
+          description: Charging settings set successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+        "400":
+          description: Invalid request data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
 schemas:
   HttpAccessInfo:
     type: object
@@ -460,3 +498,32 @@ schemas:
             const: "after_holdoff"
         required:
           - sleep_holdoff
+
+  ChargingSettings:
+    type: object
+    properties:
+      charge_limit:
+        type: string
+        enum: ["full", "limited"]
+        description: "Charge limit which will be maintained while the device is plugged in: `full` charges the battery completely, `limited` stops at a lower level to prolong battery life. The factory default is `full`."
+        example: "limited"
+    required:
+      - charge_limit
+
+  ChargingSettingsInfo:
+    type: object
+    properties:
+      charge_limit:
+        type: string
+        enum: ["full", "limited", "debug"]
+        description: "Current charge limit. `debug` is reserved for testing: it can be reported by the device, but cannot be set via this API."
+        example: "limited"
+      charge_limit_percent:
+        type: integer
+        minimum: 0
+        maximum: 100
+        description: Charge level in percent that corresponds to the current charge limit
+        example: 80
+    required:
+      - charge_limit
+      - charge_limit_percent

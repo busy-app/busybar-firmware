@@ -236,13 +236,26 @@ static void power_set_charger_enable(Power* power, bool enable) {
     furi_hal_i2c_release(POWER_I2C);
 }
 
+#if defined(POWER_USE_SETTINGS)
+static void power_handle_set_charge_limit(Power* power, PowerChargeLimit charge_limit) {
+    power->settings.charge_limit = charge_limit;
+    power_settings_save(&power->settings);
+
+    const bool should_enable_charger =
+        (charge_limit == PowerChargeLimitFull) ||
+        (power->info.charge < power_charge_limit_to_percent(charge_limit));
+    power_set_charger_enable(power, should_enable_charger);
+}
+#endif // POWER_USE_SETTINGS
+
 static void power_limit_battery_charge(Power* power) {
     furi_assert(power);
 
     const size_t enable_hysteresis = 10;
 
-    size_t limit = power->settings.charge_limit;
-    if(limit == 100) return;
+    if(power->settings.charge_limit == PowerChargeLimitFull) return;
+
+    const size_t limit = power_charge_limit_to_percent(power->settings.charge_limit);
     if(limit <= enable_hysteresis) return;
 
     if(power->info.charge >= limit) {
@@ -298,10 +311,12 @@ static void power_message_callback(FuriEventLoopObject* object, void* context) {
 
     case PowerMessageTypeSetChargeLimit:
 #if defined(POWER_USE_SETTINGS)
-        power->settings.charge_limit = *(msg.param_int);
-        power_settings_save(&power->settings);
-        power_limit_battery_charge(power);
+        power_handle_set_charge_limit(power, msg.charge_limit);
 #endif
+        break;
+
+    case PowerMessageTypeGetChargeLimit:
+        *(msg.out_charge_limit) = power->settings.charge_limit;
         break;
 
     case PowerMessageTypeSetChargeCurrent:
@@ -552,7 +567,7 @@ static void power_update_info(Power* power) {
     power->info.charge_ilim_usb = power->input_current_limit;
     power->info.charge_ilim_battery = power->charger_current_limit;
     power->info.charge_enabled = power->charger_enabled;
-    power->info.charge_level_limit = power->settings.charge_limit;
+    power->info.charge_level_limit = power_charge_limit_to_percent(power->settings.charge_limit);
 
     // do not init USB PD if we dont need it
     if(status.chg_stat == Bq25798ChargerStatusChargeStatFast ||
@@ -596,7 +611,7 @@ static Power* power_alloc(void) {
     power->info.charge = 0;
     power->charge_last = -1.f;
 
-    power->settings.charge_limit = 100;
+    power->settings.charge_limit = PowerChargeLimitFull;
 
     power->bat_cal = power_get_crude_calibration();
 

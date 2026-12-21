@@ -265,6 +265,7 @@ static void js_runner_app_init(JsRunnerApp* app, const AppThreadParams* params) 
 
     app->app_id = params->app_id;
     app->thread = furi_thread_get_current();
+    app->fetch_service = NULL;
     app->command_queue = params->command_queue;
     app->script_evaluation_done = false;
     app->should_terminate = false;
@@ -316,6 +317,10 @@ static void js_runner_app_deinit(JsRunnerApp* app) {
 
     furi_assert(DeferredList_empty_p(app->deferred));
     DeferredList_clear(app->deferred);
+
+    if(app->fetch_service) {
+        fetch_free(app->fetch_service);
+    }
 }
 
 static void js_runner_app_set_root_path(JsRunnerApp* app, const char* script_path) {
@@ -382,8 +387,8 @@ static bool parser_halt_callback(void* user_p) {
     }
 }
 
-void js_runner_add_fetch_thread(JsRunnerApp* app, JsFetch* fetch) {
-    JS_TRACE("Add fetch thread");
+void js_runner_add_fetch_op(JsRunnerApp* app, JsFetch* fetch) {
+    JS_TRACE("Add fetch operation");
     for(size_t i = 0; i != FetchArray_size(app->fetch.fetches); ++i) {
         JsFetch** cell = FetchArray_get(app->fetch.fetches, i);
         if(*cell == NULL) {
@@ -394,9 +399,9 @@ void js_runner_add_fetch_thread(JsRunnerApp* app, JsFetch* fetch) {
     FetchArray_push_back(app->fetch.fetches, fetch);
 }
 
-void js_runner_del_fetch_thread(JsRunnerApp* app, JsFetch* fetch) {
+void js_runner_del_fetch_op(JsRunnerApp* app, JsFetch* fetch) {
     bool found = false;
-    JS_TRACE("Delete fetch thread");
+    JS_TRACE("Delete fetch operation");
     for(size_t i = 0; i != FetchArray_size(app->fetch.fetches); ++i) {
         JsFetch** cell = FetchArray_get(app->fetch.fetches, i);
         if(*cell == fetch) {
@@ -1028,4 +1033,11 @@ static void js_runner_free_orphans(JsRunnerApp* app) {
         jerry_value_free(orphan.object);
     }
     OrphanedList_reset(app->orphaned);
+}
+
+Fetch* js_runner_get_fetch(JsRunnerApp* app) {
+    if(app->fetch_service == NULL) {
+        app->fetch_service = fetch_alloc();
+    }
+    return app->fetch_service;
 }

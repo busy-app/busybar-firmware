@@ -1,5 +1,6 @@
 #include "http_api.h"
 #include <low_power/low_power.h>
+#include <power/power_service/power.h>
 
 #include <toolbox/value_index.h>
 
@@ -112,12 +113,107 @@ static bool api_power_sleep_get_or_set(
     return false;
 }
 
+static const char* const api_power_charge_limit_names[] = {
+    [PowerChargeLimitFull] = "full",
+    [PowerChargeLimitLimited] = "limited",
+    [PowerChargeLimitDebug] = "debug",
+};
+
+static_assert(COUNT_OF(api_power_charge_limit_names) == PowerChargeLimitMax);
+
+static bool api_power_charging_get(
+    FuriString* path,
+    HttpMethod method,
+    struct mg_connection* conn,
+    struct mg_http_message* msg,
+    void* ctx) {
+    UNUSED(method);
+    UNUSED(msg);
+    UNUSED(ctx);
+
+    if(!IS_HTTP_ENDPOINT(path)) return false;
+
+    Power* power = furi_record_open(RECORD_POWER);
+    const PowerChargeLimit charge_limit = power_get_charge_limit(power);
+    furi_record_close(RECORD_POWER);
+
+    MG_REPLY_OK_BODY(
+        conn,
+        "{\"charge_limit\":\"%s\",\"charge_limit_percent\":%u}\n",
+        api_power_charge_limit_names[charge_limit],
+        power_charge_limit_to_percent(charge_limit));
+
+    return true;
+}
+
+static bool api_power_charging_set(
+    FuriString* path,
+    HttpMethod method,
+    struct mg_connection* conn,
+    struct mg_http_message* msg,
+    void* ctx) {
+    UNUSED(method);
+    UNUSED(ctx);
+
+    if(!IS_HTTP_ENDPOINT(path)) return false;
+
+    bool success = false;
+    do {
+        char* charge_limit_str = mg_json_get_str(msg->body, "$.charge_limit");
+        if(!charge_limit_str) break;
+
+        const PowerChargeLimit charge_limit = value_index_string(
+            charge_limit_str,
+            api_power_charge_limit_names,
+            COUNT_OF(api_power_charge_limit_names));
+        free(charge_limit_str);
+
+        if(charge_limit >= PowerChargeLimitMax) break;
+        if(charge_limit == PowerChargeLimitDebug) break;
+
+        Power* power = furi_record_open(RECORD_POWER);
+        power_set_charge_limit(power, charge_limit);
+        furi_record_close(RECORD_POWER);
+
+        success = true;
+    } while(0);
+
+    if(success) {
+        MG_REPLY_OK(conn);
+    } else {
+        MG_REPLY_BAD_REQUEST(conn);
+    }
+
+    return true;
+}
+
+static bool api_power_charging_get_or_set(
+    FuriString* path,
+    HttpMethod method,
+    struct mg_connection* conn,
+    struct mg_http_message* msg,
+    void* ctx) {
+    if(method == HttpMethodGet) {
+        return api_power_charging_get(path, method, conn, msg, ctx);
+    } else if(method == HttpMethodPost) {
+        return api_power_charging_set(path, method, conn, msg, ctx);
+    }
+
+    return false;
+}
+
 static const HttpHandler api_power_handlers[] = {
     {
         .uri = "sleep",
         .method = HttpMethodGet | HttpMethodPost,
         .type = HttpHandlerCustom,
         .on_request = api_power_sleep_get_or_set,
+    },
+    {
+        .uri = "charging",
+        .method = HttpMethodGet | HttpMethodPost,
+        .type = HttpHandlerCustom,
+        .on_request = api_power_charging_get_or_set,
     },
 };
 
