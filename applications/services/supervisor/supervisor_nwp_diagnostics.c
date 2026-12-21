@@ -104,15 +104,22 @@ static void supervisor_nwp_diagnostics_log_interrupts(void) {
         NVIC_GetPriority(TASS_P2P_IRQn));
 }
 
+static uint32_t supervisor_nwp_diagnostics_get_wait_ticks(
+    const sli_si91x_m4_interface_diagnostics_t* diagnostics) {
+    uint32_t wait_ticks = 0;
+
+    if(diagnostics->is_waiting_for_tx_done) {
+        wait_ticks = furi_get_tick() - diagnostics->tx_done_wait_start_tick;
+    }
+
+    return wait_ticks;
+}
+
 static void supervisor_nwp_diagnostics_log_m4_interface(void) {
     sli_si91x_m4_interface_diagnostics_t diagnostics;
     sli_si91x_get_m4_interface_diagnostics(&diagnostics);
 
-    uint32_t wait_ticks = 0;
-
-    if(diagnostics.is_waiting_for_tx_done) {
-        wait_ticks = furi_get_tick() - diagnostics.tx_done_wait_start_tick;
-    }
+    const uint32_t wait_ticks = supervisor_nwp_diagnostics_get_wait_ticks(&diagnostics);
 
     FURI_LOG_W(
         TAG,
@@ -131,8 +138,18 @@ static void supervisor_nwp_diagnostics_log_m4_interface(void) {
         diagnostics.tx_done_lost_count,
         diagnostics.is_waiting_for_tx_done,
         wait_ticks);
+    furi_delay_ms(SUPERVISOR_NWP_DIAGNOSTICS_LINE_DELAY_MS);
+
+    FURI_LOG_W(
+        TAG,
+        "M4IF reraise: done_with_pending=%lu reraised=%lu taken=%lu done_after_reraise=%lu",
+        diagnostics.tx_done_with_pending_count,
+        diagnostics.tx_pending_reraise_count,
+        diagnostics.tx_pending_taken_count,
+        diagnostics.tx_done_after_reraise_count);
 
     if(diagnostics.tx_done_timeout_count > 0) {
+        furi_delay_ms(SUPERVISOR_NWP_DIAGNOSTICS_LINE_DELAY_MS);
         FURI_LOG_W(
             TAG,
             "M4IF last timeout: nwp_intr=0x%08lX m4_intr=0x%08lX p2p_status=0x%08lX",
@@ -324,4 +341,11 @@ void supervisor_nwp_diagnostics_log(void) {
         supervisor_nwp_diagnostics_sections[i]();
         furi_delay_ms(SUPERVISOR_NWP_DIAGNOSTICS_LINE_DELAY_MS);
     }
+}
+
+uint32_t supervisor_nwp_diagnostics_get_tx_done_wait_ticks(void) {
+    sli_si91x_m4_interface_diagnostics_t diagnostics;
+    sli_si91x_get_m4_interface_diagnostics(&diagnostics);
+
+    return supervisor_nwp_diagnostics_get_wait_ticks(&diagnostics);
 }

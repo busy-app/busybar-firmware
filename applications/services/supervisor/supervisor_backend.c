@@ -13,6 +13,13 @@
 
 #define SUPERVISOR_ERROR_THRESHOLD (10)
 
+// The watchdog runs on its own thread, because the health checks block for up to 30 s on NWP
+// commands that a stalled frame holds up. A healthy NWP finishes reading a frame within
+// milliseconds, and WiseConnect raises a frame again after 1 s without TX done.
+#define SUPERVISOR_NWP_WATCHDOG_STACK_SIZE (3 * 1024)
+#define SUPERVISOR_NWP_WATCHDOG_PERIOD_MS  (1000)
+#define SUPERVISOR_NWP_TX_DONE_WAIT_MAX_MS (10000)
+
 #define SUPERVISOR_CRYPTO_KEY_ID       (0x11) // Device key
 #define SUPERVISOR_CRYPTO_TEST_MSG_LEN (256)
 
@@ -20,6 +27,7 @@ typedef struct {
     FuriEventLoop* event_loop;
     FuriEventLoopTimer* poll_timer;
     FuriEventLoopTimer* cooldown_timer;
+    FuriThread* nwp_watchdog_thread;
     uint32_t error_count;
 } Supervisor;
 
@@ -119,6 +127,24 @@ static void supervisor_cooldown_timer_callback(void* context) {
     FURI_LOG_D(TAG, "Resetting error count");
 }
 
+static int32_t supervisor_nwp_watchdog_thread_callback(void* context) {
+    UNUSED(context);
+
+    const uint32_t wait_max_ticks = furi_ms_to_ticks(SUPERVISOR_NWP_TX_DONE_WAIT_MAX_MS);
+    uint32_t wait_ticks = 0;
+
+    do {
+        furi_delay_ms(SUPERVISOR_NWP_WATCHDOG_PERIOD_MS);
+        wait_ticks = supervisor_nwp_diagnostics_get_tx_done_wait_ticks();
+    } while(wait_ticks <= wait_max_ticks);
+
+    FURI_LOG_E(TAG, "NWP has not completed a frame for %lu ticks", wait_ticks);
+    supervisor_nwp_diagnostics_log();
+    furi_crash("NWP TX stalled");
+
+    return 0;
+}
+
 static Supervisor* supervisor_alloc(void) {
     Supervisor* instance = malloc(sizeof(Supervisor));
 
@@ -133,6 +159,14 @@ static Supervisor* supervisor_alloc(void) {
         supervisor_cooldown_timer_callback,
         FuriEventLoopTimerTypeOnce,
         instance);
+
+    instance->nwp_watchdog_thread = furi_thread_alloc_ex(
+        "SupervisorNwpWatchdog",
+        SUPERVISOR_NWP_WATCHDOG_STACK_SIZE,
+        supervisor_nwp_watchdog_thread_callback,
+        NULL);
+    furi_thread_set_priority(instance->nwp_watchdog_thread, FuriThreadPriorityHigh);
+    furi_thread_start(instance->nwp_watchdog_thread);
 
     furi_record_open(RECORD_WIFI);
 
