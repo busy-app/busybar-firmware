@@ -11,8 +11,11 @@
 #define AUDIO_FORMAT_WAV_ID_FMT  "fmt "
 #define AUDIO_FORMAT_WAV_ID_DATA "data"
 
+#define AUDIO_FORMAT_WAV_TAG_UNKNOWN    (0x0000)
 #define AUDIO_FORMAT_WAV_TAG_PCM        (0x0001)
 #define AUDIO_FORMAT_WAV_TAG_EXTENSIBLE (0xFFFE)
+
+#define AUDIO_FORMAT_WAV_GUID_SUFFIX_SIZE (14)
 
 #define AUDIO_FORMAT_WAV_BITS_PER_SAMPLE (16)
 #define AUDIO_FORMAT_WAV_MAX_CHUNKS      (64)
@@ -44,8 +47,16 @@ typedef struct FURI_PACKED {
     uint16_t valid_bits_per_sample;
     uint32_t channel_mask;
     uint16_t sub_format_tag;
-    uint8_t sub_format_guid[14];
+    uint8_t sub_format_guid_suffix[AUDIO_FORMAT_WAV_GUID_SUFFIX_SIZE];
 } AudioFormatWavFmtExtensible;
+
+#define AUDIO_FORMAT_WAV_EXTENSION_SIZE    \
+    (sizeof(AudioFormatWavFmtExtensible) - \
+     offsetof(AudioFormatWavFmtExtensible, valid_bits_per_sample))
+
+/* The sub-format GUIDs of the classic encodings share these bytes, see KSDATAFORMAT_SUBTYPE_PCM */
+static const uint8_t audio_format_wav_guid_suffix[AUDIO_FORMAT_WAV_GUID_SUFFIX_SIZE] =
+    {0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71};
 
 typedef struct {
     AudioSource* source;
@@ -102,6 +113,35 @@ static bool
     return success;
 }
 
+static uint16_t
+    audio_format_wav_get_format_tag(const AudioFormatWavFmtExtensible* fmt, size_t fmt_size) {
+    uint16_t format_tag = fmt->base.format_tag;
+
+    if(format_tag == AUDIO_FORMAT_WAV_TAG_EXTENSIBLE) {
+        if(fmt_size < sizeof(*fmt) || fmt->extension_size < AUDIO_FORMAT_WAV_EXTENSION_SIZE) {
+            FURI_LOG_E(
+                TAG,
+                "Incomplete extensible format: chunk %zu, extension %u bytes",
+                fmt_size,
+                fmt->extension_size);
+            format_tag = AUDIO_FORMAT_WAV_TAG_UNKNOWN;
+
+        } else if(
+            memcmp(
+                fmt->sub_format_guid_suffix,
+                audio_format_wav_guid_suffix,
+                sizeof(audio_format_wav_guid_suffix)) != 0) {
+            FURI_LOG_E(TAG, "Unknown sub-format GUID");
+            format_tag = AUDIO_FORMAT_WAV_TAG_UNKNOWN;
+
+        } else {
+            format_tag = fmt->sub_format_tag;
+        }
+    }
+
+    return format_tag;
+}
+
 static bool audio_format_wav_read_fmt(AudioFormatWav* instance, uint32_t chunk_size) {
     AudioFormatWavFmtExtensible fmt = {};
     const size_t fmt_size = MIN(chunk_size, sizeof(fmt));
@@ -123,9 +163,7 @@ static bool audio_format_wav_read_fmt(AudioFormatWav* instance, uint32_t chunk_s
             break;
         }
 
-        const uint16_t format_tag = (fmt.base.format_tag == AUDIO_FORMAT_WAV_TAG_EXTENSIBLE) ?
-                                        fmt.sub_format_tag :
-                                        fmt.base.format_tag;
+        const uint16_t format_tag = audio_format_wav_get_format_tag(&fmt, fmt_size);
 
         if(format_tag != AUDIO_FORMAT_WAV_TAG_PCM) {
             FURI_LOG_E(TAG, "Unsupported encoding: 0x%04X", format_tag);
