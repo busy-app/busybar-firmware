@@ -4,10 +4,12 @@
 #include <m-dict.h>
 #include <m-array.h>
 #include <m-list.h>
+#include <m-deque.h>
 #include <stdatomic.h>
 #include <furi/furi.h>
 #include <toolbox/api_lock.h>
 #include <gui/gui.h>
+#include <fetch/fetch.h>
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wattributes"
@@ -88,17 +90,27 @@ typedef struct JsRunnerAppCommand {
 } JsRunnerAppCommand;
 
 typedef void (*JsRunnerDeferredCallback)(void* context);
+typedef void (*JsRunnerOrphanedCallback)(jerry_value_t orphan);
 
 typedef struct JsRunnerDeferred {
     JsRunnerDeferredCallback callback;
     void* context;
 } JsRunnerDeferred;
 
+typedef struct JsRunnerOrphaned {
+    jerry_value_t object;
+    JsRunnerOrphanedCallback callback;
+} JsRunnerOrphaned;
+
 ARRAY_DEF(DeferredList, JsRunnerDeferred, M_POD_OPLIST);
+
+DEQUE_DEF(OrphanedList, JsRunnerOrphaned, M_POD_OPLIST);
 
 typedef struct JsRunnerApp {
     const FuriString* app_id;
     FuriThread* thread;
+
+    Fetch* fetch_service;
 
     size_t heap_size;
     void* jrs_context;
@@ -119,6 +131,7 @@ typedef struct JsRunnerApp {
     JsRunnerAppFetch fetch;
     JsRunnerAppInput input;
 
+    OrphanedList_t orphaned;
     DeferredList_t deferred;
 } JsRunnerApp;
 

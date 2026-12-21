@@ -621,7 +621,15 @@ class TestAppSettingsAPI:
         apps_api: AppsAPI,
         storage_api: StorageAPI,
     ):
-        invalid_ids = (None, ".hidden", "bad/id", "x" * 33)
+        invalid_ids = (
+            None,
+            ".test.app.id",
+            "test.app.id/",
+            "test.app",
+            "test..app.id",
+            "test.app.id.",
+            "a.b." + "x" * 60,
+        )
         for app_id in invalid_ids:
             with allure.step(f"Reject app_id={app_id!r}"):
                 response = apps_api.get_settings_raw(app_id)

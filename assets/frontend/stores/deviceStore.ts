@@ -50,9 +50,6 @@ export const useDeviceStore = defineStore('device', () => {
       await apiRequest('/api/name', { timeout: Number(configStore.get('httpRequestTimeout')), retry: 0 });
       if (!isConnected.value) {
         window.dispatchEvent(new Event('device-reconnected'));
-        if (firmwareStore.autoUpdate.stage === UpdateStage.UPDATING) {
-          firmwareStore.autoUpdate.stage = UpdateStage.SUCCESS;
-        }
         if (firmwareStore.fileUpdate.stage === UpdateStage.UPDATING) {
           firmwareStore.fileUpdate.stage = UpdateStage.SUCCESS;
         }

@@ -1,3 +1,7 @@
+/**
+ * @file power.h
+ * @brief Power management service API.
+ */
 #pragma once
 
 #include <furi.h>
@@ -30,6 +34,18 @@ typedef enum {
     PowerRebootDfuU5, // Reboot U5 to DFU
     PowerRebootDfu917, // Reboot 917 to DFU
 } PowerRebootMode;
+
+/**
+ * @brief Battery charge limit presets.
+ *
+ * @note @c PowerChargeLimitDebug must not be trivially settable by users.
+ */
+typedef enum {
+    PowerChargeLimitFull, /**< No limit, charge the battery fully */
+    PowerChargeLimitLimited, /**< Reduced charge level to prolong battery life */
+    PowerChargeLimitDebug, /**< Special value that prevents firmware updates */
+    PowerChargeLimitMax, /**< Special value for bounds checking */
+} PowerChargeLimit;
 
 typedef enum {
     PowerEventBatteryNormalStart,
@@ -94,11 +110,40 @@ typedef struct {
 FuriPubSub* power_get_pubsub(Power* power);
 bool power_off(Power* power);
 void power_reboot(Power* power, PowerRebootMode mode);
+#if defined(SRV_INTERCOM)
+void power_deep_sleep(Power* power);
+#endif
 bool power_is_usb_connected(Power* power);
 bool power_is_battery_ready(Power* power);
 void power_get_info(Power* power, PowerInfo* info);
 void power_charge_enable(Power* power, bool enable);
-void power_set_charge_limit(Power* power, uint32_t limit);
+
+/**
+ * @brief Set and persistently save the battery charge limit.
+ *
+ * The charger is turned on or off immediately, depending on the current charge level.
+ *
+ * @param[in,out] power Power service instance
+ * @param[in] charge_limit charge limit preset to be applied
+ */
+void power_set_charge_limit(Power* power, PowerChargeLimit charge_limit);
+
+/**
+ * @brief Get the current battery charge limit.
+ *
+ * @param[in] power Power service instance
+ * @returns Current charge limit preset. Can be @c PowerChargeLimitDebug if it was set via the CLI.
+ */
+PowerChargeLimit power_get_charge_limit(Power* power);
+
+/**
+ * @brief Convert a charge limit preset to the corresponding charge level.
+ *
+ * @param[in] charge_limit charge limit preset to be converted
+ * @returns Battery charge level in percent
+ */
+uint8_t power_charge_limit_to_percent(PowerChargeLimit charge_limit);
+
 void power_set_charge_current(Power* power, uint32_t current_ma);
 void power_get_pd_info(Power* power, PowerPdInfo* info);
 void power_set_pd_mode(Power* power, uint32_t voltage_mv);
@@ -116,3 +161,20 @@ void power_load_bat_cal(Power* power, const char* path);
 void power_on_usb_pd_update(Power* power, uint32_t voltage, uint32_t current);
 
 float power_get_temperature_battery_celsius(float temperature_battery);
+
+/**
+ * @brief Dynamic power state info structure accessed via @c power_get_state.
+ */
+typedef struct {
+    bool is_usb_connected; //<! Whether the device is currently receiving power via USB
+    // TODO: the future refactoring of the Power service should fully migrate `PowerInfo` and `PowerEvent` to this structure.
+} PowerState;
+
+/**
+ * @brief Gets the @c FuriState object containing @c PowerState.
+ * 
+ * @param[in] power Power service instance
+ * 
+ * @returns Dynamic @c FuriState object containing @c PowerState structure.
+ */
+FuriState* power_get_state(Power* power);
