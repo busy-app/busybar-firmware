@@ -3,6 +3,7 @@
 import json
 import queue
 import re
+import time
 from pathlib import Path
 from textwrap import dedent
 
@@ -14,6 +15,7 @@ import yaml
 from utils.fetch_http_server import (
     CHUNKED_JSON_PAYLOAD,
     FETCH_HTTP11_TIMEOUT_S,
+    GC_READER_PAYLOAD,
     HEADERS_PAYLOAD,
     HTTP11_ERROR_RESPONSES,
     HTTP11_HEADER_ERROR_RESPONSES,
@@ -26,6 +28,7 @@ from utils.fetch_http_server import (
     TEXT_PAYLOAD,
     UNICODE_TEXT,
 )
+from utils.js_app_package import build_app_id, build_app_package
 
 pytestmark = [
     pytest.mark.cli,
@@ -39,6 +42,9 @@ pytestmark = [
 ]
 
 UPDATE_DIRECTORY_URL = "https://update.busy.app/busybar-firmware/directory.json"
+FETCH_JOB_CAPACITY = 16
+FETCH_QUEUE_RECOVERY_BATCHES = 2
+FETCH_QUEUE_RECOVERY_TIMEOUT_S = 90
 JS_FETCH_HEADER = "X-busybar-fetch"
 JS_FETCH_HEADER_VALUE = "js"
 LOCAL_API_URL = "http://127.0.0.1/api"
@@ -896,12 +902,6 @@ class TestJSFetch:
 
     @allure.title("JavaScript fetch supports multiple concurrent requests.")
     @allure.issue("https://flipper.atlassian.net/browse/FW-1102")
-    @pytest.mark.xfail(
-        reason="FW-1102: concurrent fetch returns socket error/inactivity timeout",
-        raises=AssertionError,
-        strict=False,
-    )
-    @pytest.mark.regression
     def test_concurrent_requests(self, js_case_runner, http_server):
         case_name = "concurrent_requests"
         text_url = json.dumps(http_server.url("/text"))
@@ -929,7 +929,146 @@ class TestJSFetch:
             """
         ).strip()
 
-        js_case_runner(case_name, body)
+        output = js_case_runner(case_name, body)
+        with allure.step("Verify every concurrent request reached the server"):
+            paths = []
+            for _ in range(3):
+                captured = captured_request(http_server, output, "concurrent request")
+                paths.append(captured["path"])
+                assert_js_fetch_header(captured)
+            assert sorted(paths) == [
+                "/json",
+                "/not-found",
+                "/text",
+            ], f"Unexpected concurrent requests: {paths!r}; JS output={output!r}"
+
+    @allure.title("A failed JavaScript fetch does not fail queued requests: {path}.")
+    @pytest.mark.parametrize(
+        "path, expected_error",
+        [
+            ("/disconnect", "Invalid or missing response header"),
+            ("/truncated", "Incomplete response body"),
+            ("/http11/invalid-size", "Chunked transfer error"),
+        ],
+        ids=["before-headers", "truncated-body", "broken-chunked-body"],
+    )
+    def test_queued_requests_survive_error(
+        self, js_case_runner, http_server, path, expected_error
+    ):
+        failed_url = json.dumps(http_server.url(path))
+        text_url = json.dumps(http_server.url("/text"))
+        json_url = json.dumps(http_server.url("/json"))
+        expected_text = json.dumps(TEXT_PAYLOAD.decode("utf-8"))
+        body = dedent(
+            f"""
+                async function readText(url) {{
+                    const response = await fetch(url);
+                    assert(response.status === 200,
+                        "url=" + url + ", status=" + response.status);
+                    return await response.text();
+                }}
+                async function readJson(url) {{
+                    const response = await fetch(url);
+                    assert(response.status === 200,
+                        "url=" + url + ", status=" + response.status);
+                    return await response.json();
+                }}
+                const first = readText({text_url});
+                const failed = readText({failed_url}).then(
+                    function() {{ return null; }},
+                    function(error) {{ return error; }}
+                );
+                const last = readJson({json_url});
+                const results = await Promise.all([first, failed, last]);
+                assert(results[0] === {expected_text},
+                    "first body=" + results[0]);
+                assert(results[1] instanceof TypeError,
+                    "expected TypeError, got=" + results[1]);
+                assert(results[1].message === {json.dumps(expected_error)},
+                    "failed request error=" + results[1]);
+                assert(results[2].value === 42,
+                    "last body=" + JSON.stringify(results[2]));
+                const recovery = await readText({text_url});
+                assert(recovery === {expected_text}, "recovery body=" + recovery);
+            """
+        ).strip()
+        output = js_case_runner("queued_requests_survive_error", body)
+        with allure.step("Verify both neighbours and the recovery request were sent"):
+            paths = []
+            for _ in range(4):
+                captured = captured_request(http_server, output, "queued request")
+                paths.append(captured["path"])
+                assert_js_fetch_header(captured)
+            expected_paths = ["/text", path, "/json", "/text"]
+            assert sorted(paths) == sorted(expected_paths), (
+                f"Expected requests {expected_paths!r}, got {paths!r}; "
+                f"JS output={output!r}"
+            )
+
+    @allure.title("JavaScript fetch rejects a full queue and reuses completed slots.")
+    @pytest.mark.long_running
+    @pytest.mark.regression
+    def test_queue_capacity_and_recovery(self, js_case_runner, http_server):
+        base_url = json.dumps(http_server.url("/text"))
+        expected_text = json.dumps(TEXT_PAYLOAD.decode("utf-8"))
+        body = dedent(
+            f"""
+                async function readText(url) {{
+                    const response = await fetch(url);
+                    assert(response.status === 200,
+                        "url=" + url + ", status=" + response.status);
+                    const text = await response.text();
+                    assert(text === {expected_text},
+                        "url=" + url + ", body=" + text);
+                }}
+                for (let batch = 0; batch < {FETCH_QUEUE_RECOVERY_BATCHES}; batch++) {{
+                    const pending = [];
+                    for (let slot = 0; slot < {FETCH_JOB_CAPACITY}; slot++) {{
+                        pending.push(readText({base_url} +
+                            "?batch=" + batch + "&slot=" + slot));
+                    }}
+                    const overflow = fetch({base_url} + "?overflow=" + batch);
+                    assert(overflow instanceof Promise,
+                        "overflow must return a Promise, got=" + overflow);
+                    const rejected = overflow.then(
+                        async function(response) {{
+                            await response.body.cancel();
+                            throw new Error("full queue accepted an extra request");
+                        }},
+                        function(error) {{
+                            assert(error instanceof TypeError,
+                                "overflow error=" + error);
+                            assert(error.message === "out of resources",
+                                "overflow message=" + error.message);
+                        }}
+                    );
+                    await Promise.all(pending.concat([rejected]));
+                }}
+                await readText({base_url} + "?recovery=1");
+            """
+        ).strip()
+        output = js_case_runner(
+            "queue_capacity_and_recovery", body, timeout=FETCH_QUEUE_RECOVERY_TIMEOUT_S
+        )
+        with allure.step("Verify rejected requests never reached the server"):
+            expected_paths = {
+                f"/text?batch={batch}&slot={slot}"
+                for batch in range(FETCH_QUEUE_RECOVERY_BATCHES)
+                for slot in range(FETCH_JOB_CAPACITY)
+            }
+            expected_paths.add("/text?recovery=1")
+            paths = []
+            for _ in range(len(expected_paths)):
+                captured = captured_request(http_server, output, "capacity request")
+                paths.append(captured["path"])
+                assert_js_fetch_header(captured)
+            assert sorted(paths) == sorted(expected_paths), (
+                f"Expected requests {sorted(expected_paths)!r}, got {paths!r}; "
+                f"JS output={output!r}"
+            )
+            assert (
+                http_server.requests.empty()
+            ), f"Unexpected requests remain after queue overflow; JS output={output!r}"
 
     @allure.title("JavaScript response headers support entries, keys, and values.")
     @pytest.mark.regression
@@ -1321,6 +1460,211 @@ class TestJSFetch:
         ).strip()
 
         js_case_runner("reader_closed", body)
+
+    @allure.title("JavaScript GC settles abandoned stream reads outside collection.")
+    @pytest.mark.parametrize("consumer", ["reader", "iterator"])
+    def test_abandoned_stream_promises(self, js_case_runner, http_server, consumer):
+        url = json.dumps(http_server.url("/http11/stalled-size"))
+        recovery_url = json.dumps(http_server.url("/text"))
+        create_consumer = (
+            "response.body.getReader()"
+            if consumer == "reader"
+            else "response.body[Symbol.asyncIterator]()"
+        )
+        read_method = "read" if consumer == "reader" else "next"
+        body = dedent(
+            f"""
+                function collectGarbage() {{
+                    // Cycles exceed the CLI's 96 KiB heap without retaining a large live set.
+                    for (let batch = 0; batch < 256; batch++) {{
+                        let garbage = [];
+                        for (let index = 0; index < 64; index++) {{
+                            const cycle = {{}};
+                            cycle.self = cycle;
+                            garbage.push(cycle);
+                        }}
+                        garbage = null;
+                    }}
+                }}
+                let response = await fetch({url});
+                assert(response.status === 200, "status=" + response.status);
+                let consumer = {create_consumer};
+                let settledReads = 0;
+                let settledClosed = 0;
+                const reads = [];
+                for (let index = 0; index < 3; index++) {{
+                    reads.push(consumer.{read_method}().then(function(result) {{
+                        settledReads++;
+                        assert(result.done === true && result.value === undefined,
+                            "abandoned read=" + JSON.stringify(result));
+                    }}));
+                }}
+                const closed = {"consumer.closed.then(function(value) { settledClosed++; assert(value === undefined, 'closed value=' + value); })" if consumer == "reader" else "Promise.resolve()"};
+                collectGarbage();
+                await new Promise(function(resolve) {{ setTimeout(resolve, 0); }});
+                assert(settledReads === 0 && settledClosed === 0,
+                    "live stream settled: reads=" + settledReads +
+                    ", closed=" + settledClosed);
+
+                consumer = null;
+                response = null;
+                collectGarbage();
+                await Promise.all(reads);
+                await closed;
+                assert(settledReads === 3, "settled reads=" + settledReads);
+                assert(settledClosed === {1 if consumer == "reader" else 0},
+                    "settled closed=" + settledClosed);
+                const recovery = await fetch({recovery_url});
+                const text = await recovery.text();
+                assert(text === {json.dumps(TEXT_PAYLOAD.decode('utf-8'))},
+                    "recovery body=" + text);
+            """
+        ).strip()
+        js_case_runner("abandoned_stream_promises", body, timeout=12)
+
+    @allure.title("JavaScript context teardown releases outstanding stream promises.")
+    @pytest.mark.parametrize("consumer", ["reader", "iterator"])
+    def test_pending_stream_context_teardown(
+        self, js_case_runner, http_server, consumer
+    ):
+        url = json.dumps(http_server.url("/http11/stalled-size"))
+        create_consumer = (
+            "response.body.getReader()"
+            if consumer == "reader"
+            else "response.body[Symbol.asyncIterator]()"
+        )
+        read_method = "read" if consumer == "reader" else "next"
+        body = dedent(
+            f"""
+                const response = await fetch({url});
+                assert(response.status === 200, "status=" + response.status);
+                const consumer = {create_consumer};
+                globalThis.pendingStream = {{
+                    response: response,
+                    consumer: consumer,
+                    reads: [consumer.{read_method}(), consumer.{read_method}(),
+                        consumer.{read_method}()],
+                    closed: {"consumer.closed" if consumer == "reader" else "undefined"}
+                }};
+            """
+        ).strip()
+        js_case_runner("pending_stream_teardown", body, stop_after_result=True)
+        recovery_url = json.dumps(http_server.url("/text"))
+        recovery = dedent(
+            f"""
+                const response = await fetch({recovery_url});
+                const text = await response.text();
+                assert(text === {json.dumps(TEXT_PAYLOAD.decode('utf-8'))},
+                    "recovery body=" + text);
+            """
+        ).strip()
+        js_case_runner("stream_teardown_recovery", recovery)
+
+    @allure.title("JavaScript completed readers survive GC with queued promise jobs.")
+    @pytest.mark.parametrize("consumer", ["reader", "text"])
+    def test_completed_reader_gc_with_pending_jobs(
+        self, request, apps_api, http_server, consumer
+    ):
+        if request.config.getoption("export_js_only"):
+            pytest.skip("FW-1366 requires an installed app with an 80 KiB heap")
+        app_id = build_app_id(32)
+        iterations = 128
+        body_url = json.dumps(http_server.url("/gc-reader"))
+        report_url = json.dumps(http_server.url("/request"))
+        script = dedent(
+            f"""
+                let pile = [];
+                async function report(value) {{
+                    await fetch({report_url}, {{method: "POST",
+                        headers: {{"Content-Type": "application/json"}},
+                        body: JSON.stringify(value)}});
+                }}
+                async function readBody() {{
+                    const response = await fetch({body_url});
+                    if ({json.dumps(consumer)} === "text") {{
+                        return (await response.text()).length;
+                    }}
+                    const reader = response.body.getReader();
+                    let total = 0;
+                    while (true) {{
+                        const chunk = await reader.read();
+                        if (chunk.done) break;
+                        total += chunk.value.length;
+                    }}
+                    return total;
+                }}
+                async function noise(tag) {{
+                    for (let k = 0; k < 30; k++) {{
+                        await null;
+                        pile.push({{tag: tag, k: k,
+                            s: tag + k + "----------------------------------------"}});
+                        if (pile.length > 200) pile = [];
+                    }}
+                }}
+                async function main() {{
+                    for (let iter = 0; iter < {iterations}; iter++) {{
+                        const results = await Promise.all([
+                            readBody(), noise("a"), noise("b")]);
+                        if (results[0] !== {len(GC_READER_PAYLOAD)}) {{
+                            throw new Error("body size=" + results[0]);
+                        }}
+                    }}
+                    await report({{event: "finish", iterations: {iterations}}});
+                }}
+                main().catch(function(error) {{
+                    return report({{event: "error", error: String(error)}});
+                }});
+            """
+        ).strip()
+        package, _ = build_app_package(
+            app_id,
+            main_script=script.encode("utf-8"),
+            manifest_updates={"heap_size_kib": 80},
+        )
+        staged = apps_api.stage(package)
+        is_installed = False
+        is_completed = False
+        try:
+            apps_api.install(staged.install_key)
+            is_installed = True
+            apps_api.launch(app_id)
+            deadline = time.monotonic() + 30
+            reports = []
+            with allure.step("Wait for the 80 KiB app to finish all reader/GC cycles"):
+                while time.monotonic() < deadline:
+                    try:
+                        captured = http_server.requests.get(timeout=1)
+                    except queue.Empty:
+                        continue
+                    if captured["path"] != "/request":
+                        continue
+                    report = json.loads(captured["body"])
+                    reports.append(report)
+                    assert report.get("event") != "error", f"JS reports={reports!r}"
+                    if report.get("event") == "finish":
+                        break
+                assert reports == [
+                    {"event": "finish", "iterations": iterations}
+                ], f"Expected {iterations} completed cycles, got reports={reports!r}"
+                is_completed = True
+        finally:
+            if is_installed:
+                with allure.step("Stop and remove the FW-1366 test app"):
+                    try:
+                        response = apps_api.quit_raw()
+                        assert response.status_code in {
+                            200,
+                            409,
+                        }, f"Quit HTTP {response.status_code}: {response.text!r}"
+                        apps_api.delete_app(app_id)
+                    except requests.RequestException as error:
+                        if is_completed:
+                            raise
+                        allure.attach(
+                            str(error),
+                            "Cleanup after failed FW-1366 run",
+                            allure.attachment_type.TEXT,
+                        )
 
     @allure.title("JavaScript fetch accepts the documented ten request headers.")
     @pytest.mark.regression
@@ -1726,9 +2070,8 @@ class TestJSFetch:
                 assert_js_fetch_header(captured)
 
     @allure.title(
-        "JavaScript fetch cancels a chunked transfer and releases the connection."
+        "JavaScript fetch cancels a chunked transfer and runs the queued request."
     )
-    @pytest.mark.regression
     def test_http11_cancel(self, js_case_runner, http_server):
         url = json.dumps(http_server.url("/http11/stalled-data"))
         recovery_url = json.dumps(http_server.url("/http11/simple"))
@@ -1736,8 +2079,10 @@ class TestJSFetch:
             f"""
                 const response = await fetch({url});
                 assert(response.status === 200, "status=" + response.status);
+                const pending = fetch({recovery_url});
                 await response.body.cancel();
-                const recovery = await fetch({recovery_url});
+                const recovery = await pending;
+                assert(recovery.status === 200, "recovery status=" + recovery.status);
                 const text = await recovery.text();
                 assert(text === "hello", "recovery body=" + text);
             """
@@ -1752,3 +2097,8 @@ class TestJSFetch:
                 f"Expected the cancelled connection to close, got {closed_path!r}; "
                 f"JS output={output!r}"
             )
+        with allure.step("Verify the queued request completed after cancellation"):
+            for path in ("/http11/stalled-data", "/http11/simple"):
+                captured = captured_request(http_server, output, path)
+                assert captured["path"] == path, f"captured={captured!r}"
+                assert_js_fetch_header(captured)

@@ -15,6 +15,7 @@ typedef struct JsReadableStream {
     bool has_closed_promise;
     jerry_value_t closed_promise;
     bool is_error;
+    bool has_exit_defer;
 
     ChildStatus readable_stream_status;
     ChildStatus async_iterator_status;
@@ -84,13 +85,25 @@ static void resolve_everything_with_done(JsReadableStream* instance, jerry_value
     jerry_value_free(value);
 }
 
-static void free_closed_promise(void* context) {
-    JS_TRACE("free_closed_promise");
+static void js_readable_stream_exit_callback(void* context) {
     JsReadableStream* instance = context;
+    while(!PromiseQueue_empty_p(instance->promise_queue)) {
+        jerry_value_t promise;
+        PromiseQueue_pop_front(&promise, instance->promise_queue);
+        jerry_value_free(promise);
+    }
     if(instance->has_closed_promise) {
         jerry_value_free(instance->closed_promise);
         instance->has_closed_promise = false;
     }
+    instance->has_exit_defer = false;
+}
+
+static void js_readable_stream_register_exit_callback(JsReadableStream* instance) {
+    // Just before jerry_cleanup free promise objects to prevent orphan creation during final garbage collection.
+    furi_assert(!instance->has_exit_defer);
+    WITH_JS_RUNNER_APP(app, { js_runner_defer(app, js_readable_stream_exit_callback, instance); });
+    instance->has_exit_defer = true;
 }
 
 static void resolve_closed_promise(JsReadableStream* instance, bool is_error) {
@@ -106,15 +119,34 @@ static void resolve_closed_promise(JsReadableStream* instance, bool is_error) {
         }
         jerry_value_free(instance->closed_promise);
         instance->has_closed_promise = false;
-        WITH_JS_RUNNER_APP(app, { js_runner_cancel_defer(app, free_closed_promise, instance); });
         js_run_jobs();
     }
 }
 
+static void js_readable_stream_orphaned_closed_promise_resolve_callback(jerry_value_t promise) {
+    jerry_value_t result = jerry_undefined();
+    jerry_value_free(jerry_promise_resolve(promise, result));
+    jerry_value_free(result);
+    jerry_value_free(promise);
+}
+
+// Called from GC context - Jerryscript functions are forbidden here
 static void free_if_can(JsReadableStream* instance) {
     if(instance->async_iterator_status != ChildStatusRunning &&
        instance->readable_stream_status != ChildStatusRunning) {
-        resolve_closed_promise(instance, false);
+        if(instance->has_closed_promise) {
+            WITH_JS_RUNNER_APP(app, {
+                js_runner_orphan_object(
+                    app,
+                    instance->closed_promise,
+                    js_readable_stream_orphaned_closed_promise_resolve_callback);
+            });
+        }
+        if(instance->has_exit_defer) {
+            WITH_JS_RUNNER_APP(app, {
+                js_runner_cancel_defer(app, js_readable_stream_exit_callback, instance);
+            });
+        }
         furi_check(PromiseQueue_empty_p(instance->promise_queue));
         PromiseQueue_clear(instance->promise_queue);
 
@@ -122,6 +154,7 @@ static void free_if_can(JsReadableStream* instance) {
     }
 }
 
+// Called from GC context - Jerryscript functions are forbidden here
 static void readable_stream_free_cb(void* native_p, jerry_object_native_info_t* info_p) {
     UNUSED(info_p);
     JsReadableStream* instance = native_p;
@@ -260,13 +293,30 @@ static bool data_sink_callback(JsFetch* fetch, JsFetchDataEvent* event, void* ca
     }
 }
 
+static void js_readable_stream_orphaned_chunk_promise_resolve_callback(jerry_value_t object) {
+    jerry_value_t result = js_iterator_result(true, jerry_undefined());
+    js_check_and_free(jerry_promise_resolve(object, result));
+    jerry_value_free(object);
+    jerry_value_free(result);
+}
+
+static void js_readable_stream_orphan_everything(JsReadableStream* instance, JsRunnerApp* app) {
+    while(!PromiseQueue_empty_p(instance->promise_queue)) {
+        jerry_value_t promise;
+        PromiseQueue_pop_front(&promise, instance->promise_queue);
+
+        js_runner_orphan_object(
+            app, promise, js_readable_stream_orphaned_chunk_promise_resolve_callback);
+    }
+}
+
+// Called from GC context - Jerryscript functions are forbidden here
 static void async_iterator_free_cb(void* native_p, jerry_object_native_info_t* info_p) {
     UNUSED(info_p);
     JsReadableStream* instance = native_p;
 
     detach_sink(instance);
-    resolve_everything_with_done(instance, jerry_undefined());
-    js_run_jobs();
+    WITH_JS_RUNNER_APP(app, { js_readable_stream_orphan_everything(instance, app); });
     instance->async_iterator_status = ChildStatusDone;
     free_if_can(instance);
 }
@@ -298,6 +348,8 @@ static jerry_value_t async_iterator(
 
     instance->async_iterator_status = ChildStatusRunning;
 
+    js_readable_stream_register_exit_callback(instance);
+
     return iter;
 }
 
@@ -316,8 +368,6 @@ static jerry_value_t reader_closed(
         if(!instance->has_closed_promise) {
             instance->has_closed_promise = true;
             instance->closed_promise = jerry_promise();
-            // Workaround for a rare case when reader (and closed_promise) is not destroyed by GC
-            WITH_JS_RUNNER_APP(app, { js_runner_defer(app, free_closed_promise, instance); });
         }
 
         return jerry_value_copy(instance->closed_promise);
@@ -368,9 +418,12 @@ static jerry_value_t get_reader(
 
     instance->async_iterator_status = ChildStatusRunning;
 
+    js_readable_stream_register_exit_callback(instance);
+
     return reader;
 }
 
+// Called from GC context - Jerryscript functions are forbidden here
 static void detach_sink(JsReadableStream* instance) {
     if(instance->parent) {
         js_fetch_set_data_sink(instance->parent, NULL, NULL);

@@ -7,7 +7,8 @@
 #include <core/check.h>
 #include <core/log.h>
 
-#define LIGHT_SENSOR_DATA_THRESHOLD ((1.0f / LIGHT_SENSOR_LIGHT_LEVEL_MAX) / 2.0f)
+#define LIGHT_SENSOR_DATA_HYSTERESIS_RISE (0.15f)
+#define LIGHT_SENSOR_DATA_HYSTERESIS_FALL (0.35f)
 
 struct LightSensorData {
     float measurements[LIGHT_SENSOR_DATA_WINDOW_SIZE];
@@ -29,9 +30,11 @@ static void light_sensor_data_update_light_level(LightSensorData* instance) {
     const float b = -a * log_min;
 
     const float light_level_real = a * logf(state->lux.mean) + b;
-    const float light_level_delta = light_level_real - state->level.val;
+    const float light_level_rise = MIN(
+        state->level.val + 1.0f + LIGHT_SENSOR_DATA_HYSTERESIS_RISE, LIGHT_SENSOR_LIGHT_LEVEL_MAX);
+    const float light_level_fall = state->level.val - LIGHT_SENSOR_DATA_HYSTERESIS_FALL;
 
-    if(fabsf(light_level_delta) > LIGHT_SENSOR_DATA_THRESHOLD) {
+    if(light_level_real >= light_level_rise || light_level_real < light_level_fall) {
         state->level.val = floorf(light_level_real);
     }
 }

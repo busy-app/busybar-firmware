@@ -36,7 +36,7 @@
 import type { DropdownMenuItem } from '@nuxt/ui';
 
 const props = defineProps<{
-  items: DropdownMenuItem[];
+  items: DropdownMenuItem[] | DropdownMenuItem[][];
 }>();
 
 const open = defineModel<boolean>('open', { default: false });

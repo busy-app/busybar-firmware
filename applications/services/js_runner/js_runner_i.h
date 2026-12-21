@@ -76,15 +76,33 @@ void js_runner_handle_fatal_error(jerry_fatal_code_t code);
  * @return true if root path (and file operations) is available, false otherwise */
 bool js_runner_get_root_path(FuriString* path);
 
-void js_runner_add_fetch_thread(JsRunnerApp* app, JsFetch* fetch);
-void js_runner_del_fetch_thread(JsRunnerApp* app, JsFetch* fetch);
+void js_runner_add_fetch_op(JsRunnerApp* app, JsFetch* fetch);
+void js_runner_del_fetch_op(JsRunnerApp* app, JsFetch* fetch);
 
 const char* js_runner_app_get_id(const JsRunnerApp* app);
 
 void js_runner_heap_destructor(void* object, void* user_p);
+
+/** @brief Get Fetch instance associated with this app.
+ *
+ * @param app JS app instance.
+ * @return Fetch instance
+ */
+Fetch* js_runner_get_fetch(JsRunnerApp* app);
 
 /** @brief Defer execution of a callback until before jerry_cleanup. */
 void js_runner_defer(JsRunnerApp* app, JsRunnerDeferredCallback cb, void* context);
 
 /** @brief Cancel a deferred callback execution */
 void js_runner_cancel_defer(JsRunnerApp* app, JsRunnerDeferredCallback cb, void* context);
+
+/** @brief Keep an object owned by another garbage-collected object until after GC completes and then call a callback on it.
+ *
+ * @param[in] app JS app instance.
+ * @param[in] object the object to keep and eventually resolve.
+ * @param[in] callback callback to call on object.
+ */
+void js_runner_orphan_object(
+    JsRunnerApp* app,
+    jerry_value_t object,
+    JsRunnerOrphanedCallback callback);

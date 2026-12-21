@@ -17,7 +17,6 @@ libenv.AppendUnique(
     CPPDEFINES=[
         "JERRY_GLOBAL_HEAP_SIZE=8", # 8 KiB
         "JERRY_EXTERNAL_CONTEXT=1",
-        # "JERRY_NUMBER_TYPE_FLOAT64=0",
         "JERRY_UNICODE_CASE_CONVERSION=0",
         "JERRY_BUILTIN_ANNEXB=0",
         "JERRY_BUILTIN_ARRAY=1",
@@ -62,6 +61,9 @@ libenv.AppendUnique(
         "-Wno-attributes",
     ],
 )
+
+if not env.get("JS_DEBUG", False):
+    libenv.AppendUnique(CPPDEFINES=["JERRY_NDEBUG"])
 
 sources = [
     libenv.Glob(JERRYSCRIPT_DIR + "/*.c", source=True),
