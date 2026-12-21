@@ -8,15 +8,15 @@
 
 #define WEB_ROOT APP_ASSETS_PATH("www/")
 
-#define HEADER_CORS_ORIGIN        "Access-Control-Allow-Origin: *\r\n"
-#define HEADER_CORS_METHODS       "Access-Control-Allow-Methods: GET, POST, PUT, DELETE\r\n"
-#define HEADER_CORS_HEADERS       "Access-Control-Allow-Headers: *\r\n"
-#define HEADER_CORS               HEADER_CORS_ORIGIN HEADER_CORS_HEADERS
-#define HEADER_CONTENT_TYPE_JSON  "Content-Type: application/json\r\n"
-#define HEADER_CONTENT_TYPE_IMAGE "Content-Type: image/bmp\r\n"
+#define HEADER_CORS_ORIGIN       "Access-Control-Allow-Origin: *\r\n"
+#define HEADER_CORS_METHODS      "Access-Control-Allow-Methods: GET, POST, PUT, DELETE\r\n"
+#define HEADER_CORS_HEADERS      "Access-Control-Allow-Headers: *\r\n"
+#define HEADER_CORS              HEADER_CORS_ORIGIN HEADER_CORS_HEADERS
+#define HEADER_CONTENT_TYPE_JSON "Content-Type: application/json\r\n"
+#define HEADER_CONTENT_TYPE_TEXT "Content-Type: text/plain\r\n"
 
-#define DEFAULT_JSON_HEADERS  HEADER_CORS HEADER_CONTENT_TYPE_JSON
-#define DEFAULT_IMAGE_HEADERS HEADER_CORS HEADER_CONTENT_TYPE_IMAGE
+#define DEFAULT_JSON_HEADERS HEADER_CORS HEADER_CONTENT_TYPE_JSON
+#define DEFAULT_TEXT_HEADERS HEADER_CORS HEADER_CONTENT_TYPE_TEXT
 
 #define RESPONSE_BODY_OK "{\"result\":\"OK\"}\n"
 
@@ -26,8 +26,8 @@
 #define _MG_JSON_RESULT(conn, code, body, ...) \
     mg_http_reply(conn, code, DEFAULT_JSON_HEADERS, body, ##__VA_ARGS__)
 
-#define MG_REPLY_IMAGE(conn, image, size) \
-    mg_http_reply(conn, 200, DEFAULT_IMAGE_HEADERS, "%M", mg_print_base64, size, image)
+#define MG_REPLY_BASE64(conn, data, size) \
+    mg_http_reply(conn, 200, DEFAULT_TEXT_HEADERS, "%M", mg_print_base64, size, data)
 
 #define MG_REPLY_OPTIONS(conn)                 _MG_OPTIONS_RESULT(conn, 200)
 #define MG_REPLY_OK(conn)                      _MG_JSON_RESULT(conn, 200, RESPONSE_BODY_OK)
