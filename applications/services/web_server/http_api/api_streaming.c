@@ -44,7 +44,7 @@ bool http_api_streaming_single_frame_callback(
         });
         furi_record_close(RECORD_GUI);
 
-        MG_REPLY_IMAGE(conn, frame, frame_size);
+        MG_REPLY_BASE64(conn, frame, frame_size);
         free(frame);
     } else
         MG_REPLY_ERROR(conn, 400, "Wrong display");
