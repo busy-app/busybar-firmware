@@ -24,6 +24,9 @@
 
 #define AUDIO_VOLUME_DEFAULT (AUDIO_OUTPUT_VOLUME_MAX)
 
+// More than the output buffer, to survive Storage stalls right after the start
+#define AUDIO_PRIMING_SAMPLES (3 * AUDIO_OUTPUT_BUFFER_DEPTH)
+
 #define AUDIO_AMPLIFIER_WARMUP_MS   (100)
 #define AUDIO_AMPLIFIER_COOLDOWN_MS (3000)
 

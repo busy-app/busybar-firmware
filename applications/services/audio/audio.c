@@ -291,7 +291,7 @@ static Audio* audio_alloc(void) {
         instance->event_loop, audio_cooldown_timer_callback, FuriEventLoopTimerTypeOnce, instance);
 
     instance->decoder = audio_decoder_alloc(
-        instance->event_loop, AUDIO_OUTPUT_BUFFER_DEPTH, audio_on_decoder_ready_callback, instance);
+        instance->event_loop, AUDIO_PRIMING_SAMPLES, audio_on_decoder_ready_callback, instance);
 
     audio_load_settings(instance);
 
