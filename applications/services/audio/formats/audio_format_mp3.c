@@ -27,6 +27,7 @@
 #define AUDIO_FORMAT_MP3_APE_ID              "APETAGEX"
 #define AUDIO_FORMAT_MP3_APE_ID_SIZE         (8)
 #define AUDIO_FORMAT_MP3_APE_FLAG_HAS_HEADER (1UL << 31)
+#define AUDIO_FORMAT_MP3_APE_FLAG_IS_HEADER  (1UL << 29)
 
 #define AUDIO_FORMAT_MP3_INFO_ID_CBR        "Info"
 #define AUDIO_FORMAT_MP3_INFO_ID_VBR        "Xing"
@@ -141,6 +142,46 @@ static uint32_t audio_format_mp3_get_trailing_tags_size(
     return tags_size;
 }
 
+/* The tag must end at the end of the data, or right before an ID3v1 tag. */
+static bool
+    audio_format_mp3_is_ape_header(const uint8_t* data, uint32_t data_offset, uint32_t audio_size) {
+    bool is_header = false;
+
+    if(memcmp(data, AUDIO_FORMAT_MP3_APE_ID, AUDIO_FORMAT_MP3_APE_ID_SIZE) == 0) {
+        AudioFormatMp3ApeFooter header;
+        memcpy(&header, data, sizeof(header));
+
+        const uint64_t tag_end = (uint64_t)data_offset + sizeof(header) + header.size;
+
+        is_header = (header.flags & AUDIO_FORMAT_MP3_APE_FLAG_IS_HEADER) &&
+                    header.size >= sizeof(header) &&
+                    (tag_end == audio_size || tag_end + AUDIO_FORMAT_MP3_ID3V1_SIZE == audio_size);
+    }
+
+    return is_header;
+}
+
+/* Returns the input offset of a leading APE tag header, or the input size if there is none. */
+static size_t audio_format_mp3_find_ape_header(const AudioFormatMp3* instance) {
+    const uint32_t read_offset =
+        instance->audio_size - instance->remaining_size - instance->trailer_size;
+    const uint32_t input_start_offset = read_offset - instance->input_size;
+
+    size_t header_input_offset = instance->input_size;
+
+    for(size_t i = instance->input_offset;
+        i + sizeof(AudioFormatMp3ApeFooter) <= instance->input_size;
+        i++) {
+        if(audio_format_mp3_is_ape_header(
+               &instance->input[i], input_start_offset + i, instance->audio_size)) {
+            header_input_offset = i;
+            break;
+        }
+    }
+
+    return header_input_offset;
+}
+
 /* The last bytes of the data are read separately as they may contain trailing tags. */
 static bool audio_format_mp3_skip_id3v2(AudioFormatMp3* instance) {
     const uint32_t source_size = audio_source_get_size(instance->source);
@@ -200,6 +241,16 @@ static void audio_format_mp3_read_input(AudioFormatMp3* instance) {
     }
 
     instance->input_size += read_size;
+
+    /* A tag that does not fit into the trailer would reach the decoder before its footer is read.
+     * Most tags also have a header, which is found before the decoder gets to it. */
+    const size_t ape_header_offset = audio_format_mp3_find_ape_header(instance);
+
+    if(ape_header_offset < instance->input_size) {
+        instance->input_size = ape_header_offset;
+        instance->remaining_size = 0;
+        instance->trailer_size = 0;
+    }
 }
 
 /* Tags must not reach the decoder: as no valid frame header follows the last frame, it would be
