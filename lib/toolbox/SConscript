@@ -50,6 +50,7 @@ sources = [
     "path.c",
     "profiler.c",
     "property.c",
+    "raster.c",
     "rle_encode.c",
     "semver.c",
     "sha256_calc.c",

@@ -1,0 +1,219 @@
+/**
+ * @file raster.h
+ * @brief Pixel buffer with basic drawing primitives.
+ *
+ * A Raster owns a block of pixels in one of the supported formats and draws opaque
+ * primitives into it: pixels, filled and stroked rectangles, and lines. Every primitive
+ * is clipped to the raster bounds, so any coordinates within the documented range are
+ * valid, including those that lie entirely outside of the raster.
+ *
+ * Coordinates address pixels: (0, 0) is the top left pixel, x grows to the right and
+ * y grows downwards. Rectangles cover the pixels from (x, y) inclusive to
+ * (x + width, y + height) exclusive. A negative width or height extends the
+ * rectangle to the left or upwards, respectively.
+ *
+ * Colours are given as Color values. The alpha component is ignored: every primitive
+ * overwrites the pixels it covers. Greyscale formats convert colours with color_rgb_to_l8().
+ *
+ * The pixel data is stored row by row without padding. A Raster is not thread-safe.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <toolbox/color.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** Largest absolute value of a coordinate, width or height passed to the drawing functions. */
+#define RASTER_COORDINATE_MAX (1L << 29)
+
+/** Largest raster width or height in pixels. */
+#define RASTER_SIZE_MAX (4096U)
+
+/** Raster opaque structure. */
+typedef struct Raster Raster;
+
+/** Pixel format of the raster data. */
+typedef enum {
+    RasterFormatL8, /**< 1 byte per pixel: luma. */
+    RasterFormatBGR888, /**< 3 bytes per pixel: B, G, R. */
+    RasterFormatMax, /**< Special value, equal to the number of formats. */
+} RasterFormat;
+
+/**
+ * @brief Calculate how many bytes raster_alloc() will allocate.
+ *
+ * Use it to check that enough memory is available before allocating a raster.
+ *
+ * @param[in] format pixel format of the raster
+ * @param[in] width raster width in pixels, from 1 to RASTER_SIZE_MAX
+ * @param[in] height raster height in pixels, from 1 to RASTER_SIZE_MAX
+ * @returns total allocation size in bytes, including the pixel data
+ */
+size_t raster_get_alloc_size(RasterFormat format, size_t width, size_t height);
+
+/**
+ * @brief Create a new Raster instance.
+ *
+ * All pixels are initially black.
+ *
+ * @param[in] format pixel format of the raster
+ * @param[in] width raster width in pixels, from 1 to RASTER_SIZE_MAX
+ * @param[in] height raster height in pixels, from 1 to RASTER_SIZE_MAX
+ * @returns pointer to the newly created Raster instance, to be freed with raster_free()
+ */
+Raster* raster_alloc(RasterFormat format, size_t width, size_t height);
+
+/**
+ * @brief Delete a Raster instance.
+ *
+ * @param[in,out] instance pointer to the Raster instance to be deleted
+ */
+void raster_free(Raster* instance);
+
+/**
+ * @brief Get the pixel format of a Raster instance.
+ *
+ * @param[in] instance pointer to the Raster instance to be queried
+ * @returns pixel format
+ */
+RasterFormat raster_get_format(const Raster* instance);
+
+/**
+ * @brief Get the width of a Raster instance.
+ *
+ * @param[in] instance pointer to the Raster instance to be queried
+ * @returns width in pixels
+ */
+size_t raster_get_width(const Raster* instance);
+
+/**
+ * @brief Get the height of a Raster instance.
+ *
+ * @param[in] instance pointer to the Raster instance to be queried
+ * @returns height in pixels
+ */
+size_t raster_get_height(const Raster* instance);
+
+/**
+ * @brief Get the pixel data of a Raster instance.
+ *
+ * @param[in] instance pointer to the Raster instance to be queried
+ * @returns pointer to the pixel data, valid until the instance is freed
+ */
+const uint8_t* raster_get_data(const Raster* instance);
+
+/**
+ * @brief Get the pixel data size of a Raster instance.
+ *
+ * @param[in] instance pointer to the Raster instance to be queried
+ * @returns pixel data size in bytes
+ */
+size_t raster_get_data_size(const Raster* instance);
+
+/**
+ * @brief Copy all pixels from another Raster instance.
+ *
+ * @param[in,out] instance pointer to the Raster instance to be modified
+ * @param[in] source pointer to the Raster instance to copy from, must have the same format and size
+ */
+void raster_copy(Raster* instance, const Raster* source);
+
+/**
+ * @brief Fill the whole raster with a colour.
+ *
+ * @param[in,out] instance pointer to the Raster instance to be modified
+ * @param[in] color fill colour
+ */
+void raster_fill(Raster* instance, Color color);
+
+/**
+ * @brief Set the colour of a single pixel.
+ *
+ * @param[in,out] instance pointer to the Raster instance to be modified
+ * @param[in] x pixel column
+ * @param[in] y pixel row
+ * @param[in] color pixel colour
+ */
+void raster_set_pixel(Raster* instance, int32_t x, int32_t y, Color color);
+
+/**
+ * @brief Fill a rectangle with a colour.
+ *
+ * @param[in,out] instance pointer to the Raster instance to be modified
+ * @param[in] x column of the rectangle origin
+ * @param[in] y row of the rectangle origin
+ * @param[in] width rectangle width in pixels, negative to extend to the left
+ * @param[in] height rectangle height in pixels, negative to extend upwards
+ * @param[in] color fill colour
+ */
+void raster_fill_rect(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    Color color);
+
+/**
+ * @brief Draw a 1 pixel wide outline of a rectangle.
+ *
+ * The outline consists of the outermost pixels of the area that raster_fill_rect()
+ * would fill with the same arguments.
+ *
+ * @param[in,out] instance pointer to the Raster instance to be modified
+ * @param[in] x column of the rectangle origin
+ * @param[in] y row of the rectangle origin
+ * @param[in] width rectangle width in pixels, negative to extend to the left
+ * @param[in] height rectangle height in pixels, negative to extend upwards
+ * @param[in] color outline colour
+ */
+void raster_stroke_rect(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    Color color);
+
+/**
+ * @brief Draw a 1 pixel wide line, including both end points.
+ *
+ * The line has one pixel per column (or per row, if it is steeper than 45 degrees):
+ * the pixel nearest to the exact line, with halfway cases rounded away from the start point.
+ * Clipping does not change which pixels are drawn inside the raster.
+ *
+ * @param[in,out] instance pointer to the Raster instance to be modified
+ * @param[in] x0 column of the start point
+ * @param[in] y0 row of the start point
+ * @param[in] x1 column of the end point
+ * @param[in] y1 row of the end point
+ * @param[in] color line colour
+ */
+void raster_draw_line(Raster* instance, int32_t x0, int32_t y0, int32_t x1, int32_t y1, Color color);
+
+/**
+ * @brief Check whether a rectangle covers every pixel of the raster.
+ *
+ * @param[in] instance pointer to the Raster instance to be queried
+ * @param[in] x column of the rectangle origin
+ * @param[in] y row of the rectangle origin
+ * @param[in] width rectangle width in pixels, negative to extend to the left
+ * @param[in] height rectangle height in pixels, negative to extend upwards
+ * @returns @c true if raster_fill_rect() with the same arguments overwrites the whole raster
+ */
+bool raster_is_covered_by_rect(
+    const Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height);
+
+#ifdef __cplusplus
+}
+#endif
