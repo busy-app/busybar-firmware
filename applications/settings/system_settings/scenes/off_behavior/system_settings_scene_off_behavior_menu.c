@@ -35,8 +35,8 @@ typedef struct {
 } SystemSettingsSceneOffBehaviorMenu;
 
 static const char* sleep_mode_names[] = {
-    [LowPowerModeSleepAfterHoldoff] = "Turn off",
-    [LowPowerModeDisabled] = "Standby",
+    [LowPowerModeSleepAfterHoldoff] = "Power off",
+    [LowPowerModeDisabled] = "Screen off",
 };
 
 static void system_settings_scene_off_behavior_menu_filter_items(
@@ -103,7 +103,7 @@ static void system_settings_scene_off_behavior_menu_fill_smenu(
 
     container->delay = smenu_item_editable_timebox_alloc(
         (Widget*)container->list, min_minutes, DELAY_MAX_MINUTES, DELAY_STEP_MINUTES);
-    smenu_item_editable_set_primary_text(container->delay, "Turn off in");
+    smenu_item_editable_set_primary_text(container->delay, "Power off in");
     smenu_item_editable_set_value(container->delay, MS_TO_MIN(data->settings.holdoff_duration));
     if(do_set_callbacks) {
         smenu_item_set_callback(

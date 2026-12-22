@@ -136,7 +136,7 @@ static void audio_events_callback(const void* message, void* context) {
     AudioEvent* event = (AudioEvent*)message;
     StatusBar* instance = context;
 
-    if(event->type == AudioEventVolumeUpdate) {
+    if(event->type == AudioEventTypeVolumeUpdate) {
         furi_event_loop_set_custom_event(instance->event_loop, StatusBarUpdateEventAudioVolume);
     }
 }
