@@ -1,7 +1,12 @@
 import { defineStore } from 'pinia';
-import type { ChargingSettings, SleepSettings } from '@busy-app/busy-lib';
+import type { PowerChargingParams, SleepSettings } from '@busy-app/busy-lib';
 
 export type SleepMode = NonNullable<SleepSettings['sleep']>;
+
+export interface ChargingSettings {
+  charge_limit: 'full' | 'limited' | 'debug';
+  charge_limit_percent?: number;
+}
 
 export const usePowerStore = defineStore('power', () => {
   const deviceStore = useDeviceStore();
@@ -32,7 +37,7 @@ export const usePowerStore = defineStore('power', () => {
 
   async function fetchChargingSettings () {
     try {
-      chargingSettings.value = await deviceStore.busyBar.powerChargingGet();
+      chargingSettings.value = await deviceStore.busyBar.powerChargingGet() as unknown as ChargingSettings;
     } catch (error) {
       await handleHTTPError(error, 'Couldn\'t get charging settings', true);
     }
@@ -40,7 +45,7 @@ export const usePowerStore = defineStore('power', () => {
 
   async function setChargingSettings (settings: ChargingSettings) {
     try {
-      await deviceStore.busyBar.powerChargingSet(settings);
+      await deviceStore.busyBar.powerChargingSet(settings as unknown as PowerChargingParams);
       chargingSettings.value = settings;
 
       return true;

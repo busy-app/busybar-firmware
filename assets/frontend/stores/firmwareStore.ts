@@ -267,7 +267,7 @@ export const useFirmwareStore = defineStore('firmware', () => {
   }
 
   async function isNewFirmwareInstalled () {
-    const firmware = await deviceStore.busyBar.SystemStatusFirmwareGet();
+    const firmware = await deviceStore.busyBar.systemStatusFirmwareGet();
 
     return getFirmwareFingerprint(firmware) !== autoUpdate.value.firmwareBeforeUpdate;
   }
@@ -371,7 +371,7 @@ export const useFirmwareStore = defineStore('firmware', () => {
 
       isStatusRequestPending = true;
       try {
-        const status = await deviceStore.busyBar.UpdateStatusGet();
+        const status = await deviceStore.busyBar.updateStatusGet();
         if (autoUpdate.value.progressPollingInterval !== pollingInterval) {
           return;
         }
@@ -418,7 +418,7 @@ export const useFirmwareStore = defineStore('firmware', () => {
     autoUpdate.value.stage = UpdateStage.LOADING;
 
     try {
-      const firmware = await deviceStore.busyBar.SystemStatusFirmwareGet();
+      const firmware = await deviceStore.busyBar.systemStatusFirmwareGet();
       autoUpdate.value.firmwareBeforeUpdate = getFirmwareFingerprint(firmware);
 
       await requestAutoUpdateInstallation();

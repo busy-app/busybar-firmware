@@ -19,7 +19,6 @@
 
 <script setup lang="ts">
 const CHARGE_LIMIT_ENABLED_PERCENT = 80;
-const CHARGE_LIMIT_DISABLED_PERCENT = 100;
 
 const powerStore = usePowerStore();
 
@@ -28,13 +27,13 @@ const saving = ref(false);
 const isEnabled = computed(() => {
   const chargeLimit = powerStore.chargingSettings?.charge_limit;
 
-  return chargeLimit !== undefined && chargeLimit < CHARGE_LIMIT_DISABLED_PERCENT;
+  return chargeLimit !== undefined && chargeLimit !== 'full';
 });
 
 async function setEnabled (value: boolean) {
   saving.value = true;
   await powerStore.setChargingSettings({
-    charge_limit: value ? CHARGE_LIMIT_ENABLED_PERCENT : CHARGE_LIMIT_DISABLED_PERCENT
+    charge_limit: value ? 'limited' : 'full'
   });
   saving.value = false;
 }

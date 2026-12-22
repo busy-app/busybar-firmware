@@ -63,6 +63,7 @@ const MS_IN_MINUTE = 60_000;
 const DELAY_MIN_MINUTES = 5;
 const DELAY_MAX_MINUTES = 4 * 60;
 const DELAY_STEP_MINUTES = 5;
+const DELAY_DEFAULT_MS = 30 * MS_IN_MINUTE;
 
 const MODE_ITEMS: SelectItem<SleepMode>[] = [
   { label: 'Screen off', value: 'never' },
@@ -128,7 +129,10 @@ async function saveSleepSettings (patch: Partial<NonNullable<typeof powerStore.s
 }
 
 async function setMode (sleep: SleepMode) {
-  await saveSleepSettings({ sleep });
+  await saveSleepSettings({
+    sleep,
+    sleep_holdoff: powerStore.sleepSettings?.sleep_holdoff ?? DELAY_DEFAULT_MS
+  });
 }
 
 async function setDelay (sleepHoldoff: number) {
