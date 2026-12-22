@@ -2,6 +2,7 @@
 #include "js_fetch.h"
 #include "js_interval.h"
 #include "js_input.h"
+#include "js_display.h"
 #include "js_console.h"
 #include "js_local_storage.h"
 #include "js_url.h"
@@ -97,7 +98,8 @@ static bool has_active_input(JsRunnerAppInput* input) {
 
 static bool app_has_background_tasks(JsRunnerApp* app) {
     return !app->script_evaluation_done || has_active_interval(&app->interval) ||
-           has_active_fetch(&app->fetch) || has_active_input(&app->input);
+           has_active_fetch(&app->fetch) || has_active_input(&app->input) ||
+           js_runner_app_display_has_surfaces(&app->display);
 }
 
 static void js_runner_notify(JsRunnerApp* app, JsRunnerEventType event_type, JsRunnerError error) {
@@ -284,6 +286,7 @@ static void js_runner_app_init(JsRunnerApp* app, const AppThreadParams* params) 
     js_runner_app_interval_init(&app->interval);
     js_runner_app_fetch_init(&app->fetch);
     js_runner_app_input_init(&app->input);
+    js_runner_app_display_init(&app->display);
     furi_event_loop_subscribe_message_queue(
         app->event_loop,
         app->fetch.event_queue,
@@ -305,6 +308,7 @@ static void js_runner_app_deinit(JsRunnerApp* app) {
     furi_event_loop_unsubscribe(app->event_loop, app->fetch.event_queue);
     furi_event_loop_free(app->event_loop);
     js_runner_app_input_deinit(&app->input);
+    js_runner_app_display_deinit(&app->display);
     if(app->root_path) {
         furi_string_free(app->root_path);
     }
@@ -446,6 +450,7 @@ static int32_t app_thread_callback(void* context) {
 
     js_setup_console(&app.console);
     js_setup_input_methods();
+    js_setup_display();
     js_setup_interval_methods();
     js_setup_url();
     js_setup_headers();
@@ -898,6 +903,7 @@ static void app_terminate_from_app_thread(JsRunnerApp* app) {
     abort_inputs(app);
     abort_fetches(&app->fetch);
     abort_intervals(app);
+    js_runner_app_display_abort(&app->display);
 }
 
 static void app_terminate_from_another_thread(JsRunnerApp* app) {

@@ -50,6 +50,13 @@ typedef struct JsRunnerAppInput {
     FuriMessageQueue* input_queue;
 } JsRunnerAppInput;
 
+typedef struct JsDisplaySurfaceObject JsDisplaySurfaceObject;
+
+typedef struct JsRunnerAppDisplay {
+    Gui* gui;
+    JsDisplaySurfaceObject* surface_objects[GuiDisplayIdMax];
+} JsRunnerAppDisplay;
+
 typedef struct JsFetch JsFetch;
 ARRAY_DEF(FetchArray, JsFetch*, M_PTR_OPLIST);
 typedef struct JsRunnerAppFetch {
@@ -130,6 +137,7 @@ typedef struct JsRunnerApp {
     JsRunnerAppInterval interval;
     JsRunnerAppFetch fetch;
     JsRunnerAppInput input;
+    JsRunnerAppDisplay display;
 
     OrphanedList_t orphaned;
     DeferredList_t deferred;
