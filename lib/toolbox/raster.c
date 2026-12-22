@@ -1,9 +1,11 @@
 #include "raster.h"
 
 #include <furi.h>
+#include <limits.h>
 #include <string.h>
 
-#define RASTER_PIXEL_SIZE_MAX (3U)
+#define RASTER_PIXEL_SIZE_MAX    (3U)
+#define RASTER_BGR888_PIXEL_SIZE (3U)
 
 typedef struct {
     uint8_t bytes[RASTER_PIXEL_SIZE_MAX];
@@ -11,11 +13,13 @@ typedef struct {
 
 typedef void (*RasterEncodeHandler)(Color color, RasterPixel* out_pixel);
 typedef void (*RasterFillSpanHandler)(uint8_t* data, size_t pixels_count, const RasterPixel* pixel);
+typedef void (*RasterPutSpanHandler)(uint8_t* data, size_t pixels_count, const uint32_t* colors);
 
 typedef struct {
     size_t pixel_size;
     RasterEncodeHandler encode;
     RasterFillSpanHandler fill_span;
+    RasterPutSpanHandler put_span;
 } RasterFormatDescriptor;
 
 typedef struct {
@@ -69,18 +73,49 @@ static void
     }
 }
 
+static Color raster_color_from_hex(uint32_t hex) {
+    const Color color = {
+        .b = hex & UINT8_MAX,
+        .g = (hex >> CHAR_BIT) & UINT8_MAX,
+        .r = (hex >> (2 * CHAR_BIT)) & UINT8_MAX,
+        .a = UINT8_MAX,
+    };
+
+    return color;
+}
+
+static void
+    raster_l8_put_span_handler(uint8_t* data, size_t pixels_count, const uint32_t* colors) {
+    for(size_t i = 0; i < pixels_count; ++i) {
+        data[i] = color_rgb_to_l8(raster_color_from_hex(colors[i]));
+    }
+}
+
+static void
+    raster_bgr888_put_span_handler(uint8_t* data, size_t pixels_count, const uint32_t* colors) {
+    for(size_t i = 0; i < pixels_count; ++i) {
+        const Color color = raster_color_from_hex(colors[i]);
+        data[0] = color.b;
+        data[1] = color.g;
+        data[2] = color.r;
+        data += RASTER_BGR888_PIXEL_SIZE;
+    }
+}
+
 static const RasterFormatDescriptor raster_formats[] = {
     [RasterFormatL8] =
         {
             .pixel_size = 1,
             .encode = raster_l8_encode_handler,
             .fill_span = raster_l8_fill_span_handler,
+            .put_span = raster_l8_put_span_handler,
         },
     [RasterFormatBGR888] =
         {
-            .pixel_size = 3,
+            .pixel_size = RASTER_BGR888_PIXEL_SIZE,
             .encode = raster_bgr888_encode_handler,
             .fill_span = raster_bgr888_fill_span_handler,
+            .put_span = raster_bgr888_put_span_handler,
         },
 };
 
@@ -363,6 +398,43 @@ void raster_draw_line(
     const RasterPixel pixel = raster_encode(instance, color);
     const RasterLine line = raster_line_from_points(instance, x0, y0, x1, y1);
     raster_draw_line_steps(instance, &line, &pixel);
+}
+
+void raster_put_pixels(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    const uint32_t* colors,
+    size_t stride) {
+    furi_check(instance);
+    raster_check_coordinate(x);
+    raster_check_coordinate(y);
+    furi_check((width >= 0) && (width <= RASTER_COORDINATE_MAX));
+    furi_check((height >= 0) && (height <= RASTER_COORDINATE_MAX));
+    furi_check(stride >= (size_t)width);
+
+    const RasterBox clipped = {
+        .left = MAX(x, 0),
+        .top = MAX(y, 0),
+        .right = MIN(x + width, (int32_t)instance->width),
+        .bottom = MIN(y + height, (int32_t)instance->height),
+    };
+
+    if(!raster_box_is_empty(&clipped)) {
+        furi_check(colors);
+
+        const RasterPutSpanHandler put_span = raster_formats[instance->format].put_span;
+        const size_t span_length = clipped.right - clipped.left;
+
+        for(int32_t row = clipped.top; row < clipped.bottom; ++row) {
+            const uint32_t* row_colors =
+                colors + (size_t)(row - y) * stride + (size_t)(clipped.left - x);
+            put_span(
+                raster_get_pixel_address(instance, clipped.left, row), span_length, row_colors);
+        }
+    }
 }
 
 bool raster_is_covered_by_rect(

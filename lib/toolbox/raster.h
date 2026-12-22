@@ -12,8 +12,9 @@
  * (x + width, y + height) exclusive. A negative width or height extends the
  * rectangle to the left or upwards, respectively.
  *
- * Colours are given as Color values. The alpha component is ignored: every primitive
- * overwrites the pixels it covers. Greyscale formats convert colours with color_rgb_to_l8().
+ * Colours are given as Color values, or as 0xRRGGBB numbers for blocks of pixels. The alpha
+ * component, or the highest byte of a number, is ignored: every primitive overwrites the
+ * pixels it covers. Greyscale formats convert colours with color_rgb_to_l8().
  *
  * The pixel data is stored row by row without padding. A Raster is not thread-safe.
  */
@@ -196,6 +197,32 @@ void raster_stroke_rect(
  * @param[in] color line colour
  */
 void raster_draw_line(Raster* instance, int32_t x0, int32_t y0, int32_t x1, int32_t y1, Color color);
+
+/**
+ * @brief Draw a block of pixels from an array of colours.
+ *
+ * The block is @p width pixels wide and @p height pixels high, and its top left pixel lands
+ * on (x, y). The colours are read row by row: row r of the block starts at
+ * @p colors[r * stride]. The parts of the block outside of the raster are skipped.
+ *
+ * @param[in,out] instance pointer to the Raster instance to be modified
+ * @param[in] x column of the top left pixel of the block
+ * @param[in] y row of the top left pixel of the block
+ * @param[in] width block width in pixels, from 0 to RASTER_COORDINATE_MAX
+ * @param[in] height block height in pixels, from 0 to RASTER_COORDINATE_MAX
+ * @param[in] colors pointer to the colours in the 0xRRGGBB format, at least
+ *            (height - 1) * stride + width of them (can be @c NULL if the block is empty)
+ * @param[in] stride number of colours from the start of one row to the start of the next,
+ *            at least @p width
+ */
+void raster_put_pixels(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    const uint32_t* colors,
+    size_t stride);
 
 /**
  * @brief Check whether a rectangle covers every pixel of the raster.
