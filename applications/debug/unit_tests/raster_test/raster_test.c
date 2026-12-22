@@ -1,0 +1,543 @@
+#include "../unit_tests.h"
+#include <toolbox/raster.h>
+
+#define RASTER_TEST_WHITE (0xFFFFFFUL)
+#define RASTER_TEST_BLACK (0x000000UL)
+
+#define RASTER_TEST_PIXEL_SET   '#'
+#define RASTER_TEST_PIXEL_CLEAR '.'
+
+#define RASTER_TEST_CLIP_WINDOW_X    (16)
+#define RASTER_TEST_CLIP_WINDOW_Y    (12)
+#define RASTER_TEST_CLIP_WINDOW_SIZE (16U)
+#define RASTER_TEST_CLIP_BIG_SIZE    (48U)
+
+typedef struct {
+    int32_t x0;
+    int32_t y0;
+    int32_t x1;
+    int32_t y1;
+} RasterTestLine;
+
+static const Color raster_test_white = COLOR_MAKE_HEX(RASTER_TEST_WHITE);
+static const Color raster_test_black = COLOR_MAKE_HEX(RASTER_TEST_BLACK);
+
+// Compares an L8 raster to rows of RASTER_TEST_PIXEL_SET (white) and RASTER_TEST_PIXEL_CLEAR (black)
+static bool raster_test_matches(const Raster* raster, const char* pattern) {
+    const uint8_t* data = raster_get_data(raster);
+    const size_t data_size = raster_get_data_size(raster);
+
+    bool is_equal = (strlen(pattern) == data_size);
+
+    for(size_t i = 0; (i < data_size) && is_equal; ++i) {
+        const uint8_t expected = (pattern[i] == RASTER_TEST_PIXEL_SET) ? UINT8_MAX : 0;
+        is_equal = (data[i] == expected);
+    }
+
+    return is_equal;
+}
+
+static bool raster_test_window_matches(const Raster* big, const Raster* window) {
+    const uint8_t* big_data = raster_get_data(big);
+    const uint8_t* window_data = raster_get_data(window);
+    const size_t big_width = raster_get_width(big);
+    const size_t window_width = raster_get_width(window);
+
+    bool is_equal = true;
+
+    for(size_t y = 0; (y < raster_get_height(window)) && is_equal; ++y) {
+        const uint8_t* big_row =
+            big_data + (y + RASTER_TEST_CLIP_WINDOW_Y) * big_width + RASTER_TEST_CLIP_WINDOW_X;
+        is_equal = (memcmp(big_row, window_data + y * window_width, window_width) == 0);
+    }
+
+    return is_equal;
+}
+
+// Converts rows of RASTER_TEST_PIXEL_SET (white) and RASTER_TEST_PIXEL_CLEAR (black) to colours
+static void raster_test_colors_from_pattern(const char* pattern, uint32_t* out_colors) {
+    for(size_t i = 0; pattern[i] != '\0'; ++i) {
+        out_colors[i] = (pattern[i] == RASTER_TEST_PIXEL_SET) ? RASTER_TEST_WHITE :
+                                                                RASTER_TEST_BLACK;
+    }
+}
+
+MU_TEST(raster_alloc_black) {
+    Raster* raster = raster_alloc(RasterFormatBGR888, 4, 3);
+
+    mu_assert_int_eq(RasterFormatBGR888, raster_get_format(raster));
+    mu_assert_int_eq(4, raster_get_width(raster));
+    mu_assert_int_eq(3, raster_get_height(raster));
+    mu_assert_int_eq(4 * 3 * 3, raster_get_data_size(raster));
+
+    const uint8_t zeros[4 * 3 * 3] = {0};
+    mu_assert_mem_eq(zeros, raster_get_data(raster), sizeof(zeros));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_bgr888_byte_order) {
+    Raster* raster = raster_alloc(RasterFormatBGR888, 2, 1);
+    const Color color = COLOR_MAKE_HEX(0x123456);
+
+    raster_fill(raster, color);
+
+    const uint8_t expected[] = {0x56, 0x34, 0x12, 0x56, 0x34, 0x12};
+    mu_assert_mem_eq(expected, raster_get_data(raster), sizeof(expected));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_l8_uses_luma) {
+    Raster* raster = raster_alloc(RasterFormatL8, 3, 1);
+    const Color red = COLOR_MAKE_HEX(0xFF0000);
+    const Color green = COLOR_MAKE_HEX(0x00FF00);
+    const Color blue = COLOR_MAKE_HEX(0x0000FF);
+
+    raster_set_pixel(raster, 0, 0, red);
+    raster_set_pixel(raster, 1, 0, green);
+    raster_set_pixel(raster, 2, 0, blue);
+
+    const uint8_t expected[] = {
+        color_rgb_to_l8(red),
+        color_rgb_to_l8(green),
+        color_rgb_to_l8(blue),
+    };
+    mu_assert_mem_eq(expected, raster_get_data(raster), sizeof(expected));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_alpha_ignored) {
+    Raster* raster = raster_alloc(RasterFormatL8, 1, 1);
+    const Color transparent_white = COLOR_MAKE_HEXA(0xFFFFFF00);
+
+    raster_fill(raster, transparent_white);
+
+    mu_check(raster_test_matches(raster, "#"));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_set_pixel_clipped) {
+    Raster* raster = raster_alloc(RasterFormatL8, 3, 2);
+
+    raster_set_pixel(raster, -1, 0, raster_test_white);
+    raster_set_pixel(raster, 3, 0, raster_test_white);
+    raster_set_pixel(raster, 0, 2, raster_test_white);
+    raster_set_pixel(raster, RASTER_COORDINATE_MAX, -RASTER_COORDINATE_MAX, raster_test_white);
+    raster_set_pixel(raster, 2, 1, raster_test_white);
+
+    mu_check(raster_test_matches(
+        raster,
+        "..."
+        "..#"));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_fill_rect_clipped) {
+    Raster* raster = raster_alloc(RasterFormatL8, 5, 4);
+
+    raster_fill_rect(raster, -2, -1, 4, 3, raster_test_white);
+    raster_fill_rect(raster, 4, 3, 10, 10, raster_test_white);
+
+    mu_check(raster_test_matches(
+        raster,
+        "##..."
+        "##..."
+        "....."
+        "....#"));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_fill_rect_negative_size) {
+    Raster* raster = raster_alloc(RasterFormatL8, 5, 4);
+
+    raster_fill_rect(raster, 4, 3, -2, -2, raster_test_white);
+
+    mu_check(raster_test_matches(
+        raster,
+        "....."
+        "..##."
+        "..##."
+        "....."));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_fill_rect_empty) {
+    Raster* raster = raster_alloc(RasterFormatL8, 3, 2);
+
+    raster_fill_rect(raster, 1, 1, 0, 5, raster_test_white);
+    raster_fill_rect(raster, 1, 1, 5, 0, raster_test_white);
+    raster_fill_rect(
+        raster,
+        -RASTER_COORDINATE_MAX,
+        -RASTER_COORDINATE_MAX,
+        RASTER_COORDINATE_MAX,
+        RASTER_COORDINATE_MAX,
+        raster_test_white);
+
+    mu_check(raster_test_matches(
+        raster,
+        "..."
+        "..."));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_fill_rect_bgr888) {
+    Raster* raster = raster_alloc(RasterFormatBGR888, 3, 2);
+    const Color color = COLOR_MAKE_HEX(0x010203);
+
+    raster_fill_rect(raster, 1, 1, 5, 5, color);
+
+    const uint8_t expected[] = {
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0, //
+        0,
+        0,
+        0,
+        3,
+        2,
+        1,
+        3,
+        2,
+        1, //
+    };
+    mu_assert_mem_eq(expected, raster_get_data(raster), sizeof(expected));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_covered_by_rect) {
+    Raster* raster = raster_alloc(RasterFormatL8, 5, 4);
+
+    mu_check(raster_is_covered_by_rect(raster, 0, 0, 5, 4));
+    mu_check(raster_is_covered_by_rect(raster, 5, 4, -5, -4));
+    mu_check(raster_is_covered_by_rect(
+        raster,
+        -RASTER_COORDINATE_MAX / 2,
+        -RASTER_COORDINATE_MAX / 2,
+        RASTER_COORDINATE_MAX,
+        RASTER_COORDINATE_MAX));
+    mu_check(!raster_is_covered_by_rect(raster, 0, 0, 4, 4));
+    mu_check(!raster_is_covered_by_rect(raster, 0, 1, 5, 4));
+    mu_check(!raster_is_covered_by_rect(raster, 0, 0, 0, 0));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_stroke_rect_outline) {
+    Raster* raster = raster_alloc(RasterFormatL8, 6, 5);
+
+    raster_stroke_rect(raster, 0, 0, 6, 5, raster_test_white);
+    raster_stroke_rect(raster, 2, 2, 2, 1, raster_test_white);
+
+    mu_check(raster_test_matches(
+        raster,
+        "######"
+        "#....#"
+        "#.##.#"
+        "#....#"
+        "######"));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_stroke_rect_thin) {
+    Raster* raster = raster_alloc(RasterFormatL8, 5, 4);
+
+    raster_stroke_rect(raster, 0, 0, 1, 4, raster_test_white);
+    raster_stroke_rect(raster, 2, 1, 1, 1, raster_test_white);
+    raster_stroke_rect(raster, 4, 3, -2, 0, raster_test_white);
+
+    mu_check(raster_test_matches(
+        raster,
+        "#...."
+        "#.#.."
+        "#...."
+        "#...."));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_stroke_rect_clipped) {
+    Raster* raster = raster_alloc(RasterFormatL8, 5, 4);
+
+    raster_stroke_rect(raster, -1, -1, 4, 4, raster_test_white);
+
+    mu_check(raster_test_matches(
+        raster,
+        "..#.."
+        "..#.."
+        "###.."
+        "....."));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_line_includes_end_points) {
+    Raster* raster = raster_alloc(RasterFormatL8, 5, 4);
+
+    raster_draw_line(raster, 4, 0, 0, 0, raster_test_white);
+    raster_draw_line(raster, 0, 3, 0, 1, raster_test_white);
+    raster_draw_line(raster, 2, 2, 2, 2, raster_test_white);
+
+    mu_check(raster_test_matches(
+        raster,
+        "#####"
+        "#...."
+        "#.#.."
+        "#...."));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_line_shallow) {
+    Raster* raster = raster_alloc(RasterFormatL8, 5, 3);
+
+    raster_draw_line(raster, 0, 0, 4, 2, raster_test_white);
+
+    mu_check(raster_test_matches(
+        raster,
+        "#...."
+        ".##.."
+        "...##"));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_line_steep_reversed) {
+    Raster* raster = raster_alloc(RasterFormatL8, 3, 5);
+
+    raster_draw_line(raster, 2, 4, 0, 0, raster_test_white);
+
+    mu_check(raster_test_matches(
+        raster,
+        "#.."
+        "#.."
+        ".#."
+        ".#."
+        "..#"));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_line_far_end_points) {
+    Raster* raster = raster_alloc(RasterFormatL8, 4, 4);
+
+    raster_draw_line(
+        raster,
+        -RASTER_COORDINATE_MAX,
+        -RASTER_COORDINATE_MAX,
+        RASTER_COORDINATE_MAX,
+        RASTER_COORDINATE_MAX,
+        raster_test_white);
+    raster_draw_line(
+        raster, -RASTER_COORDINATE_MAX, 3, RASTER_COORDINATE_MAX, 3, raster_test_white);
+    raster_draw_line(
+        raster, RASTER_COORDINATE_MAX, -1, -RASTER_COORDINATE_MAX, -1, raster_test_white);
+
+    mu_check(raster_test_matches(
+        raster,
+        "#..."
+        ".#.."
+        "..#."
+        "####"));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_line_clipping_keeps_pixels) {
+    static const RasterTestLine lines[] = {
+        {0, 0, 47, 47},
+        {47, 3, 2, 40},
+        {-100, 20, 140, 27},
+        {20, -100, 27, 140},
+        {30, 45, 10, 0},
+        {-1000, -999, 1000, 1001},
+        {5, 30, 45, 29},
+        {17, 13, 17, 13},
+    };
+
+    Raster* big =
+        raster_alloc(RasterFormatL8, RASTER_TEST_CLIP_BIG_SIZE, RASTER_TEST_CLIP_BIG_SIZE);
+    Raster* window =
+        raster_alloc(RasterFormatL8, RASTER_TEST_CLIP_WINDOW_SIZE, RASTER_TEST_CLIP_WINDOW_SIZE);
+
+    for(size_t i = 0; i < COUNT_OF(lines); ++i) {
+        const RasterTestLine* line = &lines[i];
+
+        raster_fill(big, raster_test_black);
+        raster_fill(window, raster_test_black);
+
+        raster_draw_line(big, line->x0, line->y0, line->x1, line->y1, raster_test_white);
+        raster_draw_line(
+            window,
+            line->x0 - RASTER_TEST_CLIP_WINDOW_X,
+            line->y0 - RASTER_TEST_CLIP_WINDOW_Y,
+            line->x1 - RASTER_TEST_CLIP_WINDOW_X,
+            line->y1 - RASTER_TEST_CLIP_WINDOW_Y,
+            raster_test_white);
+
+        mu_check(raster_test_window_matches(big, window));
+    }
+
+    raster_free(window);
+    raster_free(big);
+}
+
+MU_TEST(raster_copy_pixels) {
+    Raster* source = raster_alloc(RasterFormatL8, 3, 2);
+    Raster* destination = raster_alloc(RasterFormatL8, 3, 2);
+
+    raster_set_pixel(source, 1, 1, raster_test_white);
+    raster_fill(destination, raster_test_white);
+    raster_copy(destination, source);
+
+    mu_check(raster_test_matches(
+        destination,
+        "..."
+        ".#."));
+
+    raster_free(destination);
+    raster_free(source);
+}
+
+MU_TEST(raster_put_pixels_bgr888_stride) {
+    Raster* raster = raster_alloc(RasterFormatBGR888, 3, 2);
+    const uint32_t colors[] = {
+        0x010203,
+        0xAB040506,
+        0xFFFFFF, // The last colour of each row is skipped by the stride
+        0x070809,
+        0x0A0B0C,
+        0xFFFFFF,
+    };
+
+    raster_put_pixels(raster, 1, 0, 2, 2, colors, 3);
+
+    const uint8_t expected[] = {
+        0x00,
+        0x00,
+        0x00,
+        0x03,
+        0x02,
+        0x01,
+        0x06,
+        0x05,
+        0x04,
+        0x00,
+        0x00,
+        0x00,
+        0x09,
+        0x08,
+        0x07,
+        0x0C,
+        0x0B,
+        0x0A,
+    };
+    mu_assert_mem_eq(expected, raster_get_data(raster), sizeof(expected));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_put_pixels_l8_uses_luma) {
+    Raster* put = raster_alloc(RasterFormatL8, 4, 1);
+    Raster* set = raster_alloc(RasterFormatL8, 4, 1);
+    const uint32_t colors[] = {0xFF0000, 0x00FF00, 0x0000FF, 0x123456};
+
+    raster_put_pixels(put, 0, 0, COUNT_OF(colors), 1, colors, COUNT_OF(colors));
+    for(size_t i = 0; i < COUNT_OF(colors); ++i) {
+        raster_set_pixel(set, i, 0, (Color)COLOR_MAKE_HEX(colors[i]));
+    }
+
+    mu_assert_mem_eq(raster_get_data(set), raster_get_data(put), raster_get_data_size(set));
+
+    raster_free(set);
+    raster_free(put);
+}
+
+MU_TEST(raster_put_pixels_clipped) {
+    Raster* raster = raster_alloc(RasterFormatL8, 4, 3);
+    const char* block = "#....#"
+                        ".#..#."
+                        "..##.."
+                        ".#..#."
+                        "#....#";
+    uint32_t colors[6 * 5];
+    raster_test_colors_from_pattern(block, colors);
+
+    raster_put_pixels(raster, -1, -1, 6, 5, colors, 6);
+
+    mu_assert(
+        raster_test_matches(
+            raster,
+            "#..#"
+            ".##."
+            "#..#"),
+        "Block not clipped on every edge");
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_put_pixels_nothing_visible) {
+    Raster* raster = raster_alloc(RasterFormatL8, 4, 3);
+    const uint32_t colors[] = {RASTER_TEST_WHITE, RASTER_TEST_WHITE};
+
+    raster_put_pixels(raster, 4, 0, 2, 1, colors, 2);
+    raster_put_pixels(raster, -2, 0, 2, 1, colors, 2);
+    raster_put_pixels(raster, 0, -RASTER_COORDINATE_MAX, 2, 1, colors, 2);
+    raster_put_pixels(raster, 0, 0, 0, 0, NULL, 0);
+
+    mu_assert(
+        raster_test_matches(
+            raster,
+            "...."
+            "...."
+            "...."),
+        "Pixels drawn outside of the block");
+
+    raster_free(raster);
+}
+
+MU_TEST_SUITE(raster_test_suite) {
+    MU_RUN_TEST(raster_alloc_black);
+    MU_RUN_TEST(raster_bgr888_byte_order);
+    MU_RUN_TEST(raster_l8_uses_luma);
+    MU_RUN_TEST(raster_alpha_ignored);
+    MU_RUN_TEST(raster_set_pixel_clipped);
+    MU_RUN_TEST(raster_fill_rect_clipped);
+    MU_RUN_TEST(raster_fill_rect_negative_size);
+    MU_RUN_TEST(raster_fill_rect_empty);
+    MU_RUN_TEST(raster_fill_rect_bgr888);
+    MU_RUN_TEST(raster_covered_by_rect);
+    MU_RUN_TEST(raster_stroke_rect_outline);
+    MU_RUN_TEST(raster_stroke_rect_thin);
+    MU_RUN_TEST(raster_stroke_rect_clipped);
+    MU_RUN_TEST(raster_line_includes_end_points);
+    MU_RUN_TEST(raster_line_shallow);
+    MU_RUN_TEST(raster_line_steep_reversed);
+    MU_RUN_TEST(raster_line_far_end_points);
+    MU_RUN_TEST(raster_line_clipping_keeps_pixels);
+    MU_RUN_TEST(raster_copy_pixels);
+    MU_RUN_TEST(raster_put_pixels_bgr888_stride);
+    MU_RUN_TEST(raster_put_pixels_l8_uses_luma);
+    MU_RUN_TEST(raster_put_pixels_clipped);
+    MU_RUN_TEST(raster_put_pixels_nothing_visible);
+}
+
+int run_minunit_raster_test(void) {
+    MU_RUN_SUITE(raster_test_suite);
+    return MU_EXIT_CODE;
+}

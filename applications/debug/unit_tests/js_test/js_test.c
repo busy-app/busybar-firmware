@@ -1,5 +1,6 @@
 #include "../unit_tests.h"
 #include <js_runner/js_runner.h>
+#include <stdatomic.h>
 #include <storage/storage.h>
 #include <string.h>
 
@@ -308,6 +309,243 @@ MU_TEST(js_tests_callback) {
     furi_record_close(RECORD_JS_RUNNER);
 }
 
+#define DISPLAY_HEAP_SIZE             (16 * 1024)
+#define DISPLAY_CONSOLE_BUFFER_SIZE   (256)
+#define DISPLAY_JOIN_TIMEOUT_MS       (1000)
+#define DISPLAY_KEEP_ALIVE_TIMEOUT_MS (300)
+
+typedef struct {
+    JsRunnerError setup_error;
+    JsRunnerError join_error;
+    JsRunnerError abort_join_error;
+    bool has_fatal_error;
+    bool is_skipped;
+} DisplayTestResult;
+
+// After a fatal error the script's thread stays suspended and its context cannot be freed:
+// every later test must fail instead of touching JsRunner
+static bool display_test_is_runner_stuck = false;
+
+// Fails the test if the script could not run, or stopped on a fatal error such as running out of memory
+#define DISPLAY_TEST_ASSERT_RAN(result)                                                      \
+    do {                                                                                     \
+        mu_assert(!(result).is_skipped, "Not run: an earlier test left JsRunner stuck");     \
+        mu_assert(                                                                           \
+            !(result).has_fatal_error,                                                       \
+            "JerryScript fatal error, e.g. out of heap: JsRunner is unusable until reboot"); \
+        mu_assert_int_eq(JsRunnerErrorNone, (result).setup_error);                           \
+    } while(false)
+
+static void display_test_fatal_callback(const void* message, void* context) {
+    UNUSED(message);
+    atomic_bool* has_fatal_error = context;
+    furi_assert(has_fatal_error);
+    atomic_store(has_fatal_error, true);
+}
+
+// Joins with a timeout and aborts on timeout, so that a script that never ends fails the test.
+// Returns false if the script's thread could not be stopped.
+static bool display_test_execute(
+    JsRunnerContextHandle* context,
+    uint32_t timeout_ms,
+    DisplayTestResult* result) {
+    const JsRunnerRunResult run_result = js_runner_run(context, SCRIPT_FILE, NULL, NULL);
+    result->setup_error = run_result.error;
+
+    bool is_stopped = (run_result.error != JsRunnerErrorNone);
+
+    if(!is_stopped) {
+        result->join_error = js_runner_join(run_result.handle, furi_ms_to_ticks(timeout_ms));
+
+        if(result->join_error == JsRunnerErrorTimeout) {
+            js_runner_abort(run_result.handle);
+            result->abort_join_error =
+                js_runner_join(run_result.handle, furi_ms_to_ticks(DISPLAY_JOIN_TIMEOUT_MS));
+        }
+
+        is_stopped = (result->join_error == JsRunnerErrorNone) ||
+                     (result->abort_join_error == JsRunnerErrorNone);
+    }
+
+    return is_stopped;
+}
+
+static DisplayTestResult
+    display_test_run(const char* script, char* console_buf, uint32_t timeout_ms) {
+    DisplayTestResult result = {
+        .setup_error = JsRunnerErrorNone,
+        .join_error = JsRunnerErrorNone,
+        .abort_join_error = JsRunnerErrorNone,
+    };
+    atomic_bool has_fatal_error = false;
+
+    JsRunner* js_runner = furi_record_open(RECORD_JS_RUNNER);
+    FuriPubSub* fatal_pubsub = js_runner_get_fatal_pubsub(js_runner);
+    FuriPubSubSubscription* fatal_subscription =
+        furi_pubsub_subscribe(fatal_pubsub, display_test_fatal_callback, &has_fatal_error);
+
+    do {
+        // The stuck script may still hold its file open, and writing it would block forever
+        if(display_test_is_runner_stuck) {
+            result.is_skipped = true;
+            break;
+        }
+
+        Storage* storage = furi_record_open(RECORD_STORAGE);
+        furi_check(create_file(storage, SCRIPT_FILE, script));
+        furi_record_close(RECORD_STORAGE);
+
+        const JsRunnerContextInitResult context_result = js_runner_context_alloc(
+            js_runner, APP_ID, DISPLAY_HEAP_SIZE, js_console_cb, console_buf);
+        result.setup_error = context_result.error;
+
+        if(context_result.error != JsRunnerErrorNone) {
+            break;
+        }
+
+        if(display_test_execute(context_result.handle, timeout_ms, &result)) {
+            js_runner_context_free(context_result.handle);
+        } else {
+            display_test_is_runner_stuck = true;
+        }
+    } while(false);
+
+    furi_pubsub_unsubscribe(fatal_pubsub, fatal_subscription);
+    furi_record_close(RECORD_JS_RUNNER);
+
+    result.has_fatal_error = atomic_load(&has_fatal_error);
+
+    return result;
+}
+
+MU_TEST(js_tests_display_surface_api) {
+    char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
+
+    const DisplayTestResult result = display_test_run(
+        "const failures = [];"
+        "function check(name, condition) { if(!condition) failures.push(name); }"
+        "function throws(fn, type) {"
+        "    try { fn(); } catch(e) { return e.constructor === type; }"
+        "    return false;"
+        "}"
+        "const back = display.createSurface('back');"
+        "check('back size', back.width === 148 && back.height === 80);"
+        "check('reopen', throws(() => display.createSurface('back'), Error));"
+        "check('display name', throws(() => display.createSurface('side'), TypeError));"
+        "check('no display', throws(() => display.createSurface(), TypeError));"
+        "check('arg count', throws(() => back.fillRect(0, 0, 1), TypeError));"
+        "check('color type', throws(() => back.fillRect(0, 0, 1, 1, '#fff'), TypeError));"
+        "check('color max', throws(() => back.setPixel(0, 0, 0x1000000), RangeError));"
+        "check('color min', throws(() => back.setPixel(0, 0, -1), RangeError));"
+        "check('color int', throws(() => back.setPixel(0, 0, 1.5), RangeError));"
+        "check('nan', throws(() => back.setPixel(NaN, 0, 0), TypeError));"
+        "check('infinity', throws(() => back.drawLine(0, 0, Infinity, 0, 0), TypeError));"
+        "check('this', throws(() => back.present.call({}), TypeError));"
+        "back.clear();"
+        "back.clear(0x123456);"
+        "back.fillRect(-10, -10, 1e12, 5.7, 0xFFFFFF);"
+        "back.strokeRect(1.5, 2.5, -1e20, 3, 0x808080);"
+        "back.drawLine(-1e9, 0, 1e9, 80, 0x808080);"
+        "back.setPixel(147, 79, 0xFFFFFF);"
+        "back.present();"
+        "back.present();"
+        "back.destroy();"
+        "back.destroy();"
+        "check('destroyed', throws(() => back.present(), Error));"
+        "check('destroyed draw', throws(() => back.clear(), Error));"
+        "const front = display.createSurface('front');"
+        "check('front size', front.width === 72 && front.height === 16);"
+        "front.fillRect(0, 0, 72, 16, 0xFF0000);"
+        "front.present();"
+        "front.destroy();"
+        "display.createSurface('back').destroy();"
+        "console.log(failures.length === 0 ? 'OK' : 'FAIL ' + failures.join());",
+        buf,
+        DISPLAY_JOIN_TIMEOUT_MS);
+
+    DISPLAY_TEST_ASSERT_RAN(result);
+    mu_assert_int_eq(JsRunnerErrorNone, result.join_error);
+    mu_assert_string_eq("OK\n", buf);
+}
+
+MU_TEST(js_tests_display_put_pixels) {
+    char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
+
+    const DisplayTestResult result = display_test_run(
+        "const failures = [];"
+        "function check(name, condition) { if(!condition) failures.push(name); }"
+        "function throws(fn, type) {"
+        "    try { fn(); } catch(e) { return e.constructor === type; }"
+        "    return false;"
+        "}"
+        "const s = display.createSurface('front');"
+        "const typed = new Uint32Array(72 * 16).fill(0x123456);"
+        "const plain = Array(72 * 2).fill(0x654321);"
+        "check('arg count', throws(() => s.putPixels(0, 0, 1, 1), TypeError));"
+        "check('data type', throws(() => s.putPixels(0, 0, 1, 1, 'x'), TypeError));"
+        "check('typed kind', throws(() => s.putPixels(0, 0, 1, 1, new Int32Array(1)), TypeError));"
+        "check('size zero', throws(() => s.putPixels(0, 0, 0, 1, plain), RangeError));"
+        "check('size int', throws(() => s.putPixels(0, 0, 1.5, 1, plain), RangeError));"
+        "check('size nan', throws(() => s.putPixels(0, 0, NaN, 1, plain), TypeError));"
+        "check('short plain', throws(() => s.putPixels(0, 0, 72, 3, plain), RangeError));"
+        "check('short typed', throws(() => s.putPixels(0, 0, 2, 1, new Uint32Array(1)), RangeError));"
+        "check('plain color', throws(() => s.putPixels(0, 0, 1, 1, [0x1000000]), RangeError));"
+        "check('typed color', throws(() => s.putPixels(0, 0, 1, 1, new Uint32Array([0x1000000])), RangeError));"
+        "check('plain type', throws(() => s.putPixels(0, 0, 1, 1, ['x']), TypeError));"
+        "check('plain int', throws(() => s.putPixels(0, 0, 1, 1, [1.5]), RangeError));"
+        "check('plain hole', throws(() => s.putPixels(0, 0, 2, 1, [0, , 0]), TypeError));"
+        "class Stop extends Error {}"
+        "const throwing = [0, 0];"
+        "Object.defineProperty(throwing, 1, { get() { throw new Stop(); } });"
+        "check('getter throws', throws(() => s.putPixels(0, 0, 2, 1, throwing), Stop));"
+        "s.putPixels(0, 0, 72, 16, typed);"
+        "s.putPixels(0, 7.5, 72, 2, plain);"
+        "s.putPixels(-0.5, -8.5, 72, 15, new Uint32Array(typed.buffer, 4, 72 * 16 - 1).subarray(0, 72 * 15));"
+        "s.putPixels(1e12, 0, 72, 2, plain);"
+        "s.putPixels(0, -1e12, 72, 16, typed);"
+        "s.present();"
+        "const destroying = [0, 0];"
+        "Object.defineProperty(destroying, 1, { get() { s.destroy(); return 0; } });"
+        "check('getter destroys', throws(() => s.putPixels(0, 0, 2, 1, destroying), Error));"
+        "check('destroyed', throws(() => s.putPixels(0, 0, 1, 1, [0]), Error));"
+        "display.createSurface('front').destroy();"
+        "console.log(failures.length === 0 ? 'OK' : 'FAIL ' + failures.join());",
+        buf,
+        DISPLAY_JOIN_TIMEOUT_MS);
+
+    DISPLAY_TEST_ASSERT_RAN(result);
+    mu_assert_int_eq(JsRunnerErrorNone, result.join_error);
+    mu_assert_string_eq("OK\n", buf);
+}
+
+MU_TEST(js_tests_display_surface_keeps_app_alive) {
+    char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
+
+    const DisplayTestResult result = display_test_run(
+        "display.createSurface('front');"
+        "console.log('open');",
+        buf,
+        DISPLAY_KEEP_ALIVE_TIMEOUT_MS);
+
+    DISPLAY_TEST_ASSERT_RAN(result);
+    mu_assert_int_eq(JsRunnerErrorTimeout, result.join_error);
+    mu_assert_int_eq(JsRunnerErrorNone, result.abort_join_error);
+    mu_assert_string_eq("open\n", buf);
+}
+
+MU_TEST(js_tests_display_surface_closed_on_exception) {
+    char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
+
+    const DisplayTestResult result = display_test_run(
+        "display.createSurface('back');"
+        "throw new Error('stop');",
+        buf,
+        DISPLAY_JOIN_TIMEOUT_MS);
+
+    DISPLAY_TEST_ASSERT_RAN(result);
+    mu_assert_int_eq(JsRunnerErrorNone, result.join_error);
+}
+
 MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_console);
     MU_RUN_TEST(js_tests_modules);
@@ -315,6 +553,10 @@ MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_local_storage);
     MU_RUN_TEST(js_tests_handle);
     MU_RUN_TEST(js_tests_callback);
+    MU_RUN_TEST(js_tests_display_surface_api);
+    MU_RUN_TEST(js_tests_display_put_pixels);
+    MU_RUN_TEST(js_tests_display_surface_keeps_app_alive);
+    MU_RUN_TEST(js_tests_display_surface_closed_on_exception);
 }
 
 int run_minunit_js_test(void) {
