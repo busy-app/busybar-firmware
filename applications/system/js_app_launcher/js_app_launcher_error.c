@@ -30,7 +30,7 @@ static const JsAppLauncherShowStatusDesc js_app_launcher_show_status_descs[] = {
                 },
             .auxiliary =
                 {
-                    .back = "A JS REPL session is\nrunning. Exit REPL and\nrestart the app.",
+                    .back = "JS REPL is running. Exit\nREPL and restart the app.",
                 },
         },
     [JsAppLauncherShowStatusApiVersionMismatch] =
