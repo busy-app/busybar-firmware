@@ -29,7 +29,9 @@ paths:
       tags:
         - Streaming
       summary: Get single frame for requested screen
-      description: Captures and returns a single static image frame of the specified display (Front or Back)
+      description: |
+        Captures and returns a single static image frame of the specified display (Front or Back).
+        The frame is raw pixel data as base64 text.
       parameters:
         - name: display
           in: query
@@ -44,7 +46,7 @@ paths:
         "200":
           description: OK
           content:
-            image/bmp:
+            text/plain:
               schema:
                 $ref: "#/components/schemas/ScreenResponse"
         "400":
@@ -57,5 +59,10 @@ paths:
 schemas:
   ScreenResponse:
     type: string
-    description: Frame for requested display encoded in base64
+    description: |
+      Raw pixel data of the requested display, base64-encoded.
+      Rows are stored top to bottom, with no padding between rows and no image file header.
+      Front (display=0): 72x16 pixels, 3 bytes per pixel in blue, green, red order.
+      Back (display=1): 160x80 pixels, 4 bits per pixel, 16 grayscale levels (0 is black, 15 is white).
+      In every byte of the back display the low nibble is the even (left) pixel and the high nibble is the odd (right) pixel.
     format: base64
