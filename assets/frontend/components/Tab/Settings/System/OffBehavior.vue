@@ -37,7 +37,7 @@
         v-if="powerStore.sleepSettings?.sleep === 'after_holdoff'"
         class="flex min-h-15 items-center gap-2 rounded-lg bg-accented/25 p-4"
       >
-        <span class="grow truncate font-medium">Turn off in</span>
+        <span class="grow truncate font-medium">Power off in</span>
         <USelect
           :model-value="powerStore.sleepSettings.sleep_holdoff"
           data-id="settings-section-system-off-behavior-delay"
@@ -65,8 +65,8 @@ const DELAY_MAX_MINUTES = 4 * 60;
 const DELAY_STEP_MINUTES = 5;
 
 const MODE_ITEMS: SelectItem<SleepMode>[] = [
-  { label: 'Standby', value: 'never' },
-  { label: 'Turn off', value: 'after_holdoff' }
+  { label: 'Screen off', value: 'never' },
+  { label: 'Power off', value: 'after_holdoff' }
 ];
 
 const SELECT_PROPS = {
