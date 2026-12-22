@@ -80,6 +80,8 @@ bool image_set_source_if_changed(Image* instance, const char* file_path);
  * If the Image instance already shows a raw image with the same format, dimensions
  * and data, the data is only compared, and the shown image and its buffer are kept.
  *
+ * To show a buffer without copying it, use image_set_source_raw_ref().
+ *
  * @param[in,out] instance pointer to the Image instance to be modified
  * @param[in] format pixel format of the data
  * @param[in] width image width in pixels
@@ -88,6 +90,31 @@ bool image_set_source_if_changed(Image* instance, const char* file_path);
  * @param[in] data_size raw pixel data size
  */
 void image_set_source_raw(
+    Image* instance,
+    ImageColorFormat format,
+    size_t width,
+    size_t height,
+    const void* data,
+    size_t data_size);
+
+/**
+ * @brief Show an image from a raw pixel buffer by reference, without copying it.
+ *
+ * Unlike image_set_source_raw(), the Image instance only borrows the data: it is used
+ * in place, and the caller keeps its ownership. Calling this function again, with the
+ * same or another buffer, redraws the image.
+ *
+ * @warning The buffer must stay valid and unchanged until the Image instance shows
+ *          another source or is freed.
+ *
+ * @param[in,out] instance pointer to the Image instance to be modified
+ * @param[in] format pixel format of the data
+ * @param[in] width image width in pixels
+ * @param[in] height image height in pixels
+ * @param[in] data raw pixel data: @p height rows of @p width pixels each, without padding
+ * @param[in] data_size raw pixel data size, must match @p format, @p width and @p height
+ */
+void image_set_source_raw_ref(
     Image* instance,
     ImageColorFormat format,
     size_t width,

@@ -22,6 +22,7 @@ struct Image {
     Widget base;
     lv_obj_t* image;
     ImageRaw* image_raw;
+    lv_image_dsc_t raw_ref_dsc;
     ImageStorageTimestamp timestamp;
 };
 
@@ -89,6 +90,27 @@ static bool image_raw_is_source_equal(
 
     return (header->cf == color_format) && (header->w == width) && (header->h == height) &&
            (dsc->data_size == data_size) && (memcmp(dsc->data, data, data_size) == 0);
+}
+
+static void image_init_descriptor(
+    lv_image_dsc_t* lv_dsc,
+    lv_color_format_t color_format,
+    size_t width,
+    size_t height,
+    const void* data) {
+    const uint8_t pixel_size = LV_COLOR_FORMAT_GET_SIZE(color_format);
+
+    lv_dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
+    lv_dsc->header.cf = color_format;
+    lv_dsc->header.flags = 0;
+    lv_dsc->header.w = width;
+    lv_dsc->header.h = height;
+    lv_dsc->header.stride = width * pixel_size;
+    lv_dsc->header.reserved_2 = 0;
+    lv_dsc->data_size = width * height * pixel_size;
+    lv_dsc->data = data;
+    lv_dsc->reserved = NULL;
+    lv_dsc->reserved_2 = NULL;
 }
 
 // LVGL-specific functions
@@ -192,24 +214,33 @@ void image_set_source_raw(
 
     ImageRaw* image_raw = lv_malloc(sizeof(ImageRaw) + data_size);
     memcpy(image_raw->data, data, data_size);
-
-    lv_image_dsc_t* lv_dsc = &image_raw->dsc;
-    lv_dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
-    lv_dsc->header.cf = color_format;
-    lv_dsc->header.flags = 0;
-    lv_dsc->header.w = width;
-    lv_dsc->header.h = height;
-    lv_dsc->header.stride = width * pixel_size;
-    lv_dsc->header.reserved_2 = 0;
-    lv_dsc->data_size = data_size;
-    lv_dsc->data = image_raw->data;
-    lv_dsc->reserved = NULL;
-    lv_dsc->reserved_2 = NULL;
+    image_init_descriptor(&image_raw->dsc, color_format, width, height, image_raw->data);
 
     image_clear_source(instance);
-    lv_image_set_src(instance->image, lv_dsc);
+    lv_image_set_src(instance->image, &image_raw->dsc);
 
     instance->image_raw = image_raw;
+}
+
+void image_set_source_raw_ref(
+    Image* instance,
+    ImageColorFormat format,
+    size_t width,
+    size_t height,
+    const void* data,
+    size_t data_size) {
+    furi_check(instance);
+    furi_check(format < ImageColorFormatsCount);
+    furi_check(data);
+
+    const lv_color_format_t color_format = image_color_format_map[format];
+    furi_check(data_size == width * height * LV_COLOR_FORMAT_GET_SIZE(color_format));
+
+    image_init_descriptor(&instance->raw_ref_dsc, color_format, width, height, data);
+    lv_image_set_src(instance->image, &instance->raw_ref_dsc);
+
+    image_clear_raw_source(instance);
+    instance->timestamp = (ImageStorageTimestamp){0};
 }
 
 void image_set_opacity(Image* instance, uint8_t opacity) {
