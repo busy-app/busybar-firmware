@@ -254,6 +254,77 @@ See @subpage javascript-applications-input-event-schema for the complete event f
 ### Back button behaviour
 A long press of the Back button is handled outside of the application and is used to force-quit from an application.
 
+## Drawing surfaces
+
+Applications that redraw often, such as games and animations, can draw on the displays directly with a drawing surface.
+Unlike the `display/draw` HTTP request, which describes elements for the firmware to keep and render, a surface is
+a picture that the application draws pixel by pixel with method calls and shows with `present()`:
+
+```js
+const surface = display.createSurface("front");
+
+surface.clear();
+surface.fillRect(0, 0, 10, 16, 0xFF8000);
+surface.drawLine(12, 15, 71, 0, 0xFFFFFF);
+surface.present();
+
+// Surface not needed anymore
+surface.destroy();
+```
+
+The `display.createSurface()` function takes the display name and returns a new surface that covers the part
+of that display available to applications:
+
+| Display | Size (`width` x `height`) | Colours     |
+| ------- | :-----------------------: | ----------- |
+| `front` | 72 x 16                   | Full colour |
+| `back`  | 148 x 80 [1]              | Greyscale   |
+
+- [1] The rightmost 12 columns of the back display are reserved for the status bar.
+
+### Surface lifetime
+
+- Only one surface per display can be open at a time.
+- An open surface keeps the application running, in the same way as an input listener, until its `destroy()`
+  method is called. Calling `destroy()` again does nothing, and other methods of a destroyed surface throw an error.
+- If the application exits for any other reason, e.g. it is force-quit or its script throws an uncaught exception,
+  its surfaces are destroyed automatically.
+- Surface memory is reserved outside of the application heap and does not count towards `heap_size_kib`.
+- Elements shown with the `display/draw` HTTP request hide the application's surfaces until they are cleared.
+
+### Drawing
+
+Drawing happens in frames: the changes become visible only when `present()` is called. The next frame starts from
+the presented picture, so an application can redraw only the parts that change. Starting a frame with `clear()`,
+or a `fillRect()` that covers the whole surface, is the fastest way to redraw everything.
+
+| Method                                   | Action                                                       |
+| ---------------------------------------- | ------------------------------------------------------------ |
+| `clear(color)`                           | Fill the whole surface with `color` (black if omitted)       |
+| `setPixel(x, y, color)`                  | Set a single pixel                                           |
+| `fillRect(x, y, width, height, color)`   | Fill a rectangle                                             |
+| `strokeRect(x, y, width, height, color)` | Draw a 1 pixel wide outline of the same area as `fillRect()` |
+| `drawLine(x0, y0, x1, y1, color)`        | Draw a 1 pixel wide line, including both end points          |
+| `present()`                              | Show the frame drawn since the last `present()` call         |
+| `destroy()`                              | Remove the surface from the display                          |
+
+- Coordinates are in pixels, with the origin at the top left corner. Fractional values are rounded down.
+- A rectangle covers the pixels from `x` to `x + width - 1` and from `y` to `y + height - 1`.
+  A negative `width` or `height` extends the rectangle to the left or upwards.
+  With fractional values, both edges of the rectangle, `x` and `x + width`, are rounded down:
+  `fillRect(0.6, 0, 0.6, 1)` fills pixel 0, while `fillRect(0.2, 0, 0.6, 1)` fills nothing.
+- Drawing outside of the surface is allowed: only the part that falls inside is drawn.
+- Colours are numbers in the `0xRRGGBB` format. The back display shows their brightness, so the same colour values
+  work on both displays.
+
+### Errors
+
+| Error type   | Reason                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------- |
+| `TypeError`  | Wrong display name, missing argument, or an argument of a wrong type, `NaN` or infinity |
+| `RangeError` | Colour outside of `0x000000`-`0xFFFFFF`, or not enough memory for a new surface         |
+| `Error`      | A surface is already open on the display, or the surface is destroyed                   |
+
 @page javascript-applications-manifest-schema Appendix 1: Manifest File Schema
 
 ```json
