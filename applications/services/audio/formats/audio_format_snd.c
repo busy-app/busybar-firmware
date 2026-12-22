@@ -1,0 +1,53 @@
+#include "audio_format_i.h"
+
+#include <core/check.h>
+#include <core/log.h>
+
+#define TAG "AudioFormatSnd"
+
+typedef struct {
+    AudioSource* source;
+} AudioFormatSnd;
+
+static AudioFormat* audio_format_snd_alloc(AudioSource* source) {
+    AudioFormatSnd* instance = malloc(sizeof(AudioFormatSnd));
+    instance->source = source;
+    return instance;
+}
+
+static void audio_format_snd_free(void* instance) {
+    furi_assert(instance);
+    free(instance);
+}
+
+static bool audio_format_snd_open(AudioFormat* _instance) {
+    furi_assert(_instance);
+    AudioFormatSnd* instance = _instance;
+
+    const bool has_samples = audio_source_get_size(instance->source) >= AUDIO_FORMAT_SAMPLE_SIZE;
+
+    if(!has_samples) {
+        FURI_LOG_E(TAG, "File is empty");
+    }
+
+    return has_samples;
+}
+
+static size_t
+    audio_format_snd_read(AudioFormat* _instance, int16_t* samples, size_t samples_count) {
+    furi_assert(_instance);
+    AudioFormatSnd* instance = _instance;
+
+    const size_t bytes_count = samples_count * AUDIO_FORMAT_SAMPLE_SIZE;
+    const size_t bytes_read = audio_source_read(instance->source, samples, bytes_count);
+
+    return bytes_read / AUDIO_FORMAT_SAMPLE_SIZE;
+}
+
+const AudioFormatInterface audio_format_snd = {
+    .extension = ".snd",
+    .alloc = audio_format_snd_alloc,
+    .free = audio_format_snd_free,
+    .open = audio_format_snd_open,
+    .read = audio_format_snd_read,
+};
