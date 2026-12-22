@@ -305,6 +305,7 @@ or a `fillRect()` that covers the whole surface, is the fastest way to redraw ev
 | `fillRect(x, y, width, height, color)`   | Fill a rectangle                                             |
 | `strokeRect(x, y, width, height, color)` | Draw a 1 pixel wide outline of the same area as `fillRect()` |
 | `drawLine(x0, y0, x1, y1, color)`        | Draw a 1 pixel wide line, including both end points          |
+| `putPixels(x, y, width, height, data)`   | Draw a block of pixels from an array of colours              |
 | `present()`                              | Show the frame drawn since the last `present()` call         |
 | `destroy()`                              | Remove the surface from the display                          |
 
@@ -317,13 +318,38 @@ or a `fillRect()` that covers the whole surface, is the fastest way to redraw ev
 - Colours are numbers in the `0xRRGGBB` format. The back display shows their brightness, so the same colour values
   work on both displays.
 
+### Drawing blocks of pixels
+
+`putPixels()` draws `width` × `height` pixels at once, with the top left one at (`x`, `y`). `data` holds their colours
+row by row: the pixel in column `c` of row `r` takes `data[r * width + c]`. It is the fastest way to draw many pixels
+that each have their own colour, such as a whole frame of a game, an image or the rows that changed:
+
+```js
+const surface = display.createSurface("front");
+const frame = new Uint32Array(surface.width * surface.height);
+
+frame.fill(0x000080);
+frame[5 * surface.width + 10] = 0xFFFF00;
+surface.putPixels(0, 0, surface.width, surface.height, frame);
+surface.present();
+```
+
+- `data` is a `Uint32Array` or a plain array of numbers, with at least `width * height` elements. Further elements
+  are ignored.
+- `width` and `height` are positive integers. Fractional `x` and `y` are rounded down.
+- A `Uint32Array` is several times faster than a plain array, but writing its elements from JavaScript is slower.
+  For a block redrawn from scratch every frame, prefer a `Uint32Array`. An application that keeps its picture in
+  plain arrays can pass them as they are, for example one row per call.
+- A `Uint32Array` is checked before anything is drawn. A plain array is checked as it is drawn: if one of its
+  elements is not a valid colour, the pixels before it may already have been drawn.
+
 ### Errors
 
-| Error type   | Reason                                                                                  |
-| ------------ | --------------------------------------------------------------------------------------- |
-| `TypeError`  | Wrong display name, missing argument, or an argument of a wrong type, `NaN` or infinity |
-| `RangeError` | Colour outside of `0x000000`-`0xFFFFFF`, or not enough memory for a new surface         |
-| `Error`      | A surface is already open on the display, or the surface is destroyed                   |
+| Error type   | Reason                                                                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TypeError`  | Wrong display name, missing argument, or an argument of a wrong type, `NaN` or infinity                                                           |
+| `RangeError` | Colour outside of `0x000000`-`0xFFFFFF`, block size not a positive integer, `data` shorter than the block, or not enough memory for a new surface |
+| `Error`      | A surface is already open on the display, or the surface is destroyed                                                                             |
 
 @page javascript-applications-manifest-schema Appendix 1: Manifest File Schema
 
