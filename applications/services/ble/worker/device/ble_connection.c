@@ -206,6 +206,16 @@ static const BleConnectionCommandHandler commands[BleConnectionCommandCount] = {
     [BleConnectionCommandEnableNwpDLE] = ble_connection_command_enable_nwp_dle,
 };
 
+static void ble_connection_get_update_expected_status(BleConnectionContext* instance) {
+    instance->expected_status.feature.phy_2m_update_done =
+        ble_device_base_is_feature_supported(instance->peer, BleDeviceFeaturesLE2MPhy);
+
+    instance->expected_status.feature.length_update_done = ble_device_base_is_feature_supported(
+        instance->peer, BleDeviceFeaturesLEDataPacketLengthExtension);
+
+    instance->expected_status.feature.dle_done = true;
+}
+
 static void connection_update_callback(void* context) {
     BleConnectionContext* instance = context;
     BLE_LOG_I("%s", __func__);
@@ -213,7 +223,11 @@ static void connection_update_callback(void* context) {
     BleConnectionCommandHandler handler = commands[instance->next_update_command];
     handler(instance);
 
-    bool all_updates_done = instance->current_status.value == instance->expected_status.value;
+    ble_connection_get_update_expected_status(instance);
+
+    const bool all_updates_done =
+        (instance->current_status.value & instance->expected_status.value) ==
+        instance->expected_status.value;
     if(all_updates_done) {
         instance->done_cb(instance->done_ctx);
     } else {
@@ -227,16 +241,6 @@ static void connection_update_callback(void* context) {
                 instance->update_param_timer, BLE_ADJUST_CONNECTION_PARAMETERS_TIMEOUT);
         }
     }
-}
-
-static void ble_connection_get_update_expected_status(BleConnectionContext* instance) {
-    instance->expected_status.feature.phy_2m_update_done =
-        ble_device_base_is_feature_supported(instance->peer, BleDeviceFeaturesLE2MPhy);
-
-    instance->expected_status.feature.length_update_done = ble_device_base_is_feature_supported(
-        instance->peer, BleDeviceFeaturesLEDataPacketLengthExtension);
-
-    instance->expected_status.feature.dle_done = true;
 }
 
 void ble_connection_start_update_parameters(
@@ -255,8 +259,6 @@ void ble_connection_start_update_parameters(
         instance->done_cb = done_cb;
         instance->done_ctx = context;
         instance->next_update_command = BleConnectionCommandUpdatePhy;
-
-        ble_connection_get_update_expected_status(instance);
 
         connection_update_callback(instance);
     }
