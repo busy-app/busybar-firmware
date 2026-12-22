@@ -66,3 +66,6 @@
 	path = lib/jerryscript
 	url = https://github.com/flipperdevices/jerryscript.git
 	branch = bsb
+[submodule "lib/minimp3/minimp3_repo"]
+	path = lib/minimp3/minimp3_repo
+	url = https://github.com/lieff/minimp3.git

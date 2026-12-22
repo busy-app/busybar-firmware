@@ -30,6 +30,7 @@ path = [
     "lib/http/**",
     "lib/lvgl_addons/**",
     "lib/mbedtls_patch/**",
+    "lib/minimp3/*",
     "lib/netstat/**",
     "lib/network/*",
     "lib/setting_provider/**",

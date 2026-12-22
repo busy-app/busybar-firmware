@@ -297,31 +297,30 @@ class TestDisplayDraw:
 class TestAudioPlay:
     """Test cases for audio playback control endpoints."""
 
-    @allure.title("POST /api/audio/play")
+    @allure.title("POST /api/audio/play ({audio_format})")
+    @pytest.mark.parametrize("audio_format", ["snd", "wav", "mp3"])
     def test_api_audio_play(
-        self, assets_api: AssetsAPI, low_volume, asset_cleanup
+        self, assets_api: AssetsAPI, low_volume, asset_cleanup, audio_format: str
     ):
-        """Test POST /api/audio/play endpoint"""
+        """Uploaded audio should still be playing after amplifier warmup."""
         test_app_id = asset_cleanup("test_audio_play1")
-        test_audio_file = "smb_powerup.snd"
-        audio_path = ASSETS_DIR / test_audio_file
+        audio_path = ASSETS_DIR / f"powerup.{audio_format}"
 
-        assert audio_path.exists(), f"Test audio file not found: {audio_path}"
-
-        with allure.step(f"Upload test audio: {test_audio_file}"):
-            with open(audio_path, "rb") as f:
-                audio_content = f.read()
-
+        with allure.step(f"Upload {audio_path.name}"):
             assets_api.upload_asset(
-                test_app_id, test_audio_file, audio_content
+                test_app_id, audio_path.name, audio_path.read_bytes()
             )
 
-        sleep(0.5)
-        assets_api.play_audio(test_app_id, test_audio_file)
-        sleep(2)
-        with allure.step("Stop audio if it is still playing"):
-            response = assets_api.stop_audio_raw()
-            assert response.status_code in {200, 410}
+        with allure.step(f"Play {audio_path.name}"):
+            # Let the volume-change tone from low_volume finish first.
+            sleep(0.5)
+            assets_api.play_audio(test_app_id, audio_path.name)
+
+        with allure.step("Verify playback is active after warmup"):
+            # Stop also succeeds during the 100 ms warmup. Each clip lasts 1.5 s.
+            sleep(0.3)
+            result = assets_api.stop_audio()
+            assert result.result == "OK", f"Unexpected stop result: {result.result}"
 
     @allure.title("DELETE /api/audio/play")
     def test_api_audio_stop(self, assets_api: AssetsAPI):

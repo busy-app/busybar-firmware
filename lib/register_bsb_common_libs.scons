@@ -40,6 +40,7 @@ for libname in [
     "xpm",
     "http",
     "fetch",
+    "minimp3",
     ## SI917
     "sl_glue",
     "simplicity_sdk",

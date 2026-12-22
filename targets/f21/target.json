@@ -103,6 +103,7 @@
         "cmsis",
         "freertos",
         "microtar",
+        "minimp3",
         "mbedtls",
         "icon_assets",
         "tinyusb",
