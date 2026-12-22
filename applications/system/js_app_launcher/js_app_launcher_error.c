@@ -25,12 +25,12 @@ static const JsAppLauncherShowStatusDesc js_app_launcher_show_status_descs[] = {
             .type = JsAppLauncherShowStatusTypeGeneralError,
             .primary =
                 {
-                    .front = "App failed to load,\nquit JS REPL",
+                    .front = "App failed to load,\nexit REPL to retry",
                     .back = "App failed to load",
                 },
             .auxiliary =
                 {
-                    .back = "Quit JS REPL",
+                    .back = "A JS REPL session is\nrunning. Exit REPL and\nrestart the app.",
                 },
         },
     [JsAppLauncherShowStatusApiVersionMismatch] =
