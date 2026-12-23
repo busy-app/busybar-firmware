@@ -1,5 +1,5 @@
 #include "../unit_tests.h"
-#include <toolbox/raster.h>
+#include <raster/raster.h>
 
 #define RASTER_TEST_WHITE (0xFFFFFFUL)
 #define RASTER_TEST_BLACK (0x000000UL)
