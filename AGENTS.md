@@ -67,6 +67,9 @@ A module (library or service) named `foo` normally looks like this:
 - Put code for each target in **separate source files**, selected per target through `sources` and
   `targets` in `application.fam`. Do not scatter `#if defined(BSB_MCU_SI917)` / `#ifndef ...` through
   function bodies. Code shared by both MCUs goes into a common header and source file.
+- Do not include the `<furi.h>` umbrella header. Include only the Furi headers that the file actually uses,
+  e.g. `<core/check.h>` for `furi_check()` or `<core/record.h>` for `furi_record_open()`. The only exception
+  is a file that needs so many of them that the list would repeat the contents of `<furi.h>`.
 
 ### Public headers
 
