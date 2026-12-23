@@ -148,7 +148,7 @@ static jerry_value_t js_display_destroy_method_handler(
     } else if(object->surface != NULL) {
         JsRunnerApp* app = js_display_get_app();
         js_display_surface_object_close(&app->display, object);
-        js_runner_app_stop_if_done(app);
+        js_runner_app_stop_if_done_later(app);
     }
 
     return result;

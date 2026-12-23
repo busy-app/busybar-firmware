@@ -103,8 +103,10 @@ static void js_input_queue_handler(FuriEventLoopObject* object, void* context) {
 
     jerry_value_t js_event = js_input_create_event(&event, control);
 
-    jerry_value_t js_result =
-        jerry_call(app->input.listen_handler, jerry_undefined(), &js_event, 1);
+    // The handler may call unbind(), which drops the app's reference to it
+    jerry_value_t handler = jerry_value_copy(app->input.listen_handler);
+    jerry_value_t js_result = jerry_call(handler, jerry_undefined(), &js_event, 1);
+    jerry_value_free(handler);
 
     if(jerry_value_is_exception(js_result)) {
         js_log_exception(TAG, "Exception", js_result);
@@ -158,7 +160,7 @@ static jerry_value_t unbind(
 
     WITH_JS_RUNNER_APP(app, {
         js_input_unbind(app);
-        js_runner_app_stop_if_done(app);
+        js_runner_app_stop_if_done_later(app);
     });
 
     return jerry_undefined();

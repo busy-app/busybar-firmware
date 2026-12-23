@@ -123,6 +123,21 @@ void js_runner_app_stop_if_done(JsRunnerApp* app) {
     }
 }
 
+static void js_runner_app_stop_if_done_callback(void* context) {
+    JsRunnerApp* instance = context;
+    furi_assert(instance);
+
+    // An earlier check may have finished the script already: report it only once
+    if((furi_event_flag_get(instance->is_idle) & JS_RUNNER_APP_FLAG_IDLE) == 0) {
+        js_runner_app_stop_if_done(instance);
+    }
+}
+
+void js_runner_app_stop_if_done_later(JsRunnerApp* instance) {
+    furi_event_loop_pend_callback(
+        instance->event_loop, js_runner_app_stop_if_done_callback, instance);
+}
+
 void js_run_jobs(void) {
     JsRunnerApp* app = js_runner_static_context.app;
     furi_assert(app);

@@ -1,5 +1,7 @@
 #include "js_interval.h"
 
+#include <math.h>
+
 #define TAG "JsInterval"
 
 static void interval_callback(void* context) {
@@ -9,8 +11,10 @@ static void interval_callback(void* context) {
         const IntervalContext* interval_context =
             IntervalDict_cget(app->interval.intervals, timer_id);
         if(interval_context) {
-            jerry_value_t result =
-                jerry_call(interval_context->callback, jerry_undefined(), NULL, 0);
+            // The callback may clear its own timer, which drops the timer's reference to it
+            jerry_value_t callback = jerry_value_copy(interval_context->callback);
+            jerry_value_t result = jerry_call(callback, jerry_undefined(), NULL, 0);
+            jerry_value_free(callback);
             if(jerry_value_is_exception(result)) {
                 FuriString* exception_string = js_get_exception_string(result);
 
@@ -68,8 +72,13 @@ static jerry_value_t set_interval_or_timeout(
 
     jerry_value_t callback_val = args[0];
     float timeout_ms = jerry_value_as_number(args[1]);
-    if(timeout_ms < MIN_INTERVAL_DELAY_MS) {
-        timeout_ms = MIN_INTERVAL_DELAY_MS;
+    if(isnan(timeout_ms)) {
+        return jerry_throw_sz(JERRY_ERROR_TYPE, "Delay must not be NaN");
+    }
+
+    const float min_delay_ms = once ? MIN_TIMEOUT_DELAY_MS : MIN_INTERVAL_DELAY_MS;
+    if(timeout_ms < min_delay_ms) {
+        timeout_ms = min_delay_ms;
     }
 
     uint32_t timer_id = 0;
@@ -126,7 +135,7 @@ static jerry_value_t clear_interval(
 
     WITH_JS_RUNNER_APP(app, {
         js_interval_abort(app, timer_id);
-        js_runner_app_stop_if_done(app);
+        js_runner_app_stop_if_done_later(app);
     });
     return jerry_undefined();
 }

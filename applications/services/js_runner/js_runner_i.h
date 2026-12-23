@@ -25,7 +25,9 @@
 #define JS_TRACE(...)
 #endif
 
-#define MIN_INTERVAL_DELAY_MS 10.0f
+// A periodic timer needs a non-zero period: the event loop divides the elapsed time by it
+#define MIN_INTERVAL_DELAY_MS 1.0f
+#define MIN_TIMEOUT_DELAY_MS  0.0f
 #define MAX_FETCH_MESSAGES    32
 #define MAX_COMMAND_MESSAGES  4
 
@@ -48,6 +50,8 @@ extern JsRunnerStaticContext js_runner_static_context;
 #define JS_ARG_OR_UNDEFINED(n) (args_count > (n) ? args[(n)] : jerry_undefined())
 
 void js_runner_app_stop_if_done(JsRunnerApp* app);
+// For functions called from JS: the callback that calls them may start another task before it returns
+void js_runner_app_stop_if_done_later(JsRunnerApp* instance);
 void js_run_jobs(void);
 
 /** @brief Allocate Jerryscript context for current thread. This function is used by jerryscript glue.
