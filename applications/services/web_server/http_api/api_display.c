@@ -7,7 +7,7 @@
 #include <back_display/back_display.h>
 #include <front_display/front_display.h>
 #include <furi_hal_rtc.h>
-#include <font_registry/fonts.h>
+#include <font_registry/font_registry.h>
 #include <brightness_control/brightness_control.h>
 #include <status_lights/status_lights.h>
 #include <lvgl.h>
@@ -69,43 +69,13 @@ static bool api_display_draw_parse_text_element(
             break;
         }
 
-        static const char* const font_names[] = {
-            "tiny",
-            "small",
-            "normal",
-            "condensed",
-            "bold",
-            "large",
-            "extra_large",
-            "global",
-            "superscript",
-        };
-
-        static const char* const font_paths[] = {
-            FONT_BUSY_TINY,
-            FONT_BUSY_REGULAR_5,
-            FONT_BUSY_REGULAR_7,
-            FONT_BUSY_CONDENSED_7,
-            FONT_BUSY_BOLD_7,
-            FONT_BUSY_REGULAR_9,
-            FONT_BUSY_BOLD_10,
-            FONT_LANA_PIXEL_REGULAR_11,
-            FONT_BUSY_SUPERSCRIPT_7,
-        };
-
-        const char* font_path =
-            value_index_map_string(font_names, font_paths, COUNT_OF(font_names), font_name);
-        if(!font_path) {
+        const FontRegistryNamedFont font = font_registry_find_named_font(font_name);
+        if(font == FontRegistryNamedFontMax) {
             furi_string_cat_printf(error, FIELD_INVALID_ERROR_NO_DETAILS("font"));
             free(font_name);
             break;
         }
-        if(strcmp(font_path, font_paths[0]) == 0 && strcmp(font_name, font_names[0]) != 0) {
-            // Unknown font name mapped to default — reject
-            furi_string_cat_printf(error, FIELD_INVALID_ERROR_NO_DETAILS("font"));
-            free(font_name);
-            break;
-        }
+        const char* font_path = font_registry_get_named_font_path(font);
         canvas_element->text.font_path = strdup(font_path);
         free(font_name);
 
