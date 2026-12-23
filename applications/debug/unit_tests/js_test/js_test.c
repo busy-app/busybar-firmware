@@ -835,6 +835,75 @@ MU_TEST(js_tests_display_text) {
     mu_assert_string_eq("OK\n", buf);
 }
 
+#define TIMER_TEST_TIMEOUT_MS (1000)
+
+// 20 chained callbacks took at least 200 ms with the former 10 ms minimum delay
+MU_TEST(js_tests_timer_min_delay) {
+    char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
+
+    const DisplayTestResult result = display_test_run(
+        "const failures = [];"
+        "function check(name, ok) { if(!ok) failures.push(name); }"
+        "function throws(f, type) { try { f(); return false; } catch(e) { return e instanceof type; } }"
+        "check('timeout nan', throws(() => setTimeout(() => {}, NaN), TypeError));"
+        "check('interval nan', throws(() => setInterval(() => {}, NaN), TypeError));"
+        "const TICKS = 20;"
+        "const MAX_MS = 100;"
+        "let count = 0;"
+        "let start = Date.now();"
+        "function startInterval() {"
+        "  check('timeout delay', Date.now() - start < MAX_MS);"
+        "  count = 0;"
+        "  start = Date.now();"
+        "  const id = setInterval(() => {"
+        "    if(++count < TICKS) return;"
+        "    clearInterval(id);"
+        "    check('interval delay', Date.now() - start < MAX_MS);"
+        "    console.log(failures.length === 0 ? 'OK' : 'FAIL ' + failures.join());"
+        "  }, 0);"
+        "}"
+        "function onTimeout() {"
+        "  if(++count < TICKS) setTimeout(onTimeout, 0); else startInterval();"
+        "}"
+        "setTimeout(onTimeout, -5);",
+        buf,
+        TIMER_TEST_TIMEOUT_MS);
+
+    DISPLAY_TEST_ASSERT_RAN(result);
+    mu_assert_int_eq(JsRunnerErrorNone, result.join_error);
+    mu_assert_string_eq("OK\n", buf);
+}
+
+// Ending the last task and starting another one in the same callback must not finish the script.
+// The garbage forces a collection while the callback runs after it has cleared its own timer.
+MU_TEST(js_tests_task_replaced_in_callback) {
+    char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
+
+    const DisplayTestResult result = display_test_run(
+        "function run(label, next) {"
+        "  let count = 0;"
+        "  const id = setInterval(() => {"
+        "    if(++count < 3) return;"
+        "    clearInterval(id);"
+        "    for(let i = 0; i < 500; i++) { const garbage = { text: label + i }; }"
+        "    next(label);"
+        "  }, 1);"
+        "}"
+        "run('a', (a) => {"
+        "  const s = display.createSurface('front');"
+        "  setTimeout(() => {"
+        "    s.destroy();"
+        "    run(a + 'b', (ab) => setTimeout(() => console.log(ab), 0));"
+        "  }, 0);"
+        "});",
+        buf,
+        TIMER_TEST_TIMEOUT_MS);
+
+    DISPLAY_TEST_ASSERT_RAN(result);
+    mu_assert_int_eq(JsRunnerErrorNone, result.join_error);
+    mu_assert_string_eq("ab\n", buf);
+}
+
 MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_console);
     MU_RUN_TEST(js_tests_modules);
@@ -849,6 +918,8 @@ MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_display_surface_closed_on_exception);
     MU_RUN_TEST(js_tests_display_images);
     MU_RUN_TEST(js_tests_display_text);
+    MU_RUN_TEST(js_tests_timer_min_delay);
+    MU_RUN_TEST(js_tests_task_replaced_in_callback);
 }
 
 int run_minunit_js_test(void) {
