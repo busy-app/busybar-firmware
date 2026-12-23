@@ -307,6 +307,7 @@ or a `fillRect()` that covers the whole surface, is the fastest way to redraw ev
 | `drawLine(x0, y0, x1, y1, color)`        | Draw a 1 pixel wide line, including both end points          |
 | `putPixels(x, y, width, height, data)`   | Draw a block of pixels from an array of colours              |
 | `drawImage(image, x, y)`                 | Draw an image loaded with `display.loadImage()` (see below)  |
+| `drawText(text, x, y, font, color)`      | Draw a line of text (see below)                              |
 | `present()`                              | Show the frame drawn since the last `present()` call         |
 | `destroy()`                              | Remove the surface from the display                          |
 
@@ -392,13 +393,52 @@ ones are mixed with it. The back display shows the brightness of the image. Imag
 - The part of the source rectangle outside of the image is not drawn, and the rest stays in place: drawing a single
   frame from a sprite sheet is safe even at its edges.
 
+### Text
+
+`drawText(text, x, y, font, color)` draws one line of text, with the top left corner of the line at (`x`, `y`).
+`display.measureText(text, font)` returns the size of the same text without drawing it, which is enough to align,
+centre, wrap or scroll text in the application:
+
+```js
+const surface = display.createSurface("front");
+const label = "12:30";
+const size = display.measureText(label, "bold");
+const x = Math.floor((surface.width - size.width) / 2);
+const y = Math.floor((surface.height - size.height) / 2);
+
+surface.clear();
+surface.drawText(label, x, y, "bold", 0xFFFFFF);
+surface.present();
+```
+
+- `font` is one of the font names of the `display/draw` HTTP request: `tiny`, `small`, `normal`, `condensed`,
+  `bold`, `large`, `extra_large`, `global` and `superscript`. The text looks the same as a `text` element of that
+  request drawn at the same position.
+- `text` is a string of at most 1024 bytes in UTF-8. Characters that the font does not have are drawn as a box.
+  Control characters, including `\n`, are not drawn and take no space: to draw several lines, call `drawText()`
+  for each of them.
+- Fractional `x` and `y` are rounded down. The text is not clipped to a width: draw over the parts that should not
+  be visible, e.g. the area around a scrolling text.
+- `measureText()` returns an object with the following properties, in pixels:
+
+| Property   | Meaning                                                                                            |
+| ---------- | -------------------------------------------------------------------------------------------------- |
+| `width`    | Width of the text: the distance from `x` to where the next character would be drawn               |
+| `height`   | Line height of the font                                                                            |
+| `baseline` | Distance from the top of the line to the baseline of the font                                      |
+| `inkTop`   | Distance from the top of the line to the highest pixel this text draws, `0` if it draws none       |
+
+- A font is loaded the first time an application uses it, and stays loaded until the application exits. Most fonts
+  take a few kilobytes, while `global`, the font with the most characters, takes about 390 KB. Its memory is not
+  counted towards `heap_size_kib`.
+
 ### Errors
 
 | Error type   | Reason                                                                                                                                                                                                         |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TypeError`  | Wrong display name, missing argument, wrong number of `drawImage()` arguments, an argument of a wrong type, `NaN` or infinity, an image not returned by `loadImage()`, or an image path that is not allowed |
-| `RangeError` | Colour outside of `0x000000`-`0xFFFFFF`, block size not a positive integer, `data` shorter than the block, an image source rectangle that is not made of integers or is scaled, the image memory limit reached, or not enough memory for a new surface or an image |
-| `Error`      | A surface is already open on the display, the surface is destroyed, the image file is not found, or it is not a valid image in a supported format                                                             |
+| `TypeError`  | Wrong display name, missing argument, wrong number of `drawImage()` arguments, an argument of a wrong type, `NaN` or infinity, an image not returned by `loadImage()`, an image path that is not allowed, or an unknown font name |
+| `RangeError` | Colour outside of `0x000000`-`0xFFFFFF`, block size not a positive integer, `data` shorter than the block, an image source rectangle that is not made of integers or is scaled, the image memory limit reached, text longer than 1024 bytes, or not enough memory for a new surface, an image or a font |
+| `Error`      | A surface is already open on the display, the surface is destroyed, the image file is not found, it is not a valid image in a supported format, or a font fails to load                                     |
 
 @page javascript-applications-manifest-schema Appendix 1: Manifest File Schema
 
