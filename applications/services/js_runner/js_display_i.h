@@ -74,3 +74,14 @@ jerry_value_t js_display_draw_image_method_handler(
     const jerry_call_info_t* call_info,
     const jerry_value_t args[],
     const jerry_length_t args_count);
+
+// Text (js_display_text.c)
+
+jerry_value_t js_display_measure_text_method_handler(
+    const jerry_call_info_t* call_info,
+    const jerry_value_t args[],
+    const jerry_length_t args_count);
+jerry_value_t js_display_draw_text_method_handler(
+    const jerry_call_info_t* call_info,
+    const jerry_value_t args[],
+    const jerry_length_t args_count);

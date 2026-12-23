@@ -9,6 +9,7 @@
 #include <furi/furi.h>
 #include <toolbox/api_lock.h>
 #include <gui/gui.h>
+#include <font_registry/font_registry.h>
 #include <fetch/fetch.h>
 
 #pragma GCC diagnostic push
@@ -56,6 +57,8 @@ typedef struct JsRunnerAppDisplay {
     Gui* gui;
     JsDisplaySurfaceObject* surface_objects[GuiDisplayIdMax];
     size_t images_size; /**< Decoded size of the loaded images, counted against the budget. */
+    FontRegistry* font_registry;
+    const lv_font_t* fonts[FontRegistryNamedFontMax]; /**< Loaded on first use, NULL until then. */
 } JsRunnerAppDisplay;
 
 typedef struct JsFetch JsFetch;

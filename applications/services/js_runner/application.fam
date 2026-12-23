@@ -7,7 +7,7 @@ App(
     order=300,
     targets=["f20", "f21", "f22"],
     provides=["cli_js"],
-    requires=["gui"],
+    requires=["gui", "font_registry"],
     sources=[
         "js_runner.c",
         "js_interval.c",
@@ -27,6 +27,7 @@ App(
         "js_display_image_api.c",
         "js_display_pixels.c",
         "js_display_surface.c",
+        "js_display_text.c",
         "js_util.c",
         "js_url.c",
         "js_stubs.c",

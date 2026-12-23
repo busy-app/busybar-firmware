@@ -118,6 +118,7 @@ static const JsDisplayMethod js_display_surface_methods[] = {
     {"drawLine", js_display_draw_line_method_handler},
     {"putPixels", js_display_put_pixels_method_handler},
     {"drawImage", js_display_draw_image_method_handler},
+    {"drawText", js_display_draw_text_method_handler},
     {"present", js_display_present_method_handler},
     {"destroy", js_display_destroy_method_handler},
 };
@@ -201,6 +202,7 @@ void js_setup_display(void) {
 
     js_set_method(display_obj, "createSurface", js_display_create_surface_method_handler);
     js_set_method(display_obj, "loadImage", js_display_load_image_method_handler);
+    js_set_method(display_obj, "measureText", js_display_measure_text_method_handler);
     js_set_property(global_obj, JS_DISPLAY_OBJECT_NAME, display_obj);
 
     jerry_value_free(global_obj);
@@ -211,6 +213,7 @@ void js_runner_app_display_init(JsRunnerAppDisplay* instance) {
 
     memset(instance, 0, sizeof(JsRunnerAppDisplay));
     instance->gui = furi_record_open(RECORD_GUI);
+    instance->font_registry = furi_record_open(RECORD_FONT_REGISTRY);
 }
 
 void js_runner_app_display_abort(JsRunnerAppDisplay* instance) {
@@ -231,6 +234,13 @@ void js_runner_app_display_deinit(JsRunnerAppDisplay* instance) {
     // Freeing the engine frees every image object
     furi_assert(instance->images_size == 0);
 
+    for(size_t i = 0; i < COUNT_OF(instance->fonts); ++i) {
+        if(instance->fonts[i] != NULL) {
+            font_registry_unload_font(instance->font_registry, instance->fonts[i]);
+        }
+    }
+
+    furi_record_close(RECORD_FONT_REGISTRY);
     furi_record_close(RECORD_GUI);
 }
 
