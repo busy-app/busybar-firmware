@@ -6,6 +6,7 @@
 
 #define RASTER_PIXEL_SIZE_MAX    (3U)
 #define RASTER_BGR888_PIXEL_SIZE (3U)
+#define RASTER_ALPHA_SHIFT       (3U * CHAR_BIT)
 
 typedef struct {
     uint8_t bytes[RASTER_PIXEL_SIZE_MAX];
@@ -20,6 +21,7 @@ typedef struct {
     RasterEncodeHandler encode;
     RasterFillSpanHandler fill_span;
     RasterPutSpanHandler put_span;
+    RasterPutSpanHandler blend_span;
 } RasterFormatDescriptor;
 
 typedef struct {
@@ -102,6 +104,43 @@ static void
     }
 }
 
+static uint8_t raster_alpha_from_hex(uint32_t hex) {
+    return (hex >> RASTER_ALPHA_SHIFT) & UINT8_MAX;
+}
+
+static uint8_t raster_blend_channel(uint8_t source, uint8_t destination, uint8_t alpha) {
+    const uint32_t mixed = (uint32_t)source * alpha + (uint32_t)destination * (UINT8_MAX - alpha);
+    return (mixed + UINT8_MAX / 2) / UINT8_MAX;
+}
+
+static void
+    raster_l8_blend_span_handler(uint8_t* data, size_t pixels_count, const uint32_t* colors) {
+    for(size_t i = 0; i < pixels_count; ++i) {
+        const uint8_t alpha = raster_alpha_from_hex(colors[i]);
+
+        if(alpha != 0) {
+            const uint8_t luma = color_rgb_to_l8(raster_color_from_hex(colors[i]));
+            data[i] = raster_blend_channel(luma, data[i], alpha);
+        }
+    }
+}
+
+static void
+    raster_bgr888_blend_span_handler(uint8_t* data, size_t pixels_count, const uint32_t* colors) {
+    for(size_t i = 0; i < pixels_count; ++i) {
+        const uint8_t alpha = raster_alpha_from_hex(colors[i]);
+
+        if(alpha != 0) {
+            const Color color = raster_color_from_hex(colors[i]);
+            data[0] = raster_blend_channel(color.b, data[0], alpha);
+            data[1] = raster_blend_channel(color.g, data[1], alpha);
+            data[2] = raster_blend_channel(color.r, data[2], alpha);
+        }
+
+        data += RASTER_BGR888_PIXEL_SIZE;
+    }
+}
+
 static const RasterFormatDescriptor raster_formats[] = {
     [RasterFormatL8] =
         {
@@ -109,6 +148,7 @@ static const RasterFormatDescriptor raster_formats[] = {
             .encode = raster_l8_encode_handler,
             .fill_span = raster_l8_fill_span_handler,
             .put_span = raster_l8_put_span_handler,
+            .blend_span = raster_l8_blend_span_handler,
         },
     [RasterFormatBGR888] =
         {
@@ -116,6 +156,7 @@ static const RasterFormatDescriptor raster_formats[] = {
             .encode = raster_bgr888_encode_handler,
             .fill_span = raster_bgr888_fill_span_handler,
             .put_span = raster_bgr888_put_span_handler,
+            .blend_span = raster_bgr888_blend_span_handler,
         },
 };
 
@@ -400,15 +441,16 @@ void raster_draw_line(
     raster_draw_line_steps(instance, &line, &pixel);
 }
 
-void raster_put_pixels(
+static void raster_write_block(
     Raster* instance,
     int32_t x,
     int32_t y,
     int32_t width,
     int32_t height,
     const uint32_t* colors,
-    size_t stride) {
-    furi_check(instance);
+    size_t stride,
+    RasterPutSpanHandler write_span) {
+    furi_assert(instance);
     raster_check_coordinate(x);
     raster_check_coordinate(y);
     furi_check((width >= 0) && (width <= RASTER_COORDINATE_MAX));
@@ -425,16 +467,41 @@ void raster_put_pixels(
     if(!raster_box_is_empty(&clipped)) {
         furi_check(colors);
 
-        const RasterPutSpanHandler put_span = raster_formats[instance->format].put_span;
         const size_t span_length = clipped.right - clipped.left;
 
         for(int32_t row = clipped.top; row < clipped.bottom; ++row) {
             const uint32_t* row_colors =
                 colors + (size_t)(row - y) * stride + (size_t)(clipped.left - x);
-            put_span(
+            write_span(
                 raster_get_pixel_address(instance, clipped.left, row), span_length, row_colors);
         }
     }
+}
+
+void raster_put_pixels(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    const uint32_t* colors,
+    size_t stride) {
+    furi_check(instance);
+    raster_write_block(
+        instance, x, y, width, height, colors, stride, raster_formats[instance->format].put_span);
+}
+
+void raster_blend_pixels(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    const uint32_t* colors,
+    size_t stride) {
+    furi_check(instance);
+    raster_write_block(
+        instance, x, y, width, height, colors, stride, raster_formats[instance->format].blend_span);
 }
 
 bool raster_is_covered_by_rect(
