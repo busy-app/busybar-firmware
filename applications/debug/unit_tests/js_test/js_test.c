@@ -518,6 +518,61 @@ MU_TEST(js_tests_display_put_pixels) {
     mu_assert_string_eq("OK\n", buf);
 }
 
+MU_TEST(js_tests_display_clip) {
+    char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
+
+    const DisplayTestResult result = display_test_run(
+        "const failures = [];"
+        "function check(name, condition) { if(!condition) failures.push(name); }"
+        "function throws(fn, type) {"
+        "    try { fn(); } catch(e) { return e.constructor === type; }"
+        "    return false;"
+        "}"
+        "function bounds(c) { return [c.x, c.y, c.width, c.height].join(); }"
+        "const s = display.createSurface('front');"
+        "check('surface bounds', bounds(s) === '0,0,72,16');"
+        "const c = s.clip(10, 2, 20, 8);"
+        "check('bounds', bounds(c) === '10,2,20,8');"
+        "check('nested', bounds(c.clip(0, 0, 15, 100)) === '10,2,5,8');"
+        "check('negative size', bounds(s.clip(30, 10, -10, -5)) === '20,5,10,5');"
+        "check('fraction', bounds(s.clip(0.5, 0.5, 1, 1)) === '0,0,1,1');"
+        "check('outside', s.clip(100, 100, 5, 5).width === 0 && s.clip(-9, 0, 5, 5).width === 0);"
+        "check('methods', typeof c.drawText === 'function' && typeof c.clip === 'function');"
+        "check('arg count', throws(() => s.clip(0, 0, 1), TypeError));"
+        "check('arg type', throws(() => s.clip(0, 0, NaN, 1), TypeError));"
+        "c.clear();"
+        "c.clear(0x123456);"
+        "c.fillRect(0, 0, 72, 16, 0xFF0000);"
+        "c.strokeRect(5, 0, 30, 16, 0x00FF00);"
+        "c.drawLine(0, 0, 71, 15, 0x0000FF);"
+        "c.setPixel(11, 3, 0xFFFFFF);"
+        "c.putPixels(0, 0, 72, 16, new Uint32Array(72 * 16).fill(0x808080));"
+        "c.drawText('Clipped text', -5, 2, 'small', 0xFFFFFF);"
+        "s.clip(0, 0, 0, 0).fillRect(0, 0, 72, 16, 0xFFFFFF);"
+        "c.present();"
+        "const kept = s.clip(0, 0, 8, 8);"
+        "c.destroy();"
+        "c.destroy();"
+        "check('destroyed clip', throws(() => c.present(), Error));"
+        "check('destroyed clip draw', throws(() => c.fillRect(0, 0, 1, 1, 0), Error));"
+        "check('surface after clip', !throws(() => s.fillRect(0, 0, 1, 1, 0), Error));"
+        "kept.fillRect(0, 0, 1, 1, 0);"
+        "s.destroy();"
+        "check('surface destroyed', throws(() => kept.fillRect(0, 0, 1, 1, 0), Error));"
+        "check('clip of destroyed', throws(() => kept.clip(0, 0, 1, 1), Error));"
+        "const next = display.createSurface('front');"
+        "check('old clip on new surface', throws(() => kept.present(), Error));"
+        "next.clip(0, 0, 4, 4).fillRect(0, 0, 4, 4, 0xFFFFFF);"
+        "next.destroy();"
+        "console.log(failures.length === 0 ? 'OK' : 'FAIL ' + failures.join());",
+        buf,
+        DISPLAY_JOIN_TIMEOUT_MS);
+
+    DISPLAY_TEST_ASSERT_RAN(result);
+    mu_assert_int_eq(JsRunnerErrorNone, result.join_error);
+    mu_assert_string_eq("OK\n", buf);
+}
+
 MU_TEST(js_tests_display_surface_keeps_app_alive) {
     char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
 
@@ -789,6 +844,7 @@ MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_callback);
     MU_RUN_TEST(js_tests_display_surface_api);
     MU_RUN_TEST(js_tests_display_put_pixels);
+    MU_RUN_TEST(js_tests_display_clip);
     MU_RUN_TEST(js_tests_display_surface_keeps_app_alive);
     MU_RUN_TEST(js_tests_display_surface_closed_on_exception);
     MU_RUN_TEST(js_tests_display_images);

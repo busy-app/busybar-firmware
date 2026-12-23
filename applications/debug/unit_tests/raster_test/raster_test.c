@@ -25,6 +25,17 @@ typedef struct {
 static const Color raster_test_white = COLOR_MAKE_HEX(RASTER_TEST_WHITE);
 static const Color raster_test_black = COLOR_MAKE_HEX(RASTER_TEST_BLACK);
 
+static const RasterTestLine raster_test_lines[] = {
+    {0, 0, 47, 47},
+    {47, 3, 2, 40},
+    {-100, 20, 140, 27},
+    {20, -100, 27, 140},
+    {30, 45, 10, 0},
+    {-1000, -999, 1000, 1001},
+    {5, 30, 45, 29},
+    {17, 13, 17, 13},
+};
+
 // Compares an L8 raster to rows of RASTER_TEST_PIXEL_SET (white) and RASTER_TEST_PIXEL_CLEAR (black)
 static bool raster_test_matches(const Raster* raster, const char* pattern) {
     const uint8_t* data = raster_get_data(raster);
@@ -362,24 +373,13 @@ MU_TEST(raster_line_far_end_points) {
 }
 
 MU_TEST(raster_line_clipping_keeps_pixels) {
-    static const RasterTestLine lines[] = {
-        {0, 0, 47, 47},
-        {47, 3, 2, 40},
-        {-100, 20, 140, 27},
-        {20, -100, 27, 140},
-        {30, 45, 10, 0},
-        {-1000, -999, 1000, 1001},
-        {5, 30, 45, 29},
-        {17, 13, 17, 13},
-    };
-
     Raster* big =
         raster_alloc(RasterFormatL8, RASTER_TEST_CLIP_BIG_SIZE, RASTER_TEST_CLIP_BIG_SIZE);
     Raster* window =
         raster_alloc(RasterFormatL8, RASTER_TEST_CLIP_WINDOW_SIZE, RASTER_TEST_CLIP_WINDOW_SIZE);
 
-    for(size_t i = 0; i < COUNT_OF(lines); ++i) {
-        const RasterTestLine* line = &lines[i];
+    for(size_t i = 0; i < COUNT_OF(raster_test_lines); ++i) {
+        const RasterTestLine* line = &raster_test_lines[i];
 
         raster_fill(big, raster_test_black);
         raster_fill(window, raster_test_black);
@@ -649,6 +649,167 @@ MU_TEST(raster_fill_mask_clipped_with_stride) {
     raster_free(raster);
 }
 
+MU_TEST(raster_clip_limits_every_primitive) {
+    Raster* raster = raster_alloc(RasterFormatL8, 6, 5);
+    const char* clipped = "......"
+                          ".###.."
+                          ".###.."
+                          ".###.."
+                          "......";
+    uint32_t colors[6 * 5];
+    uint32_t opaque_colors[6 * 5];
+    uint8_t coverage[6 * 5];
+
+    for(size_t i = 0; i < COUNT_OF(colors); ++i) {
+        colors[i] = RASTER_TEST_WHITE;
+        opaque_colors[i] = RASTER_TEST_OPAQUE | RASTER_TEST_WHITE;
+        coverage[i] = UINT8_MAX;
+    }
+
+    raster_set_clip(raster, 1, 1, 3, 3);
+
+    raster_fill(raster, raster_test_white);
+    mu_assert(raster_test_matches(raster, clipped), "raster_fill() not clipped");
+
+    raster_reset_clip(raster);
+    raster_fill(raster, raster_test_black);
+    raster_set_clip(raster, 1, 1, 3, 3);
+    raster_fill_rect(raster, -1, -1, 10, 10, raster_test_white);
+    mu_assert(raster_test_matches(raster, clipped), "raster_fill_rect() not clipped");
+
+    raster_reset_clip(raster);
+    raster_fill(raster, raster_test_black);
+    raster_set_clip(raster, 1, 1, 3, 3);
+    raster_put_pixels(raster, 0, 0, 6, 5, colors, 6);
+    mu_assert(raster_test_matches(raster, clipped), "raster_put_pixels() not clipped");
+
+    raster_reset_clip(raster);
+    raster_fill(raster, raster_test_black);
+    raster_set_clip(raster, 1, 1, 3, 3);
+    raster_blend_pixels(raster, 0, 0, 6, 5, opaque_colors, 6);
+    mu_assert(raster_test_matches(raster, clipped), "raster_blend_pixels() not clipped");
+
+    raster_reset_clip(raster);
+    raster_fill(raster, raster_test_black);
+    raster_set_clip(raster, 1, 1, 3, 3);
+    raster_fill_mask(raster, 0, 0, 6, 5, coverage, 6, raster_test_white);
+    mu_assert(raster_test_matches(raster, clipped), "raster_fill_mask() not clipped");
+
+    raster_reset_clip(raster);
+    raster_fill(raster, raster_test_black);
+    raster_set_clip(raster, 1, 1, 3, 3);
+    raster_stroke_rect(raster, 0, 0, 6, 5, raster_test_white);
+    raster_stroke_rect(raster, 1, 1, 5, 5, raster_test_white);
+    raster_set_pixel(raster, 0, 0, raster_test_white);
+    raster_set_pixel(raster, 3, 3, raster_test_white);
+    raster_set_pixel(raster, 4, 3, raster_test_white);
+    mu_assert(
+        raster_test_matches(
+            raster,
+            "......"
+            ".###.."
+            ".#...."
+            ".#.#.."
+            "......"),
+        "raster_stroke_rect() or raster_set_pixel() not clipped");
+
+    raster_reset_clip(raster);
+    raster_fill(raster, raster_test_white);
+    mu_check(raster_test_matches(
+        raster,
+        "######"
+        "######"
+        "######"
+        "######"
+        "######"));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_clip_keeps_line_pixels) {
+    Raster* whole =
+        raster_alloc(RasterFormatL8, RASTER_TEST_CLIP_BIG_SIZE, RASTER_TEST_CLIP_BIG_SIZE);
+    Raster* clipped =
+        raster_alloc(RasterFormatL8, RASTER_TEST_CLIP_BIG_SIZE, RASTER_TEST_CLIP_BIG_SIZE);
+    Raster* window =
+        raster_alloc(RasterFormatL8, RASTER_TEST_CLIP_WINDOW_SIZE, RASTER_TEST_CLIP_WINDOW_SIZE);
+
+    for(size_t i = 0; i < COUNT_OF(raster_test_lines); ++i) {
+        const RasterTestLine* line = &raster_test_lines[i];
+
+        raster_reset_clip(clipped);
+        raster_fill(clipped, raster_test_black);
+        raster_set_clip(
+            clipped,
+            RASTER_TEST_CLIP_WINDOW_X,
+            RASTER_TEST_CLIP_WINDOW_Y,
+            RASTER_TEST_CLIP_WINDOW_SIZE,
+            RASTER_TEST_CLIP_WINDOW_SIZE);
+        raster_draw_line(clipped, line->x0, line->y0, line->x1, line->y1, raster_test_white);
+
+        raster_fill(whole, raster_test_black);
+        raster_draw_line(whole, line->x0, line->y0, line->x1, line->y1, raster_test_white);
+
+        // The window shows what the clip lets through; outside of it the clipped raster stays black
+        raster_fill(window, raster_test_black);
+        raster_draw_line(
+            window,
+            line->x0 - RASTER_TEST_CLIP_WINDOW_X,
+            line->y0 - RASTER_TEST_CLIP_WINDOW_Y,
+            line->x1 - RASTER_TEST_CLIP_WINDOW_X,
+            line->y1 - RASTER_TEST_CLIP_WINDOW_Y,
+            raster_test_white);
+        mu_check(raster_test_window_matches(clipped, window));
+        mu_check(raster_test_window_matches(whole, window));
+
+        // Blanking the clip then leaves no pixel lit
+        raster_fill(clipped, raster_test_black);
+        const uint8_t* data = raster_get_data(clipped);
+        bool is_black = true;
+        for(size_t k = 0; (k < raster_get_data_size(clipped)) && is_black; ++k) {
+            is_black = (data[k] == 0);
+        }
+        mu_assert(is_black, "Line drawn outside of the clip");
+    }
+
+    raster_free(window);
+    raster_free(clipped);
+    raster_free(whole);
+}
+
+MU_TEST(raster_clip_normalized) {
+    Raster* raster = raster_alloc(RasterFormatL8, 4, 3);
+
+    raster_set_clip(raster, 3, 2, -2, -2);
+    raster_fill(raster, raster_test_white);
+    mu_assert(
+        raster_test_matches(
+            raster,
+            ".##."
+            ".##."
+            "...."),
+        "Negative clip size not normalized");
+
+    raster_reset_clip(raster);
+    raster_fill(raster, raster_test_black);
+    raster_set_clip(raster, -5, -5, 3, 3);
+    raster_fill(raster, raster_test_white);
+    raster_draw_line(raster, -10, -10, 10, 10, raster_test_white);
+    raster_set_clip(raster, 2, 1, 5, 5);
+    raster_set_pixel(raster, 3, 2, raster_test_white);
+    raster_set_pixel(raster, 1, 2, raster_test_white);
+    mu_assert(
+        raster_test_matches(
+            raster,
+            "...."
+            "...."
+            "...#"),
+        "Clip outside of the raster draws, or the clip is not limited to the raster");
+    mu_check(raster_is_covered_by_rect(raster, 0, 0, 4, 3));
+
+    raster_free(raster);
+}
+
 MU_TEST_SUITE(raster_test_suite) {
     MU_RUN_TEST(raster_alloc_black);
     MU_RUN_TEST(raster_bgr888_byte_order);
@@ -679,6 +840,9 @@ MU_TEST_SUITE(raster_test_suite) {
     MU_RUN_TEST(raster_fill_mask_bgr888);
     MU_RUN_TEST(raster_fill_mask_l8_matches_set_pixel);
     MU_RUN_TEST(raster_fill_mask_clipped_with_stride);
+    MU_RUN_TEST(raster_clip_limits_every_primitive);
+    MU_RUN_TEST(raster_clip_keeps_line_pixels);
+    MU_RUN_TEST(raster_clip_normalized);
 }
 
 int run_minunit_raster_test(void) {
