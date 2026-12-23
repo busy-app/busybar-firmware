@@ -64,11 +64,6 @@ static uint8_t raster_alpha_from_hex(uint32_t hex) {
     return (hex >> RASTER_ALPHA_SHIFT) & UINT8_MAX;
 }
 
-static uint8_t raster_blend_channel(uint8_t source, uint8_t destination, uint8_t alpha) {
-    const uint32_t mixed = (uint32_t)source * alpha + (uint32_t)destination * (UINT8_MAX - alpha);
-    return (mixed + UINT8_MAX / 2) / UINT8_MAX;
-}
-
 static void
     raster_l8_blend_span_handler(uint8_t* data, size_t pixels_count, const uint32_t* colors) {
     for(size_t i = 0; i < pixels_count; ++i) {

@@ -14,8 +14,9 @@
  *
  * Colours are given as Color values, or as 0xRRGGBB numbers for blocks of pixels. The alpha
  * component, or the highest byte of a number, is ignored: every primitive overwrites the
- * pixels it covers. The only exception is raster_blend_pixels(), which takes 0xAARRGGBB numbers
- * and mixes them with the pixels underneath. Greyscale formats convert colours with
+ * pixels it covers. The exceptions are raster_blend_pixels(), which takes 0xAARRGGBB numbers
+ * and mixes them with the pixels underneath, and raster_fill_mask(), which mixes a colour in by
+ * a separate opacity per pixel. Greyscale formats convert colours with
  * color_rgb_to_l8().
  *
  * The pixel data is stored row by row without padding. A Raster is not thread-safe.
@@ -252,6 +253,36 @@ void raster_blend_pixels(
     int32_t height,
     const uint32_t* colors,
     size_t stride);
+
+/**
+ * @brief Draw a colour through a coverage mask.
+ *
+ * Each mask value is the opacity of the colour over one pixel of a @p width by @p height
+ * block whose top left pixel lands on (x, y): 0 keeps the pixel, 255 replaces it with the
+ * colour, and the values in between mix the two, as in raster_blend_pixels(). Row r of the
+ * block starts at @p coverage[r * stride]. The parts of the block outside of the raster are
+ * skipped.
+ *
+ * @param[in,out] instance pointer to the Raster instance to be modified
+ * @param[in] x column of the top left pixel of the block
+ * @param[in] y row of the top left pixel of the block
+ * @param[in] width block width in pixels, from 0 to RASTER_COORDINATE_MAX
+ * @param[in] height block height in pixels, from 0 to RASTER_COORDINATE_MAX
+ * @param[in] coverage pointer to the mask values, at least (height - 1) * stride + width of them
+ *            (can be @c NULL if the block is empty)
+ * @param[in] stride number of mask values from the start of one row to the start of the next,
+ *            at least @p width
+ * @param[in] color colour to draw, its alpha component is ignored
+ */
+void raster_fill_mask(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    const uint8_t* coverage,
+    size_t stride,
+    Color color);
 
 /**
  * @brief Check whether a rectangle covers every pixel of the raster.

@@ -21,5 +21,11 @@ typedef struct {
     RasterPutSpanHandler blend_span; /**< Mixes 0xAARRGGBB colours into the pixels. */
 } RasterFormatDescriptor;
 
+/** Mixes two channel values in proportion to alpha (0: destination, 255: source), rounded. */
+static inline uint8_t raster_blend_channel(uint8_t source, uint8_t destination, uint8_t alpha) {
+    const uint32_t mixed = (uint32_t)source * alpha + (uint32_t)destination * (UINT8_MAX - alpha);
+    return (mixed + UINT8_MAX / 2) / UINT8_MAX;
+}
+
 /** Pixel format handlers, indexed by RasterFormat. */
 extern const RasterFormatDescriptor raster_formats[];

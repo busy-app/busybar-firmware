@@ -311,16 +311,14 @@ void raster_draw_line(
     raster_draw_line_steps(instance, &line, &pixel);
 }
 
-static void raster_write_block(
-    Raster* instance,
+// Checks the arguments of a block of pixels read from an array, and clips it to the raster
+static RasterBox raster_clip_block(
+    const Raster* instance,
     int32_t x,
     int32_t y,
     int32_t width,
     int32_t height,
-    const uint32_t* colors,
-    size_t stride,
-    RasterPutSpanHandler write_span) {
-    furi_assert(instance);
+    size_t stride) {
     raster_check_coordinate(x);
     raster_check_coordinate(y);
     furi_check((width >= 0) && (width <= RASTER_COORDINATE_MAX));
@@ -333,6 +331,22 @@ static void raster_write_block(
         .right = MIN(x + width, (int32_t)instance->width),
         .bottom = MIN(y + height, (int32_t)instance->height),
     };
+
+    return clipped;
+}
+
+static void raster_write_block(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    const uint32_t* colors,
+    size_t stride,
+    RasterPutSpanHandler write_span) {
+    furi_assert(instance);
+
+    const RasterBox clipped = raster_clip_block(instance, x, y, width, height, stride);
 
     if(!raster_box_is_empty(&clipped)) {
         furi_check(colors);
@@ -372,6 +386,57 @@ void raster_blend_pixels(
     furi_check(instance);
     raster_write_block(
         instance, x, y, width, height, colors, stride, raster_formats[instance->format].blend_span);
+}
+
+// Every byte of the supported formats is a channel, so a pixel is mixed byte by byte
+static void raster_fill_mask_span(
+    uint8_t* data,
+    size_t pixels_count,
+    size_t pixel_size,
+    const uint8_t* coverage,
+    const RasterPixel* pixel) {
+    for(size_t i = 0; i < pixels_count; ++i) {
+        const uint8_t alpha = coverage[i];
+
+        for(size_t byte = 0; (byte < pixel_size) && (alpha != 0); ++byte) {
+            data[byte] = raster_blend_channel(pixel->bytes[byte], data[byte], alpha);
+        }
+
+        data += pixel_size;
+    }
+}
+
+void raster_fill_mask(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    const uint8_t* coverage,
+    size_t stride,
+    Color color) {
+    furi_check(instance);
+
+    const RasterBox clipped = raster_clip_block(instance, x, y, width, height, stride);
+
+    if(!raster_box_is_empty(&clipped)) {
+        furi_check(coverage);
+
+        const RasterPixel pixel = raster_encode(instance, color);
+        const size_t pixel_size = raster_formats[instance->format].pixel_size;
+        const size_t span_length = clipped.right - clipped.left;
+
+        for(int32_t row = clipped.top; row < clipped.bottom; ++row) {
+            const uint8_t* row_coverage =
+                coverage + (size_t)(row - y) * stride + (size_t)(clipped.left - x);
+            raster_fill_mask_span(
+                raster_get_pixel_address(instance, clipped.left, row),
+                span_length,
+                pixel_size,
+                row_coverage,
+                &pixel);
+        }
+    }
 }
 
 bool raster_is_covered_by_rect(
