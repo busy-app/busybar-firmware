@@ -5,6 +5,25 @@
 #define FONT_CACHE_CAPACITY 7
 
 typedef struct {
+    const char* name;
+    const char* path;
+} FontRegistryNamedFontDescriptor;
+
+static const FontRegistryNamedFontDescriptor font_registry_named_fonts[] = {
+    [FontRegistryNamedFontTiny] = {"tiny", FONT_BUSY_TINY},
+    [FontRegistryNamedFontSmall] = {"small", FONT_BUSY_REGULAR_5},
+    [FontRegistryNamedFontNormal] = {"normal", FONT_BUSY_REGULAR_7},
+    [FontRegistryNamedFontCondensed] = {"condensed", FONT_BUSY_CONDENSED_7},
+    [FontRegistryNamedFontBold] = {"bold", FONT_BUSY_BOLD_7},
+    [FontRegistryNamedFontLarge] = {"large", FONT_BUSY_REGULAR_9},
+    [FontRegistryNamedFontExtraLarge] = {"extra_large", FONT_BUSY_BOLD_10},
+    [FontRegistryNamedFontGlobal] = {"global", FONT_LANA_PIXEL_REGULAR_11},
+    [FontRegistryNamedFontSuperscript] = {"superscript", FONT_BUSY_SUPERSCRIPT_7},
+};
+
+static_assert(COUNT_OF(font_registry_named_fonts) == FontRegistryNamedFontMax);
+
+typedef struct {
     const char* simulated_path;
     const lv_font_t* font;
 } FontRegistryBaked;
@@ -114,7 +133,7 @@ static const lv_font_t* font_registry_do_load_font(FontRegistry* instance, const
     return font_data;
 }
 
-const lv_font_t* font_registry_load_font(FontRegistry* instance, const char* font_path) {
+const lv_font_t* font_registry_try_load_font(FontRegistry* instance, const char* font_path) {
     furi_check(instance);
     furi_check(font_path);
 
@@ -129,19 +148,26 @@ const lv_font_t* font_registry_load_font(FontRegistry* instance, const char* fon
         loaded_font = stbds_shgetp_null(instance->loaded_fonts, font_path);
     } while(0);
 
-    if(!lv_loaded_font) {
-        FURI_LOG_W(TAG, "Font \"%s\" failed to load, using default", font_path);
-        lv_loaded_font = LV_FONT_DEFAULT;
-    }
-
-    furi_check(furi_mutex_release(instance->mutex) == FuriStatusOk);
-
+    // Inside the lock: a load on another thread can move the entries of the map
     if(loaded_font) {
         loaded_font->value.estimated_memory_size =
             font_registry_get_file_size(instance, font_path);
     }
 
+    furi_check(furi_mutex_release(instance->mutex) == FuriStatusOk);
+
     return lv_loaded_font;
+}
+
+const lv_font_t* font_registry_load_font(FontRegistry* instance, const char* font_path) {
+    const lv_font_t* font = font_registry_try_load_font(instance, font_path);
+
+    if(!font) {
+        FURI_LOG_W(TAG, "Font \"%s\" failed to load, using default", font_path);
+        font = LV_FONT_DEFAULT;
+    }
+
+    return font;
 }
 
 static bool font_registry_unload_baked_font(FontRegistry* instance, const lv_font_t* const_font) {
@@ -196,4 +222,22 @@ int font_registry_startup(void* arg) {
     furi_record_create(RECORD_FONT_REGISTRY, registry);
 
     return 0;
+}
+
+FontRegistryNamedFont font_registry_find_named_font(const char* name) {
+    furi_check(name);
+
+    FontRegistryNamedFont font = 0;
+
+    while((font < COUNT_OF(font_registry_named_fonts)) &&
+          (strcmp(name, font_registry_named_fonts[font].name) != 0)) {
+        ++font;
+    }
+
+    return font;
+}
+
+const char* font_registry_get_named_font_path(FontRegistryNamedFont font) {
+    furi_check(font < FontRegistryNamedFontMax);
+    return font_registry_named_fonts[font].path;
 }
