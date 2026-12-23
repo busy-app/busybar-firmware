@@ -6,6 +6,7 @@ Noteworthy internal libraries include:
 
 - `anim_file` - Support for animation files (see [assets/animations](/assets/animations) for more info)
 - `cli` - Bespoke command line interface support
+- `raster` - Pixel buffers with basic drawing primitives
 - `setting_provider` - JSON-based settings library (standard for BSB firmware)
 - `toolbox` - A collection of various small helper libraries
 

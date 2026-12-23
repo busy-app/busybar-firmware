@@ -1,8 +1,9 @@
 #include "raster.h"
 
-#include <furi.h>
 #include <limits.h>
 #include <string.h>
+
+#include <core/check.h>
 
 #define RASTER_PIXEL_SIZE_MAX    (3U)
 #define RASTER_BGR888_PIXEL_SIZE (3U)

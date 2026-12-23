@@ -1,0 +1,16 @@
+Import("env")
+
+env.Append(
+    LINT_SOURCES=[
+        Dir(".").srcnode(),
+    ],
+)
+
+libenv = env.Clone(FW_LIB_NAME="raster")
+libenv.ApplyLibFlags()
+
+sources = libenv.Glob("*.c", source=True)
+
+lib = libenv.StaticLibrary("${FW_LIB_NAME}", sources)
+libenv.Install("${LIB_DIST_DIR}", lib)
+Return("lib")

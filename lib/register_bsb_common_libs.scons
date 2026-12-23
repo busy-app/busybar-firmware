@@ -38,6 +38,7 @@ for libname in [
     "storage_utils",
     "js_app",
     "xpm",
+    "raster",
     "http",
     "fetch",
     "minimp3",
