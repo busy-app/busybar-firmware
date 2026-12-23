@@ -308,6 +308,7 @@ or a `fillRect()` that covers the whole surface, is the fastest way to redraw ev
 | `putPixels(x, y, width, height, data)`   | Draw a block of pixels from an array of colours              |
 | `drawImage(image, x, y)`                 | Draw an image loaded with `display.loadImage()` (see below)  |
 | `drawText(text, x, y, font, color)`      | Draw a line of text (see below)                              |
+| `clip(x, y, width, height)`              | Get a surface that draws only inside a rectangle (see below) |
 | `present()`                              | Show the frame drawn since the last `present()` call         |
 | `destroy()`                              | Remove the surface from the display                          |
 
@@ -417,8 +418,8 @@ surface.present();
 - `text` is a string of at most 1024 bytes in UTF-8. Characters that the font does not have are drawn as a box.
   Control characters, including `\n`, are not drawn and take no space: to draw several lines, call `drawText()`
   for each of them.
-- Fractional `x` and `y` are rounded down. The text is not clipped to a width: draw over the parts that should not
-  be visible, e.g. the area around a scrolling text.
+- Fractional `x` and `y` are rounded down. To limit the text to a width, e.g. to scroll it in a box, draw it through
+  a clip (see below).
 - `measureText()` returns an object with the following properties, in pixels:
 
 | Property   | Meaning                                                                                            |
@@ -431,6 +432,37 @@ surface.present();
 - A font is loaded the first time an application uses it, and stays loaded until the application exits. Most fonts
   take a few kilobytes, while `global`, the font with the most characters, takes about 390 KB. Its memory is not
   counted towards `heap_size_kib`.
+
+### Clipping
+
+`clip(x, y, width, height)` returns a surface that draws on the same picture, but changes only the pixels inside
+a rectangle. It has every method of the surface, and takes the same coordinates: a clip only limits where drawing
+lands, it does not move it. This scrolls a title inside a box, cutting it at the edges of the box:
+
+```js
+const surface = display.createSurface("front");
+const box = surface.clip(4, 4, 40, 8);
+let offset = 0;
+
+setInterval(() => {
+    surface.clear();
+    surface.strokeRect(3, 3, 42, 10, 0x808080);
+    box.drawText("A title too long for its box", 4 - offset, 4, "small", 0xFFFFFF);
+    surface.present();
+    offset = (offset + 1) % 140;
+}, 50);
+```
+
+- The rectangle is rounded like the one of `fillRect()` and limited to the surface, or to the clip that `clip()`
+  is called on: a clip of a clip draws only where both allow. A rectangle outside of the surface gives a clip that
+  draws nothing.
+- Every surface has `x`, `y`, `width` and `height` properties: the rectangle it draws in, after these limits.
+  They are `0`, `0` and the display size for the surface itself.
+- `clear()` fills the clip. Drawing through a clip never overwrites the whole surface, so a frame that starts with
+  a clip first copies the presented picture: start a full redraw with `clear()` on the surface itself.
+- `present()` shows the whole frame, drawn through the surface or any of its clips.
+- `destroy()` on a clip only makes that clip unusable. Destroying the surface makes all of its clips unusable,
+  and a clip never draws on a surface created later. Clips do not keep the application running.
 
 ### Errors
 
