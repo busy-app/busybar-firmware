@@ -9,17 +9,20 @@ static void audio_send_message(Audio* instance, const AudioMessage* message) {
     }
 }
 
-bool audio_play_file(Audio* instance, const char* file_name) {
+AudioPlayResult audio_play_file(Audio* instance, const char* file_name) {
     furi_check(instance);
     furi_check(file_name);
 
-    bool result;
+    AudioPlayResult result;
 
     const AudioMessage msg = {
         .type = AudioMessageTypePlayFile,
         .lock = api_lock_alloc_locked(),
-        .result = &result,
-        .file_name = file_name,
+        .play_file =
+            {
+                .file_name = file_name,
+                .out_result = &result,
+            },
     };
 
     audio_send_message(instance, &msg);
@@ -30,28 +33,32 @@ bool audio_play_file(Audio* instance, const char* file_name) {
 bool audio_stop(Audio* instance) {
     furi_check(instance);
 
-    bool result;
+    bool is_playing;
 
     const AudioMessage msg = {
         .type = AudioMessageTypeStop,
         .lock = api_lock_alloc_locked(),
-        .result = &result,
+        .stop =
+            {
+                .out_is_playing = &is_playing,
+            },
     };
 
     audio_send_message(instance, &msg);
 
-    return result;
+    return is_playing;
 }
 
 void audio_set_volume(Audio* instance, float volume) {
     furi_check(instance);
-    furi_check(volume >= AUDIO_VOLUME_MIN && volume <= AUDIO_VOLUME_MAX);
+    furi_check(audio_output_is_volume_valid(volume));
 
     volume = roundf(volume * 100.f) / 100.f;
 
+    atomic_store_explicit(&instance->volume, volume, memory_order_relaxed);
+
     const AudioMessage msg = {
-        .type = AudioMessageTypeSetVolume,
-        .set_volume = volume,
+        .type = AudioMessageTypeUpdateVolume,
     };
 
     audio_send_message(instance, &msg);
@@ -60,16 +67,7 @@ void audio_set_volume(Audio* instance, float volume) {
 float audio_get_volume(Audio* instance) {
     furi_check(instance);
 
-    float volume;
-    AudioMessage msg = {
-        .type = AudioMessageTypeGetVolume,
-        .get_volume = &volume,
-        .lock = api_lock_alloc_locked(),
-    };
-
-    audio_send_message(instance, &msg);
-
-    return volume;
+    return atomic_load_explicit(&instance->volume, memory_order_relaxed);
 }
 
 FuriPubSub* audio_get_pubsub(Audio* instance) {

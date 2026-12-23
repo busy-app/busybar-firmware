@@ -1,0 +1,22 @@
+Import("env")
+
+env.Append(
+    CPPPATH=[
+        "#/lib/minimp3",
+    ],
+    LINT_SOURCES=[
+        File("minimp3.c"),
+        File("minimp3.h"),
+    ],
+)
+
+libenv = env.Clone(FW_LIB_NAME="minimp3")
+libenv.ApplyLibFlags()
+
+sources = [
+    File("minimp3.c"),
+]
+
+lib = libenv.StaticLibrary("${FW_LIB_NAME}", sources)
+libenv.Install("${LIB_DIST_DIR}", lib)
+Return("lib")
