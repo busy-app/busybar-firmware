@@ -20,7 +20,8 @@ typedef struct {
 typedef struct {
     RasterLineAxis major;
     RasterLineAxis minor;
-    int64_t major_size;
+    int64_t major_first; /**< First column (or row, if steep) of the clip. */
+    int64_t major_last; /**< Last column (or row, if steep) of the clip. */
     bool is_steep;
 } RasterLine;
 
@@ -29,6 +30,7 @@ struct Raster {
     size_t width;
     size_t height;
     size_t data_size;
+    RasterBox clip; /**< Within the raster bounds. */
     uint8_t data[];
 };
 
@@ -55,8 +57,9 @@ static uint8_t* raster_get_pixel_address(Raster* instance, size_t x, size_t y) {
 }
 
 static void raster_plot(Raster* instance, int64_t x, int64_t y, const RasterPixel* pixel) {
-    const bool is_inside = (x >= 0) && (y >= 0) && (x < (int64_t)instance->width) &&
-                           (y < (int64_t)instance->height);
+    const RasterBox* clip = &instance->clip;
+    const bool is_inside = (x >= clip->left) && (y >= clip->top) && (x < clip->right) &&
+                           (y < clip->bottom);
     if(is_inside) {
         raster_formats[instance->format].fill_span(
             raster_get_pixel_address(instance, x, y), 1, pixel);
@@ -81,13 +84,24 @@ static bool raster_box_is_empty(const RasterBox* box) {
     return (box->left >= box->right) || (box->top >= box->bottom);
 }
 
-static void raster_fill_box(Raster* instance, const RasterBox* box, const RasterPixel* pixel) {
-    const RasterBox clipped = {
-        .left = MAX(box->left, 0),
-        .top = MAX(box->top, 0),
-        .right = MIN(box->right, (int32_t)instance->width),
-        .bottom = MIN(box->bottom, (int32_t)instance->height),
+static RasterBox raster_box_intersect(const RasterBox* box, const RasterBox* other) {
+    const RasterBox intersection = {
+        .left = MAX(box->left, other->left),
+        .top = MAX(box->top, other->top),
+        .right = MIN(box->right, other->right),
+        .bottom = MIN(box->bottom, other->bottom),
     };
+
+    return intersection;
+}
+
+static RasterBox raster_get_bounds(const Raster* instance) {
+    const RasterBox bounds = {0, 0, (int32_t)instance->width, (int32_t)instance->height};
+    return bounds;
+}
+
+static void raster_fill_box(Raster* instance, const RasterBox* box, const RasterPixel* pixel) {
+    const RasterBox clipped = raster_box_intersect(box, &instance->clip);
 
     if(!raster_box_is_empty(&clipped)) {
         const RasterFillSpanHandler fill_span = raster_formats[instance->format].fill_span;
@@ -117,10 +131,13 @@ static RasterLine
     const RasterLineAxis y_axis = raster_line_axis_from_points(y0, y1);
     const bool is_steep = y_axis.length > x_axis.length;
 
+    const RasterBox* clip = &instance->clip;
+
     const RasterLine line = {
         .major = is_steep ? y_axis : x_axis,
         .minor = is_steep ? x_axis : y_axis,
-        .major_size = is_steep ? instance->height : instance->width,
+        .major_first = is_steep ? clip->top : clip->left,
+        .major_last = (is_steep ? clip->bottom : clip->right) - 1,
         .is_steep = is_steep,
     };
 
@@ -129,11 +146,12 @@ static RasterLine
 
 static void
     raster_line_get_visible_steps(const RasterLine* line, int64_t* out_first, int64_t* out_last) {
-    const int64_t major_last = line->major_size - 1;
     const int64_t start = line->major.start;
 
-    const int64_t first = (line->major.step > 0) ? -start : start - major_last;
-    const int64_t last = (line->major.step > 0) ? major_last - start : start;
+    const int64_t first = (line->major.step > 0) ? line->major_first - start :
+                                                   start - line->major_last;
+    const int64_t last = (line->major.step > 0) ? line->major_last - start :
+                                                  start - line->major_first;
 
     *out_first = MAX(first, 0);
     *out_last = MIN(last, line->major.length);
@@ -191,6 +209,7 @@ Raster* raster_alloc(RasterFormat format, size_t width, size_t height) {
     instance->width = width;
     instance->height = height;
     instance->data_size = alloc_size - sizeof(Raster);
+    instance->clip = raster_get_bounds(instance);
 
     return instance;
 }
@@ -234,12 +253,35 @@ void raster_copy(Raster* instance, const Raster* source) {
     memcpy(instance->data, source->data, instance->data_size);
 }
 
+void raster_set_clip(Raster* instance, int32_t x, int32_t y, int32_t width, int32_t height) {
+    furi_check(instance);
+    raster_check_rect(x, y, width, height);
+
+    const RasterBox box = raster_box_from_rect(x, y, width, height);
+    const RasterBox bounds = raster_get_bounds(instance);
+    const RasterBox clip = raster_box_intersect(&box, &bounds);
+    const RasterBox empty = {0};
+
+    instance->clip = raster_box_is_empty(&clip) ? empty : clip;
+}
+
+void raster_reset_clip(Raster* instance) {
+    furi_check(instance);
+    instance->clip = raster_get_bounds(instance);
+}
+
 void raster_fill(Raster* instance, Color color) {
     furi_check(instance);
 
     const RasterPixel pixel = raster_encode(instance, color);
-    raster_formats[instance->format].fill_span(
-        instance->data, instance->width * instance->height, &pixel);
+    const RasterBox bounds = raster_get_bounds(instance);
+
+    if(memcmp(&instance->clip, &bounds, sizeof(RasterBox)) == 0) {
+        raster_formats[instance->format].fill_span(
+            instance->data, instance->width * instance->height, &pixel);
+    } else {
+        raster_fill_box(instance, &instance->clip, &pixel);
+    }
 }
 
 void raster_set_pixel(Raster* instance, int32_t x, int32_t y, Color color) {
@@ -311,7 +353,7 @@ void raster_draw_line(
     raster_draw_line_steps(instance, &line, &pixel);
 }
 
-// Checks the arguments of a block of pixels read from an array, and clips it to the raster
+// Checks the arguments of a block of pixels read from an array, and clips it to the raster's clip
 static RasterBox raster_clip_block(
     const Raster* instance,
     int32_t x,
@@ -325,14 +367,8 @@ static RasterBox raster_clip_block(
     furi_check((height >= 0) && (height <= RASTER_COORDINATE_MAX));
     furi_check(stride >= (size_t)width);
 
-    const RasterBox clipped = {
-        .left = MAX(x, 0),
-        .top = MAX(y, 0),
-        .right = MIN(x + width, (int32_t)instance->width),
-        .bottom = MIN(y + height, (int32_t)instance->height),
-    };
-
-    return clipped;
+    const RasterBox block = {x, y, x + width, y + height};
+    return raster_box_intersect(&block, &instance->clip);
 }
 
 static void raster_write_block(

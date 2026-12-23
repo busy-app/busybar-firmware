@@ -5,7 +5,8 @@
  * A Raster owns a block of pixels in one of the supported formats and draws opaque
  * primitives into it: pixels, filled and stroked rectangles, and lines. Every primitive
  * is clipped to the raster bounds, so any coordinates within the documented range are
- * valid, including those that lie entirely outside of the raster.
+ * valid, including those that lie entirely outside of the raster. raster_set_clip() limits
+ * the drawing further, to a rectangle of the raster.
  *
  * Coordinates address pixels: (0, 0) is the top left pixel, x grows to the right and
  * y grows downwards. Rectangles cover the pixels from (x, y) inclusive to
@@ -121,7 +122,7 @@ const uint8_t* raster_get_data(const Raster* instance);
 size_t raster_get_data_size(const Raster* instance);
 
 /**
- * @brief Copy all pixels from another Raster instance.
+ * @brief Copy all pixels from another Raster instance, regardless of the clip.
  *
  * @param[in,out] instance pointer to the Raster instance to be modified
  * @param[in] source pointer to the Raster instance to copy from, must have the same format and size
@@ -129,7 +130,29 @@ size_t raster_get_data_size(const Raster* instance);
 void raster_copy(Raster* instance, const Raster* source);
 
 /**
- * @brief Fill the whole raster with a colour.
+ * @brief Limit drawing to a rectangle.
+ *
+ * Every drawing function, raster_fill() included, then changes only the pixels inside both
+ * the rectangle and the raster. The clip applies until it is set again or reset: a new
+ * raster draws everywhere. raster_copy() and raster_is_covered_by_rect() ignore it.
+ *
+ * @param[in,out] instance pointer to the Raster instance to be modified
+ * @param[in] x column of the rectangle origin
+ * @param[in] y row of the rectangle origin
+ * @param[in] width rectangle width in pixels, negative to extend to the left
+ * @param[in] height rectangle height in pixels, negative to extend upwards
+ */
+void raster_set_clip(Raster* instance, int32_t x, int32_t y, int32_t width, int32_t height);
+
+/**
+ * @brief Let drawing change every pixel of the raster again.
+ *
+ * @param[in,out] instance pointer to the Raster instance to be modified
+ */
+void raster_reset_clip(Raster* instance);
+
+/**
+ * @brief Fill the raster with a colour, within its clip.
  *
  * @param[in,out] instance pointer to the Raster instance to be modified
  * @param[in] color fill colour
@@ -292,7 +315,8 @@ void raster_fill_mask(
  * @param[in] y row of the rectangle origin
  * @param[in] width rectangle width in pixels, negative to extend to the left
  * @param[in] height rectangle height in pixels, negative to extend upwards
- * @returns @c true if raster_fill_rect() with the same arguments overwrites the whole raster
+ * @returns @c true if the rectangle covers the whole raster: raster_fill_rect() with the same
+ *          arguments then overwrites every pixel, unless a clip is set
  */
 bool raster_is_covered_by_rect(
     const Raster* instance,
