@@ -306,6 +306,7 @@ or a `fillRect()` that covers the whole surface, is the fastest way to redraw ev
 | `strokeRect(x, y, width, height, color)` | Draw a 1 pixel wide outline of the same area as `fillRect()` |
 | `drawLine(x0, y0, x1, y1, color)`        | Draw a 1 pixel wide line, including both end points          |
 | `putPixels(x, y, width, height, data)`   | Draw a block of pixels from an array of colours              |
+| `drawImage(image, x, y)`                 | Draw an image loaded with `display.loadImage()` (see below)  |
 | `present()`                              | Show the frame drawn since the last `present()` call         |
 | `destroy()`                              | Remove the surface from the display                          |
 
@@ -343,13 +344,61 @@ surface.present();
 - A `Uint32Array` is checked before anything is drawn. A plain array is checked as it is drawn: if one of its
   elements is not a valid colour, the pixels before it may already have been drawn.
 
+### Images
+
+`display.loadImage()` loads an image file and returns an image that can be drawn on any surface, as many times as
+needed:
+
+```js
+const surface = display.createSurface("front");
+const icon = display.loadImage("images/icon.png");
+const check = display.loadImage("stock:shared/checkmark_front_8x8.image");
+
+surface.clear();
+surface.drawImage(icon, 0, 0);
+surface.drawImage(check, icon.width + 2, 4);
+surface.present();
+```
+
+- The path is relative to the application root directory, e.g. `images/icon.png` loads
+  `/ext/user_assets/<application id>/images/icon.png`. It must not start with `/` or contain `..`.
+- A path in the form `stock:shared/<file name>` loads a firmware image, e.g. `stock:shared/checkmark_front_8x8.image`.
+  The part after `stock:` is the same as the `stock_path` element property of the `display/draw` HTTP request,
+  including the file extension. Unlike `stock_path`, where everything before the last `/` is ignored, the path must
+  start with `shared/` and must not contain further subdirectories.
+- Supported formats are PNG and the LVGL binary images (`.image` files) in the indexed (`I1`, `I2`, `I4`, `I8`) and
+  `ARGB8888` colour formats.
+- `loadImage()` returns when the image is ready to be drawn and throws an error if it cannot be loaded. It takes from
+  about 3 ms for a small image to about 60 ms for a PNG covering the whole back display, so load images in advance,
+  e.g. when the application starts, rather than in every frame.
+- The image has `width` and `height` properties, in pixels.
+- An image is kept in memory as long as the application references it, and freed by the garbage collector
+  afterwards. The memory for loaded images is limited to 128 KiB per application, 4 bytes per pixel, e.g. 28
+  images of 72 x 16 pixels. It is reserved outside of the application heap and does not count towards
+  `heap_size_kib`.
+
+Images are drawn with their transparency: transparent pixels keep what was drawn below them and semi-transparent
+ones are mixed with it. The back display shows the brightness of the image. Images are not scaled. Two forms of
+`drawImage()` are available:
+
+| Method                                                             | Action                                                                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `drawImage(image, x, y)`                                           | Draw the whole image with its top left pixel at (`x`, `y`)                                        |
+| `drawImage(image, sx, sy, sWidth, sHeight, x, y, width, height)`  | Draw the `sWidth` x `sHeight` part of the image starting at (`sx`, `sy`) with its top left pixel at (`x`, `y`) |
+
+- Fractional `x` and `y` are rounded down.
+- `sx`, `sy`, `sWidth` and `sHeight` are integers, with `sWidth` and `sHeight` not negative. `width` and `height`
+  must be equal to `sWidth` and `sHeight`, since scaling is not supported.
+- The part of the source rectangle outside of the image is not drawn, and the rest stays in place: drawing a single
+  frame from a sprite sheet is safe even at its edges.
+
 ### Errors
 
-| Error type   | Reason                                                                                                                                            |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TypeError`  | Wrong display name, missing argument, or an argument of a wrong type, `NaN` or infinity                                                           |
-| `RangeError` | Colour outside of `0x000000`-`0xFFFFFF`, block size not a positive integer, `data` shorter than the block, or not enough memory for a new surface |
-| `Error`      | A surface is already open on the display, or the surface is destroyed                                                                             |
+| Error type   | Reason                                                                                                                                                                                                         |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TypeError`  | Wrong display name, missing argument, wrong number of `drawImage()` arguments, an argument of a wrong type, `NaN` or infinity, an image not returned by `loadImage()`, or an image path that is not allowed |
+| `RangeError` | Colour outside of `0x000000`-`0xFFFFFF`, block size not a positive integer, `data` shorter than the block, an image source rectangle that is not made of integers or is scaled, the image memory limit reached, or not enough memory for a new surface or an image |
+| `Error`      | A surface is already open on the display, the surface is destroyed, the image file is not found, or it is not a valid image in a supported format                                                             |
 
 @page javascript-applications-manifest-schema Appendix 1: Manifest File Schema
 
