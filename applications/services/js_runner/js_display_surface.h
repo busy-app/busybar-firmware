@@ -12,7 +12,7 @@
 #pragma once
 
 #include <gui/gui.h>
-#include <toolbox/raster.h>
+#include <raster/raster.h>
 
 typedef struct JsDisplaySurface JsDisplaySurface;
 
