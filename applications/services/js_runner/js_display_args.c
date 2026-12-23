@@ -20,6 +20,20 @@ jerry_value_t js_display_parse_coordinate(jerry_value_t value, double* out_coord
     return result;
 }
 
+// Each edge is rounded down on its own, like a point, instead of rounding the origin and the size
+// separately: a fractional size, e.g. of a growing shape, then does not lose up to a pixel.
+void js_display_snap_rect(const double values[], int32_t out_rect[]) {
+    const int32_t left = js_display_snap(values[0], JS_DISPLAY_EDGE_COORDINATE_MAX);
+    const int32_t top = js_display_snap(values[1], JS_DISPLAY_EDGE_COORDINATE_MAX);
+    const int32_t right = js_display_snap(values[0] + values[2], JS_DISPLAY_EDGE_COORDINATE_MAX);
+    const int32_t bottom = js_display_snap(values[1] + values[3], JS_DISPLAY_EDGE_COORDINATE_MAX);
+
+    out_rect[0] = left;
+    out_rect[1] = top;
+    out_rect[2] = right - left;
+    out_rect[3] = bottom - top;
+}
+
 jerry_value_t js_display_throw_color_range_error(void) {
     return jerry_throw_sz(JERRY_ERROR_RANGE, "Color must be an integer from 0x000000 to 0xFFFFFF");
 }

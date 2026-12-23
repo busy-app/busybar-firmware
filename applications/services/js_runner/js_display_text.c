@@ -38,6 +38,7 @@ typedef struct {
 
 typedef struct {
     Raster* raster;
+    JsDisplayClip clip;
     const lv_font_t* font;
     int32_t x;
     int32_t y;
@@ -225,14 +226,15 @@ static bool js_display_text_cursor_next(
 
 // Drawing
 
+// Skips the glyphs that the clip leaves out, so that a long scrolled line costs little
 static bool js_display_is_block_visible(
-    const Raster* raster,
+    const JsDisplayClip* clip,
     int32_t x,
     int32_t y,
     int32_t width,
     int32_t height) {
-    return (x < (int32_t)raster_get_width(raster)) && (x + width > 0) &&
-           (y < (int32_t)raster_get_height(raster)) && (y + height > 0);
+    return (x < clip->right) && (x + width > clip->left) && (y < clip->bottom) &&
+           (y + height > clip->top);
 }
 
 static void js_display_draw_glyph_bitmap(
@@ -242,7 +244,7 @@ static void js_display_draw_glyph_bitmap(
     const int32_t x = instance->x + pen_x + glyph->ofs_x;
     const int32_t y = instance->y + js_display_get_glyph_bitmap_top(instance->font, glyph);
 
-    if(js_display_is_block_visible(instance->raster, x, y, glyph->box_w, glyph->box_h) &&
+    if(js_display_is_block_visible(&instance->clip, x, y, glyph->box_w, glyph->box_h) &&
        js_display_glyph_coverage_load(&instance->coverage, glyph)) {
         raster_fill_mask(
             instance->raster,
@@ -339,7 +341,8 @@ jerry_value_t js_display_draw_text_method_handler(
 
     if(!jerry_value_is_exception(result)) {
         JsDisplayTextDrawing drawing = {
-            .raster = js_display_surface_get_back_raster(object->surface, false),
+            .raster = js_display_surface_object_get_raster(object, false),
+            .clip = object->clip,
             .font = font,
             .x = text_args.x,
             .y = text_args.y,

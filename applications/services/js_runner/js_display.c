@@ -52,6 +52,18 @@ static void
     jerry_value_free(object->self);
 }
 
+// A clip draws on the surface it was made from while that one is open, and stops with it
+JsDisplaySurface* js_display_surface_object_get_surface(const JsDisplaySurfaceObject* object) {
+    furi_assert(object);
+
+    const JsDisplaySurfaceObject* surface_object =
+        js_display_get_app()->display.surface_objects[object->display_id];
+    const bool is_open = (surface_object != NULL) && (surface_object->serial == object->serial) &&
+                         !object->is_destroyed;
+
+    return is_open ? surface_object->surface : NULL;
+}
+
 jerry_value_t
     js_display_get_open_surface(jerry_value_t this_value, JsDisplaySurfaceObject** out_object) {
     JsDisplaySurfaceObject* object =
@@ -61,13 +73,43 @@ jerry_value_t
 
     if(object == NULL) {
         result = jerry_throw_sz(JERRY_ERROR_TYPE, "Invalid \"this\" value");
-    } else if(object->surface == NULL) {
+    } else if(js_display_surface_object_get_surface(object) == NULL) {
         result = jerry_throw_sz(JERRY_ERROR_COMMON, "Surface is destroyed");
     } else {
         *out_object = object;
     }
 
     return result;
+}
+
+Raster* js_display_surface_object_get_raster(JsDisplaySurfaceObject* object, bool will_overwrite) {
+    JsDisplaySurface* surface = js_display_surface_object_get_surface(object);
+    furi_assert(surface);
+
+    const JsDisplayClip* clip = &object->clip;
+    Raster* raster = js_display_surface_get_back_raster(surface, will_overwrite);
+    raster_set_clip(
+        raster, clip->left, clip->top, clip->right - clip->left, clip->bottom - clip->top);
+
+    return raster;
+}
+
+// Only then may the surface skip copying the last frame: every pixel of it is about to change
+bool js_display_surface_object_is_covered_by_rect(
+    const JsDisplaySurfaceObject* object,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height) {
+    const JsDisplaySurface* surface = js_display_surface_object_get_surface(object);
+    furi_assert(surface);
+
+    const JsDisplayClip* clip = &object->clip;
+    const bool is_clip_whole = (clip->left == 0) && (clip->top == 0) &&
+                               (clip->right == (int32_t)js_display_surface_get_width(surface)) &&
+                               (clip->bottom == (int32_t)js_display_surface_get_height(surface));
+
+    return is_clip_whole && js_display_surface_is_covered_by_rect(surface, x, y, width, height);
 }
 
 static jerry_value_t js_display_present_method_handler(
@@ -81,7 +123,7 @@ static jerry_value_t js_display_present_method_handler(
     const jerry_value_t result = js_display_get_open_surface(call_info->this_value, &object);
 
     if(!jerry_value_is_exception(result)) {
-        js_display_surface_present(object->surface);
+        js_display_surface_present(js_display_surface_object_get_surface(object));
     }
 
     return result;
@@ -101,6 +143,8 @@ static jerry_value_t js_display_destroy_method_handler(
 
     if(object == NULL) {
         result = jerry_throw_sz(JERRY_ERROR_TYPE, "Invalid \"this\" value");
+    } else if(object->is_clip) {
+        object->is_destroyed = true;
     } else if(object->surface != NULL) {
         JsRunnerApp* app = js_display_get_app();
         js_display_surface_object_close(&app->display, object);
@@ -109,6 +153,11 @@ static jerry_value_t js_display_destroy_method_handler(
 
     return result;
 }
+
+static jerry_value_t js_display_clip_method_handler(
+    const jerry_call_info_t* call_info,
+    const jerry_value_t args[],
+    const jerry_length_t args_count);
 
 static const JsDisplayMethod js_display_surface_methods[] = {
     {"clear", js_display_clear_method_handler},
@@ -119,9 +168,127 @@ static const JsDisplayMethod js_display_surface_methods[] = {
     {"putPixels", js_display_put_pixels_method_handler},
     {"drawImage", js_display_draw_image_method_handler},
     {"drawText", js_display_draw_text_method_handler},
+    {"clip", js_display_clip_method_handler},
     {"present", js_display_present_method_handler},
     {"destroy", js_display_destroy_method_handler},
 };
+
+// The prototype is a JS value: free it while the engine still runs
+static void js_display_free_surface_prototype_callback(void* context) {
+    JsRunnerAppDisplay* display = context;
+    furi_assert(display);
+
+    jerry_value_free(display->surface_prototype);
+}
+
+typedef enum {
+    JsDisplayClipPropertyX,
+    JsDisplayClipPropertyY,
+    JsDisplayClipPropertyWidth,
+    JsDisplayClipPropertyHeight,
+    JsDisplayClipPropertyMax,
+} JsDisplayClipProperty;
+
+static jerry_value_t
+    js_display_clip_property_get(jerry_value_t this_value, JsDisplayClipProperty property) {
+    const JsDisplaySurfaceObject* object =
+        jerry_object_get_native_ptr(this_value, &js_display_surface_native_info);
+
+    jerry_value_t result = jerry_undefined();
+
+    if(object != NULL) {
+        const JsDisplayClip* clip = &object->clip;
+        const int32_t values[] = {
+            [JsDisplayClipPropertyX] = clip->left,
+            [JsDisplayClipPropertyY] = clip->top,
+            [JsDisplayClipPropertyWidth] = clip->right - clip->left,
+            [JsDisplayClipPropertyHeight] = clip->bottom - clip->top,
+        };
+        static_assert(COUNT_OF(values) == JsDisplayClipPropertyMax);
+
+        result = jerry_number(values[property]);
+    }
+
+    return result;
+}
+
+static jerry_value_t js_display_x_getter_handler(
+    const jerry_call_info_t* call_info,
+    const jerry_value_t args[],
+    const jerry_length_t args_count) {
+    UNUSED(args);
+    UNUSED(args_count);
+    return js_display_clip_property_get(call_info->this_value, JsDisplayClipPropertyX);
+}
+
+static jerry_value_t js_display_y_getter_handler(
+    const jerry_call_info_t* call_info,
+    const jerry_value_t args[],
+    const jerry_length_t args_count) {
+    UNUSED(args);
+    UNUSED(args_count);
+    return js_display_clip_property_get(call_info->this_value, JsDisplayClipPropertyY);
+}
+
+static jerry_value_t js_display_width_getter_handler(
+    const jerry_call_info_t* call_info,
+    const jerry_value_t args[],
+    const jerry_length_t args_count) {
+    UNUSED(args);
+    UNUSED(args_count);
+    return js_display_clip_property_get(call_info->this_value, JsDisplayClipPropertyWidth);
+}
+
+static jerry_value_t js_display_height_getter_handler(
+    const jerry_call_info_t* call_info,
+    const jerry_value_t args[],
+    const jerry_length_t args_count) {
+    UNUSED(args);
+    UNUSED(args_count);
+    return js_display_clip_property_get(call_info->this_value, JsDisplayClipPropertyHeight);
+}
+
+static const JsDisplayMethod js_display_surface_getters[] = {
+    {"x", js_display_x_getter_handler},
+    {"y", js_display_y_getter_handler},
+    {"width", js_display_width_getter_handler},
+    {"height", js_display_height_getter_handler},
+};
+
+// Made on first use: an application that does not draw keeps the heap that the methods take
+static jerry_value_t js_display_get_surface_prototype(void) {
+    JsRunnerApp* app = js_display_get_app();
+
+    if(!app->display.has_surface_prototype) {
+        jerry_value_t prototype = jerry_object();
+
+        for(size_t i = 0; i < COUNT_OF(js_display_surface_methods); ++i) {
+            const JsDisplayMethod* method = &js_display_surface_methods[i];
+            js_set_method(prototype, method->name, method->handler);
+        }
+
+        for(size_t i = 0; i < COUNT_OF(js_display_surface_getters); ++i) {
+            const JsDisplayMethod* getter = &js_display_surface_getters[i];
+            js_set_property_getset(prototype, getter->name, getter->handler, NULL);
+        }
+
+        app->display.surface_prototype = prototype;
+        app->display.has_surface_prototype = true;
+        js_runner_defer(app, js_display_free_surface_prototype_callback, &app->display);
+    }
+
+    return app->display.surface_prototype;
+}
+
+// Takes the ownership of the object. Its methods and properties come from the prototype: a clip is
+// often made for a single frame, and setting each of them on it costs more than drawing through it.
+static jerry_value_t js_display_surface_object_wrap(JsDisplaySurfaceObject* object) {
+    jerry_value_t js_object = jerry_object();
+    jerry_object_set_native_ptr(js_object, &js_display_surface_native_info, object);
+    jerry_value_free(jerry_object_set_proto(js_object, js_display_get_surface_prototype()));
+
+    return js_object;
+}
 
 static jerry_value_t js_display_surface_object_create(
     JsRunnerAppDisplay* display,
@@ -130,22 +297,67 @@ static jerry_value_t js_display_surface_object_create(
     JsDisplaySurfaceObject* object = malloc(sizeof(JsDisplaySurfaceObject));
     object->surface = surface;
     object->display_id = display_id;
+    object->serial = ++display->surfaces_created;
+    object->clip.right = js_display_surface_get_width(surface);
+    object->clip.bottom = js_display_surface_get_height(surface);
 
-    jerry_value_t js_object = jerry_object();
-    jerry_object_set_native_ptr(js_object, &js_display_surface_native_info, object);
-
-    for(size_t i = 0; i < COUNT_OF(js_display_surface_methods); ++i) {
-        const JsDisplayMethod* method = &js_display_surface_methods[i];
-        js_set_method(js_object, method->name, method->handler);
-    }
-
-    js_set_property(js_object, "width", jerry_number(js_display_surface_get_width(surface)));
-    js_set_property(js_object, "height", jerry_number(js_display_surface_get_height(surface)));
+    jerry_value_t js_object = js_display_surface_object_wrap(object);
 
     object->self = jerry_value_copy(js_object);
     display->surface_objects[display_id] = object;
 
     return js_object;
+}
+
+// Within the clip of the object it is made from; an empty clip is moved to its top left corner
+static JsDisplayClip js_display_clip_intersect(const JsDisplayClip* clip, const int32_t rect[]) {
+    const int32_t left = MIN(rect[0], rect[0] + rect[2]);
+    const int32_t top = MIN(rect[1], rect[1] + rect[3]);
+
+    JsDisplayClip intersection = {
+        .left = CLAMP(left, clip->right, clip->left),
+        .top = CLAMP(top, clip->bottom, clip->top),
+        .right = CLAMP(MAX(rect[0], rect[0] + rect[2]), clip->right, clip->left),
+        .bottom = CLAMP(MAX(rect[1], rect[1] + rect[3]), clip->bottom, clip->top),
+    };
+
+    intersection.right = MAX(intersection.right, intersection.left);
+    intersection.bottom = MAX(intersection.bottom, intersection.top);
+
+    return intersection;
+}
+
+static jerry_value_t js_display_clip_method_handler(
+    const jerry_call_info_t* call_info,
+    const jerry_value_t args[],
+    const jerry_length_t args_count) {
+    JsDisplaySurfaceObject* object = NULL;
+    double values[JS_DISPLAY_RECT_COORDINATES_COUNT] = {0};
+
+    jerry_value_t result = js_display_get_open_surface(call_info->this_value, &object);
+
+    if(!jerry_value_is_exception(result) && (args_count < JS_DISPLAY_RECT_COORDINATES_COUNT)) {
+        result = jerry_throw_sz(JERRY_ERROR_TYPE, "Not enough arguments");
+    }
+
+    for(size_t i = 0; (i < COUNT_OF(values)) && !jerry_value_is_exception(result); ++i) {
+        result = js_display_parse_coordinate(args[i], &values[i]);
+    }
+
+    if(!jerry_value_is_exception(result)) {
+        int32_t rect[JS_DISPLAY_RECT_COORDINATES_COUNT] = {0};
+        js_display_snap_rect(values, rect);
+
+        JsDisplaySurfaceObject* clip_object = malloc(sizeof(JsDisplaySurfaceObject));
+        clip_object->display_id = object->display_id;
+        clip_object->serial = object->serial;
+        clip_object->clip = js_display_clip_intersect(&object->clip, rect);
+        clip_object->is_clip = true;
+
+        result = js_display_surface_object_wrap(clip_object);
+    }
+
+    return result;
 }
 
 // Display object

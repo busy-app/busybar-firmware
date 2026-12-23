@@ -56,6 +56,11 @@ typedef struct JsDisplaySurfaceObject JsDisplaySurfaceObject;
 typedef struct JsRunnerAppDisplay {
     Gui* gui;
     JsDisplaySurfaceObject* surface_objects[GuiDisplayIdMax];
+    jerry_value_t
+        surface_prototype; /**< Methods of the surface and clip objects, made with the first one. */
+    bool has_surface_prototype;
+    uint32_t
+        surfaces_created; /**< Tells the surfaces apart: a clip only draws on the one it was made from. */
     size_t images_size; /**< Decoded size of the loaded images, counted against the budget. */
     FontRegistry* font_registry;
     const lv_font_t* fonts[FontRegistryNamedFontMax]; /**< Loaded on first use, NULL until then. */

@@ -1,11 +1,11 @@
 #include "js_display_i.h"
 
-#define JS_DISPLAY_DRAW_COORDINATES_MAX   (4U)
-#define JS_DISPLAY_RECT_COORDINATES_COUNT (4U)
-#define JS_DISPLAY_CLEAR_COLOR_DEFAULT    (0x000000UL)
+#define JS_DISPLAY_DRAW_COORDINATES_MAX (4U)
+#define JS_DISPLAY_CLEAR_COLOR_DEFAULT  (0x000000UL)
 
 typedef void (*JsDisplayDrawHandler)(Raster* raster, const int32_t coordinates[], Color color);
-typedef bool (*JsDisplayCoverHandler)(const JsDisplaySurface* surface, const int32_t coordinates[]);
+typedef bool (
+    *JsDisplayCoverHandler)(const JsDisplaySurfaceObject* object, const int32_t coordinates[]);
 typedef void (
     *JsDisplaySnapHandler)(const double values[], size_t values_count, int32_t out_coordinates[]);
 
@@ -37,8 +37,6 @@ static void js_display_points_snap_handler(
     }
 }
 
-// Each edge is rounded down on its own, like a point, instead of rounding the origin and the size
-// separately: a fractional size, e.g. of a growing shape, then does not lose up to a pixel.
 static void js_display_rect_snap_handler(
     const double values[],
     size_t values_count,
@@ -46,15 +44,7 @@ static void js_display_rect_snap_handler(
     furi_assert(values_count == JS_DISPLAY_RECT_COORDINATES_COUNT);
     UNUSED(values_count);
 
-    const int32_t left = js_display_snap(values[0], JS_DISPLAY_EDGE_COORDINATE_MAX);
-    const int32_t top = js_display_snap(values[1], JS_DISPLAY_EDGE_COORDINATE_MAX);
-    const int32_t right = js_display_snap(values[0] + values[2], JS_DISPLAY_EDGE_COORDINATE_MAX);
-    const int32_t bottom = js_display_snap(values[1] + values[3], JS_DISPLAY_EDGE_COORDINATE_MAX);
-
-    out_coordinates[0] = left;
-    out_coordinates[1] = top;
-    out_coordinates[2] = right - left;
-    out_coordinates[3] = bottom - top;
+    js_display_snap_rect(values, out_coordinates);
 }
 
 // Draw operations
@@ -65,11 +55,13 @@ static void
     raster_fill(raster, color);
 }
 
-static bool
-    js_display_clear_cover_handler(const JsDisplaySurface* surface, const int32_t coordinates[]) {
-    UNUSED(surface);
+static bool js_display_clear_cover_handler(
+    const JsDisplaySurfaceObject* object,
+    const int32_t coordinates[]) {
     UNUSED(coordinates);
-    return true;
+    const JsDisplayClip* clip = &object->clip;
+    return js_display_surface_object_is_covered_by_rect(
+        object, clip->left, clip->top, clip->right - clip->left, clip->bottom - clip->top);
 }
 
 static void
@@ -84,10 +76,10 @@ static void
 }
 
 static bool js_display_fill_rect_cover_handler(
-    const JsDisplaySurface* surface,
+    const JsDisplaySurfaceObject* object,
     const int32_t coordinates[]) {
-    return js_display_surface_is_covered_by_rect(
-        surface, coordinates[0], coordinates[1], coordinates[2], coordinates[3]);
+    return js_display_surface_object_is_covered_by_rect(
+        object, coordinates[0], coordinates[1], coordinates[2], coordinates[3]);
 }
 
 static void
@@ -214,8 +206,8 @@ static jerry_value_t js_display_draw(
     }
 
     if(!jerry_value_is_exception(result)) {
-        const bool will_overwrite = (op->cover != NULL) && op->cover(object->surface, coordinates);
-        Raster* raster = js_display_surface_get_back_raster(object->surface, will_overwrite);
+        const bool will_overwrite = (op->cover != NULL) && op->cover(object, coordinates);
+        Raster* raster = js_display_surface_object_get_raster(object, will_overwrite);
         op->draw(raster, coordinates, color);
     }
 

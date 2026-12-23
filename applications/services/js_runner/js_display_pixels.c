@@ -125,9 +125,9 @@ static jerry_value_t js_display_put_typed_pixels(
     if(!is_valid) {
         result = js_display_throw_color_range_error();
     } else {
-        const bool will_overwrite = js_display_surface_is_covered_by_rect(
-            object->surface, block->x, block->y, block->width, block->height);
-        Raster* raster = js_display_surface_get_back_raster(object->surface, will_overwrite);
+        const bool will_overwrite = js_display_surface_object_is_covered_by_rect(
+            object, block->x, block->y, block->width, block->height);
+        Raster* raster = js_display_surface_object_get_raster(object, will_overwrite);
         raster_put_pixels(
             raster, block->x, block->y, block->width, block->height, data->colors, block->width);
     }
@@ -165,10 +165,10 @@ static jerry_value_t js_display_put_plain_chunk(
     jerry_value_t result = jerry_undefined();
 
     // Reading a plain array can run getters, and they may destroy or present the surface
-    if(object->surface == NULL) {
+    if(js_display_surface_object_get_surface(object) == NULL) {
         result = jerry_throw_sz(JERRY_ERROR_COMMON, "Surface is destroyed");
     } else if((x <= RASTER_COORDINATE_MAX) && (y <= RASTER_COORDINATE_MAX)) {
-        Raster* raster = js_display_surface_get_back_raster(object->surface, false);
+        Raster* raster = js_display_surface_object_get_raster(object, false);
         raster_put_pixels(raster, x, y, colors_count, 1, colors, colors_count);
     }
 

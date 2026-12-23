@@ -406,7 +406,7 @@ jerry_value_t js_display_draw_image_method_handler(
                            js_display_parse_image_blit(args, image, &blit);
     }
     if(!jerry_value_is_exception(result)) {
-        Raster* raster = js_display_surface_get_back_raster(object->surface, false);
+        Raster* raster = js_display_surface_object_get_raster(object, false);
         js_display_blit_image(raster, image, &blit);
     }
 
