@@ -1,6 +1,14 @@
 #include "js_display_image.h"
 
-#include <furi.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <core/check.h>
+#include <core/log.h>
+#include <core/memmgr.h>
+#include <core/memmgr_heap.h>
+#include <core/record.h>
 #include <lvgl.h>
 #include <storage/storage.h>
 

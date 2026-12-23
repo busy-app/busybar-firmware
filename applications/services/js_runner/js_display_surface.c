@@ -1,6 +1,12 @@
 #include "js_display_surface.h"
 
-#include <furi.h>
+#include <stdlib.h>
+
+#include <core/check.h>
+#include <core/core_defines.h>
+#include <core/log.h>
+#include <core/memmgr.h>
+#include <core/memmgr_heap.h>
 #include <gui/modules/image.h>
 
 #define TAG "JsDisplaySurface"
