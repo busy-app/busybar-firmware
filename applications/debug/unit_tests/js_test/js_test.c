@@ -546,6 +546,178 @@ MU_TEST(js_tests_display_surface_closed_on_exception) {
     mu_assert_int_eq(JsRunnerErrorNone, result.join_error);
 }
 
+#define DISPLAY_APP_ASSETS_PATH   EXT_PATH("user_assets/" APP_ID)
+#define DISPLAY_IMAGES_PATH       DISPLAY_APP_ASSETS_PATH "/images"
+#define DISPLAY_IMAGE_PATH(name)  DISPLAY_IMAGES_PATH "/" name
+#define DISPLAY_IMAGES_TIMEOUT_MS (3000)
+
+#define DISPLAY_LVGL_HEADER_SIZE (12U)
+#define DISPLAY_LVGL_MAGIC       (0x19U)
+#define DISPLAY_LVGL_FORMAT_I1   (0x07U)
+#define DISPLAY_LVGL_I1_PALETTE  (8U)
+// 56 KiB when decoded: two of them fit in the image budget of an application, three do not
+#define DISPLAY_BIG_IMAGE_SIZE   (120U)
+
+// 3x2 RGBA: red, green and blue columns, the bottom row half transparent
+static const uint8_t display_test_png[] = {
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+    0x44, 0x52, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x02, 0x08, 0x06, 0x00, 0x00,
+    0x00, 0x9D, 0x74, 0x66, 0x1A, 0x00, 0x00, 0x00, 0x19, 0x49, 0x44, 0x41, 0x54, 0x78,
+    0xDA, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x0C, 0x19, 0xFE, 0x83, 0xC9, 0x06, 0x20,
+    0xD1, 0x00, 0xE4, 0x34, 0x00, 0x00, 0x8E, 0x13, 0x0A, 0x78, 0xEA, 0x12, 0x96, 0x53,
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+};
+
+// LVGL binary image, 4x2 I1: header, black and white palette (B, G, R, A), 1 byte per row
+static const uint8_t display_test_i1_image[] = {
+    0x19, 0x07, 0x00, 0x00, 0x04, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xA0, 0x50,
+};
+
+// LVGL binary image, 2x2 ARGB8888, which the decoder uses without converting it
+static const uint8_t display_test_argb_image[] = {
+    0x19, 0x10, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0xFF, 0xFF, 0x00, 0xFF, 0x00, 0x80, 0xFF, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF,
+};
+
+static const char display_test_not_image[] = "not an image";
+
+static void
+    display_test_write_file(Storage* storage, const char* path, const void* data, size_t size) {
+    File* file = storage_file_alloc(storage);
+
+    furi_check(storage_file_open(file, path, FSAM_WRITE, FSOM_CREATE_ALWAYS));
+    furi_check(storage_file_write(file, data, size) == size);
+
+    storage_file_free(file);
+}
+
+static void display_test_write_big_image(Storage* storage) {
+    const size_t stride = DISPLAY_BIG_IMAGE_SIZE / CHAR_BIT;
+    const size_t data_offset = DISPLAY_LVGL_HEADER_SIZE + DISPLAY_LVGL_I1_PALETTE;
+    const size_t file_size = data_offset + stride * DISPLAY_BIG_IMAGE_SIZE;
+
+    uint8_t* file_data = malloc(file_size);
+    const uint8_t header[DISPLAY_LVGL_HEADER_SIZE] = {
+        DISPLAY_LVGL_MAGIC,
+        DISPLAY_LVGL_FORMAT_I1,
+        [4] = DISPLAY_BIG_IMAGE_SIZE,
+        [6] = DISPLAY_BIG_IMAGE_SIZE,
+        [8] = stride,
+    };
+    memcpy(file_data, header, sizeof(header));
+
+    display_test_write_file(storage, DISPLAY_IMAGE_PATH("big.image"), file_data, file_size);
+    free(file_data);
+}
+
+static void display_test_write_images(void) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+
+    furi_check(storage_simply_mkpath(storage, DISPLAY_IMAGES_PATH));
+    display_test_write_file(
+        storage, DISPLAY_IMAGE_PATH("small.png"), display_test_png, sizeof(display_test_png));
+    display_test_write_file(
+        storage,
+        DISPLAY_IMAGE_PATH("i1.image"),
+        display_test_i1_image,
+        sizeof(display_test_i1_image));
+    display_test_write_file(
+        storage,
+        DISPLAY_IMAGE_PATH("argb.image"),
+        display_test_argb_image,
+        sizeof(display_test_argb_image));
+    display_test_write_file(
+        storage,
+        DISPLAY_IMAGE_PATH("short.image"),
+        display_test_i1_image,
+        DISPLAY_LVGL_HEADER_SIZE);
+    display_test_write_file(
+        storage,
+        DISPLAY_IMAGE_PATH("bad.png"),
+        display_test_not_image,
+        strlen(display_test_not_image));
+    display_test_write_big_image(storage);
+
+    furi_record_close(RECORD_STORAGE);
+}
+
+static void display_test_remove_images(void) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    storage_simply_remove_recursive(storage, DISPLAY_APP_ASSETS_PATH);
+    furi_record_close(RECORD_STORAGE);
+}
+
+MU_TEST(js_tests_display_images) {
+    char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
+
+    display_test_write_images();
+
+    const DisplayTestResult result = display_test_run(
+        "const failures = [];"
+        "function check(name, condition) { if(!condition) failures.push(name); }"
+        "function throws(fn, type) {"
+        "    try { fn(); } catch(e) { return e.constructor === type; }"
+        "    return false;"
+        "}"
+        "const png = display.loadImage('images/small.png');"
+        "check('png size', png.width === 3 && png.height === 2);"
+        "const i1 = display.loadImage('images/i1.image');"
+        "check('i1 size', i1.width === 4 && i1.height === 2);"
+        "const argb = display.loadImage('images/argb.image');"
+        "check('argb size', argb.width === 2 && argb.height === 2);"
+        "const stock = display.loadImage('stock:shared/checkmark_front_8x8.image');"
+        "check('stock size', stock.width === 8 && stock.height === 8);"
+        "check('no path', throws(() => display.loadImage(), TypeError));"
+        "check('path type', throws(() => display.loadImage(1), TypeError));"
+        "check('empty path', throws(() => display.loadImage(''), TypeError));"
+        "check('absolute', throws(() => display.loadImage('/ext/x.png'), TypeError));"
+        "check('parent', throws(() => display.loadImage('images/../../x.png'), TypeError));"
+        "check('stock empty', throws(() => display.loadImage('stock:shared/'), TypeError));"
+        "check('stock folder', throws(() => display.loadImage('stock:checkmark_front_8x8.image'), TypeError));"
+        "check('stock other', throws(() => display.loadImage('stock:other/checkmark_front_8x8.image'), TypeError));"
+        "check('stock subdir', throws(() => display.loadImage('stock:shared/a/x.image'), TypeError));"
+        "check('stock parent', throws(() => display.loadImage('stock:shared/..'), TypeError));"
+        "check('missing', throws(() => display.loadImage('images/missing.png'), Error));"
+        "check('stock missing', throws(() => display.loadImage('stock:shared/checkmark_front_8x8'), Error));"
+        "check('not image', throws(() => display.loadImage('images/bad.png'), Error));"
+        "check('truncated', throws(() => display.loadImage('images/short.image'), Error));"
+        "const s = display.createSurface('front');"
+        "check('draw args', throws(() => s.drawImage(png, 0), TypeError));"
+        "check('draw scale', throws(() => s.drawImage(png, 0, 0, 3, 2), TypeError));"
+        "check('draw object', throws(() => s.drawImage({}, 0, 0), TypeError));"
+        "check('draw surface', throws(() => s.drawImage(s, 0, 0), TypeError));"
+        "check('draw nan', throws(() => s.drawImage(png, NaN, 0), TypeError));"
+        "check('crop int', throws(() => s.drawImage(png, 0.5, 0, 1, 1, 0, 0, 1, 1), RangeError));"
+        "check('crop size', throws(() => s.drawImage(png, 0, 0, -1, 1, 0, 0, -1, 1), RangeError));"
+        "check('crop scale', throws(() => s.drawImage(png, 0, 0, 2, 2, 0, 0, 4, 4), RangeError));"
+        "s.clear(0x000080);"
+        "s.drawImage(png, 0, 0);"
+        "s.drawImage(i1, 10.7, -1);"
+        "s.drawImage(argb, -1e12, 1e12);"
+        "s.drawImage(stock, 64, 8);"
+        "s.drawImage(stock, 2, 2, 4, 4, 20, 4, 4, 4);"
+        "s.drawImage(stock, -10, -10, 100, 100, 30, 0, 100, 100);"
+        "s.drawImage(stock, 0, 0, 0, 0, 0, 0, 0, 0);"
+        "s.present();"
+        "s.destroy();"
+        "check('destroyed', throws(() => s.drawImage(png, 0, 0), Error));"
+        "const kept = [display.loadImage('images/big.image'), display.loadImage('images/big.image')];"
+        "check('big size', kept[1].width === 120 && kept[1].height === 120);"
+        "check('budget', throws(() => display.loadImage('images/big.image'), RangeError));"
+        "kept.length = 0;"
+        "for(let i = 0; i < 4; ++i) display.loadImage('images/big.image');"
+        "console.log(failures.length === 0 ? 'OK' : 'FAIL ' + failures.join());",
+        buf,
+        DISPLAY_IMAGES_TIMEOUT_MS);
+
+    display_test_remove_images();
+
+    DISPLAY_TEST_ASSERT_RAN(result);
+    mu_assert_int_eq(JsRunnerErrorNone, result.join_error);
+    mu_assert_string_eq("OK\n", buf);
+}
+
 MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_console);
     MU_RUN_TEST(js_tests_modules);
@@ -557,6 +729,7 @@ MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_display_put_pixels);
     MU_RUN_TEST(js_tests_display_surface_keeps_app_alive);
     MU_RUN_TEST(js_tests_display_surface_closed_on_exception);
+    MU_RUN_TEST(js_tests_display_images);
 }
 
 int run_minunit_js_test(void) {

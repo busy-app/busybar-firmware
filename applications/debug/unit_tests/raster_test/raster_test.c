@@ -4,6 +4,9 @@
 #define RASTER_TEST_WHITE (0xFFFFFFUL)
 #define RASTER_TEST_BLACK (0x000000UL)
 
+#define RASTER_TEST_OPAQUE      (0xFF000000UL)
+#define RASTER_TEST_TRANSPARENT (0x00000000UL)
+
 #define RASTER_TEST_PIXEL_SET   '#'
 #define RASTER_TEST_PIXEL_CLEAR '.'
 
@@ -511,6 +514,75 @@ MU_TEST(raster_put_pixels_nothing_visible) {
     raster_free(raster);
 }
 
+MU_TEST(raster_blend_pixels_bgr888) {
+    Raster* raster = raster_alloc(RasterFormatBGR888, 3, 1);
+    raster_fill(raster, (Color)COLOR_MAKE_HEX(0x204060));
+
+    const uint32_t colors[] = {
+        RASTER_TEST_TRANSPARENT | 0xFFFFFF,
+        RASTER_TEST_OPAQUE | 0x010203,
+        0x80FF0000, // (source * 0x80 + destination * 0x7F) / 0xFF, rounded to the nearest
+    };
+
+    raster_blend_pixels(raster, 0, 0, COUNT_OF(colors), 1, colors, COUNT_OF(colors));
+
+    const uint8_t expected[] = {0x60, 0x40, 0x20, 0x03, 0x02, 0x01, 0x30, 0x20, 0x90};
+    mu_assert_mem_eq(expected, raster_get_data(raster), sizeof(expected));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_blend_pixels_l8_mixes_luma) {
+    Raster* blend = raster_alloc(RasterFormatL8, 3, 1);
+    Raster* set = raster_alloc(RasterFormatL8, 3, 1);
+    raster_fill(blend, raster_test_white);
+    raster_fill(set, raster_test_white);
+
+    const uint32_t colors[] = {
+        0x40000000,
+        RASTER_TEST_OPAQUE | 0xFF0000,
+        RASTER_TEST_TRANSPARENT | 0x123456,
+    };
+
+    raster_blend_pixels(blend, 0, 0, COUNT_OF(colors), 1, colors, COUNT_OF(colors));
+    raster_set_pixel(set, 1, 0, (Color)COLOR_MAKE_HEX(0xFF0000));
+
+    const uint8_t* data = raster_get_data(blend);
+    mu_assert_int_eq(191, data[0]);
+    mu_assert_int_eq(raster_get_data(set)[1], data[1]);
+    mu_assert_int_eq(UINT8_MAX, data[2]);
+
+    raster_free(set);
+    raster_free(blend);
+}
+
+MU_TEST(raster_blend_pixels_clipped_transparent) {
+    Raster* raster = raster_alloc(RasterFormatL8, 4, 3);
+    const char* block = "#....#"
+                        ".#..#."
+                        "..##.."
+                        ".#..#."
+                        "#....#";
+    uint32_t colors[6 * 5];
+
+    for(size_t i = 0; i < COUNT_OF(colors); ++i) {
+        const bool is_set = (block[i] == RASTER_TEST_PIXEL_SET);
+        colors[i] = RASTER_TEST_WHITE | (is_set ? RASTER_TEST_OPAQUE : RASTER_TEST_TRANSPARENT);
+    }
+
+    raster_blend_pixels(raster, -1, -1, 6, 5, colors, 6);
+
+    mu_assert(
+        raster_test_matches(
+            raster,
+            "#..#"
+            ".##."
+            "#..#"),
+        "Block not clipped, or transparent pixels drawn");
+
+    raster_free(raster);
+}
+
 MU_TEST_SUITE(raster_test_suite) {
     MU_RUN_TEST(raster_alloc_black);
     MU_RUN_TEST(raster_bgr888_byte_order);
@@ -535,6 +607,9 @@ MU_TEST_SUITE(raster_test_suite) {
     MU_RUN_TEST(raster_put_pixels_l8_uses_luma);
     MU_RUN_TEST(raster_put_pixels_clipped);
     MU_RUN_TEST(raster_put_pixels_nothing_visible);
+    MU_RUN_TEST(raster_blend_pixels_bgr888);
+    MU_RUN_TEST(raster_blend_pixels_l8_mixes_luma);
+    MU_RUN_TEST(raster_blend_pixels_clipped_transparent);
 }
 
 int run_minunit_raster_test(void) {
