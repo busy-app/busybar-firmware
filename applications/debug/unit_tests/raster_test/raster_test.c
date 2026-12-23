@@ -583,6 +583,72 @@ MU_TEST(raster_blend_pixels_clipped_transparent) {
     raster_free(raster);
 }
 
+MU_TEST(raster_fill_mask_bgr888) {
+    Raster* raster = raster_alloc(RasterFormatBGR888, 3, 1);
+    raster_fill(raster, (Color)COLOR_MAKE_HEX(0x204060));
+
+    // The same mixes as raster_blend_pixels_bgr888, with the colour from the last pixel
+    const uint8_t coverage[] = {0x00, 0xFF, 0x80};
+
+    raster_fill_mask(
+        raster,
+        0,
+        0,
+        COUNT_OF(coverage),
+        1,
+        coverage,
+        COUNT_OF(coverage),
+        (Color)COLOR_MAKE_HEX(0xFF0000));
+
+    const uint8_t expected[] = {0x60, 0x40, 0x20, 0x00, 0x00, 0xFF, 0x30, 0x20, 0x90};
+    mu_assert_mem_eq(expected, raster_get_data(raster), sizeof(expected));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_fill_mask_l8_matches_set_pixel) {
+    Raster* mask = raster_alloc(RasterFormatL8, 2, 1);
+    Raster* set = raster_alloc(RasterFormatL8, 2, 1);
+    const Color red = (Color)COLOR_MAKE_HEX(0xFF0000);
+    const uint8_t coverage[] = {0xFF, 0x00};
+
+    raster_fill_mask(mask, 0, 0, COUNT_OF(coverage), 1, coverage, COUNT_OF(coverage), red);
+    raster_set_pixel(set, 0, 0, red);
+
+    mu_assert_mem_eq(raster_get_data(set), raster_get_data(mask), raster_get_data_size(set));
+
+    raster_free(set);
+    raster_free(mask);
+}
+
+MU_TEST(raster_fill_mask_clipped_with_stride) {
+    Raster* raster = raster_alloc(RasterFormatL8, 4, 3);
+    // The last column pads the rows to the stride
+    const char* block = "#....#x"
+                        ".#..#.x"
+                        "..##..x"
+                        ".#..#.x"
+                        "#....#x";
+    const size_t stride = 7;
+    uint8_t coverage[7 * 5];
+
+    for(size_t i = 0; i < COUNT_OF(coverage); ++i) {
+        coverage[i] = (block[i] == RASTER_TEST_PIXEL_CLEAR) ? 0 : UINT8_MAX;
+    }
+
+    raster_fill_mask(raster, -1, -1, 6, 5, coverage, stride, raster_test_white);
+
+    mu_assert(
+        raster_test_matches(
+            raster,
+            "#..#"
+            ".##."
+            "#..#"),
+        "Mask not clipped, or rows not found by the stride");
+
+    raster_free(raster);
+}
+
 MU_TEST_SUITE(raster_test_suite) {
     MU_RUN_TEST(raster_alloc_black);
     MU_RUN_TEST(raster_bgr888_byte_order);
@@ -610,6 +676,9 @@ MU_TEST_SUITE(raster_test_suite) {
     MU_RUN_TEST(raster_blend_pixels_bgr888);
     MU_RUN_TEST(raster_blend_pixels_l8_mixes_luma);
     MU_RUN_TEST(raster_blend_pixels_clipped_transparent);
+    MU_RUN_TEST(raster_fill_mask_bgr888);
+    MU_RUN_TEST(raster_fill_mask_l8_matches_set_pixel);
+    MU_RUN_TEST(raster_fill_mask_clipped_with_stride);
 }
 
 int run_minunit_raster_test(void) {

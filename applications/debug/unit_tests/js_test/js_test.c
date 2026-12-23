@@ -718,6 +718,68 @@ MU_TEST(js_tests_display_images) {
     mu_assert_string_eq("OK\n", buf);
 }
 
+// Loading the "global" font alone takes over a second
+#define DISPLAY_TEXT_TIMEOUT_MS (5000)
+
+MU_TEST(js_tests_display_text) {
+    char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
+
+    const DisplayTestResult result = display_test_run(
+        "const failures = [];"
+        "function check(name, condition) { if(!condition) failures.push(name); }"
+        "function throws(fn, type) {"
+        "    try { fn(); } catch(e) { return e.constructor === type; }"
+        "    return false;"
+        "}"
+        "const fonts = ['tiny', 'small', 'normal', 'condensed', 'bold', 'large',"
+        "    'extra_large', 'global', 'superscript'];"
+        "for(const font of fonts) {"
+        "    const m = display.measureText('Ag', font);"
+        "    check(font, m.width > 0 && m.baseline > 0 && m.baseline <= m.height &&"
+        "        m.inkTop >= 0 && m.inkTop < m.baseline);"
+        "}"
+        "const empty = display.measureText('', 'small');"
+        "const one = display.measureText('A', 'small');"
+        "const two = display.measureText('AA', 'small');"
+        "check('empty', empty.width === 0 && empty.inkTop === 0 && empty.height === one.height);"
+        "check('width adds', one.width > 0 && two.width === 2 * one.width);"
+        "check('space', display.measureText(' ', 'small').inkTop === 0);"
+        "check('control', display.measureText('A\\nA\\t', 'small').width === two.width);"
+        "check('missing glyph', display.measureText('\\u4e00', 'small').width > 0);"
+        "check('size limit', display.measureText('A'.repeat(1024), 'small').width === 1024 * one.width);"
+        "check('too long', throws(() => display.measureText('A'.repeat(1025), 'small'), RangeError));"
+        "check('text type', throws(() => display.measureText(1, 'small'), TypeError));"
+        "check('font name', throws(() => display.measureText('A', 'huge'), TypeError));"
+        "check('font type', throws(() => display.measureText('A', 7), TypeError));"
+        "check('measure args', throws(() => display.measureText('A'), TypeError));"
+        "const s = display.createSurface('front');"
+        "check('draw args', throws(() => s.drawText('A', 0, 0, 'small'), TypeError));"
+        "check('draw text', throws(() => s.drawText(null, 0, 0, 'small', 0), TypeError));"
+        "check('draw nan', throws(() => s.drawText('A', NaN, 0, 'small', 0), TypeError));"
+        "check('draw font', throws(() => s.drawText('A', 0, 0, 'huge', 0), TypeError));"
+        "check('draw color', throws(() => s.drawText('A', 0, 0, 'small', 0x1000000), RangeError));"
+        "s.drawText('Hello', 0, 0, 'small', 0xFFFFFF);"
+        "s.drawText('Hello \\u4e00', -3.5, -2.5, 'bold', 0x00FF00);"
+        "s.drawText('', 0, 0, 'small', 0);"
+        "s.drawText('A'.repeat(1024), -1e12, 1e12, 'small', 0xFFFFFF);"
+        "s.drawText('A'.repeat(1024), 1e12, -1e12, 'global', 0xFFFFFF);"
+        "s.drawText('A'.repeat(1024), -3000, 0, 'global', 0xFFFFFF);"
+        "s.present();"
+        "s.destroy();"
+        "check('destroyed', throws(() => s.drawText('A', 0, 0, 'small', 0), Error));"
+        "const back = display.createSurface('back');"
+        "back.drawText('Back', 1, 1, 'extra_large', 0x808080);"
+        "back.present();"
+        "back.destroy();"
+        "console.log(failures.length === 0 ? 'OK' : 'FAIL ' + failures.join());",
+        buf,
+        DISPLAY_TEXT_TIMEOUT_MS);
+
+    DISPLAY_TEST_ASSERT_RAN(result);
+    mu_assert_int_eq(JsRunnerErrorNone, result.join_error);
+    mu_assert_string_eq("OK\n", buf);
+}
+
 MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_console);
     MU_RUN_TEST(js_tests_modules);
@@ -730,6 +792,7 @@ MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_display_surface_keeps_app_alive);
     MU_RUN_TEST(js_tests_display_surface_closed_on_exception);
     MU_RUN_TEST(js_tests_display_images);
+    MU_RUN_TEST(js_tests_display_text);
 }
 
 int run_minunit_js_test(void) {
