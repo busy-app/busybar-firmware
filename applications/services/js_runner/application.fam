@@ -21,6 +21,7 @@ App(
         "js_local_storage.c",
         "js_input.c",
         "js_display.c",
+        "js_display_image.c",
         "js_display_surface.c",
         "js_util.c",
         "js_url.c",

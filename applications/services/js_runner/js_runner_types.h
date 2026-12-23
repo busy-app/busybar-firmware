@@ -55,6 +55,7 @@ typedef struct JsDisplaySurfaceObject JsDisplaySurfaceObject;
 typedef struct JsRunnerAppDisplay {
     Gui* gui;
     JsDisplaySurfaceObject* surface_objects[GuiDisplayIdMax];
+    size_t images_size; /**< Decoded size of the loaded images, counted against the budget. */
 } JsRunnerAppDisplay;
 
 typedef struct JsFetch JsFetch;
