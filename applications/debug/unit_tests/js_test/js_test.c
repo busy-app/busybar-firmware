@@ -837,6 +837,52 @@ MU_TEST(js_tests_display_text) {
 
 #define TIMER_TEST_TIMEOUT_MS (1000)
 
+MU_TEST(js_tests_display_opacity) {
+    char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
+
+    const DisplayTestResult result = display_test_run(
+        "const failures = [];"
+        "function check(name, condition) { if(!condition) failures.push(name); }"
+        "function throws(fn, type) {"
+        "    try { fn(); } catch(e) { return e.constructor === type; }"
+        "    return false;"
+        "}"
+        "const image = display.loadImage('stock:shared/checkmark_front_8x8.image');"
+        "const s = display.createSurface('front');"
+        "s.clear(0x102040, 0.5);"
+        "s.clear(undefined, 0.25);"
+        "s.setPixel(1, 1, 0xFFFFFF, 0);"
+        "s.fillRect(0, 0, 72, 16, 0xFF0000, 0.5);"
+        "s.strokeRect(1, 1, 10, 10, 0x00FF00, 1);"
+        "s.drawLine(0, 0, 71, 15, 0x0000FF, undefined);"
+        "s.putPixels(0, 0, 2, 1, new Uint32Array([0xFFFFFF, 0x808080]), 0.75);"
+        "s.putPixels(0, 0, 2, 1, [0xFFFFFF, 0x808080], 0.75);"
+        "s.drawImage(image, 0, 0, 0.5);"
+        "s.drawImage(image, 0, 0, 4, 4, 10, 0, 4, 4, 0.5);"
+        "s.drawText('Faded', 0, 0, 'small', 0xFFFFFF, 0.3);"
+        "s.clip(0, 0, 8, 8).fillRect(0, 0, 72, 16, 0xFFFFFF, 0.5);"
+        "check('range high', throws(() => s.fillRect(0, 0, 1, 1, 0, 1.5), RangeError));"
+        "check('range low', throws(() => s.fillRect(0, 0, 1, 1, 0, -0.1), RangeError));"
+        "check('nan', throws(() => s.setPixel(0, 0, 0, NaN), TypeError));"
+        "check('infinity', throws(() => s.setPixel(0, 0, 0, Infinity), TypeError));"
+        "check('type', throws(() => s.clear(0, '0.5'), TypeError));"
+        "check('null', throws(() => s.drawLine(0, 0, 1, 1, 0, null), TypeError));"
+        "check('pixels', throws(() => s.putPixels(0, 0, 1, 1, [0], 2), RangeError));"
+        "check('image', throws(() => s.drawImage(image, 0, 0, 2), RangeError));"
+        "check('image crop', throws(() => s.drawImage(image, 0, 0, 4, 4, 0, 0, 4, 4, -1), RangeError));"
+        "check('image count', throws(() => s.drawImage(image, 0, 0, 4, 4, 0), TypeError));"
+        "check('text', throws(() => s.drawText('A', 0, 0, 'small', 0, 7), RangeError));"
+        "s.present();"
+        "s.destroy();"
+        "console.log(failures.length === 0 ? 'OK' : 'FAIL ' + failures.join());",
+        buf,
+        DISPLAY_JOIN_TIMEOUT_MS);
+
+    DISPLAY_TEST_ASSERT_RAN(result);
+    mu_assert_int_eq(JsRunnerErrorNone, result.join_error);
+    mu_assert_string_eq("OK\n", buf);
+}
+
 // 20 chained callbacks took at least 200 ms with the former 10 ms minimum delay
 MU_TEST(js_tests_timer_min_delay) {
     char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
@@ -946,6 +992,7 @@ MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_display_surface_closed_on_exception);
     MU_RUN_TEST(js_tests_display_images);
     MU_RUN_TEST(js_tests_display_text);
+    MU_RUN_TEST(js_tests_display_opacity);
     MU_RUN_TEST(js_tests_timer_min_delay);
     MU_RUN_TEST(js_tests_task_replaced_in_callback);
     MU_RUN_TEST(js_tests_timer_clear_invalid_id);

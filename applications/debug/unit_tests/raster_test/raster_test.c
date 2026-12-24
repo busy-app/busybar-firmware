@@ -810,6 +810,68 @@ MU_TEST(raster_clip_normalized) {
     raster_free(raster);
 }
 
+#define RASTER_TEST_HALF_OPACITY (0x80U)
+// White over black at half opacity: (0xFF * 0x80 + 0x00 * 0x7F) / 0xFF, rounded
+#define RASTER_TEST_HALF_WHITE   (0x80U)
+
+MU_TEST(raster_opacity_mixes_every_primitive) {
+    Raster* raster = raster_alloc(RasterFormatL8, 5, 1);
+    raster_set_opacity(raster, RASTER_TEST_HALF_OPACITY);
+
+    raster_set_pixel(raster, 0, 0, raster_test_white);
+    raster_fill_rect(raster, 1, 0, 1, 1, raster_test_white);
+    raster_stroke_rect(raster, 2, 0, 1, 1, raster_test_white);
+    raster_draw_line(raster, 3, 0, 3, 0, raster_test_white);
+
+    const uint8_t expected[] = {
+        RASTER_TEST_HALF_WHITE,
+        RASTER_TEST_HALF_WHITE,
+        RASTER_TEST_HALF_WHITE,
+        RASTER_TEST_HALF_WHITE,
+        0};
+    mu_assert_mem_eq(expected, raster_get_data(raster), sizeof(expected));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_opacity_fill_bgr888) {
+    Raster* raster = raster_alloc(RasterFormatBGR888, 2, 1);
+    raster_fill(raster, (Color)COLOR_MAKE_HEX(0x204060));
+
+    raster_set_opacity(raster, RASTER_TEST_HALF_OPACITY);
+    raster_fill(raster, raster_test_white);
+    raster_set_clip(raster, 1, 0, 1, 1);
+    raster_set_opacity(raster, 0);
+    raster_fill(raster, raster_test_black);
+
+    // (0xFF * 0x80 + channel * 0x7F) / 0xFF, rounded
+    const uint8_t expected[] = {0xB0, 0xA0, 0x90, 0xB0, 0xA0, 0x90};
+    mu_assert_mem_eq(expected, raster_get_data(raster), sizeof(expected));
+
+    raster_free(raster);
+}
+
+MU_TEST(raster_opacity_scales_blocks_and_masks) {
+    Raster* raster = raster_alloc(RasterFormatL8, 4, 1);
+    raster_set_opacity(raster, RASTER_TEST_HALF_OPACITY);
+
+    const uint32_t opaque = 0xFFFFFF;
+    const uint32_t half = 0x80FFFFFF;
+    const uint8_t coverage = UINT8_MAX;
+
+    raster_put_pixels(raster, 0, 0, 1, 1, &opaque, 1);
+    raster_blend_pixels(raster, 1, 0, 1, 1, &opaque, 1);
+    raster_blend_pixels(raster, 2, 0, 1, 1, &half, 1);
+    raster_fill_mask(raster, 3, 0, 1, 1, &coverage, 1, raster_test_white);
+
+    // The second pixel has no alpha byte: transparent before the opacity applies.
+    // The third: 0x80 * 0x80 / 0xFF = 0x40 opacity, then white over black.
+    const uint8_t expected[] = {RASTER_TEST_HALF_WHITE, 0, 0x40, RASTER_TEST_HALF_WHITE};
+    mu_assert_mem_eq(expected, raster_get_data(raster), sizeof(expected));
+
+    raster_free(raster);
+}
+
 MU_TEST_SUITE(raster_test_suite) {
     MU_RUN_TEST(raster_alloc_black);
     MU_RUN_TEST(raster_bgr888_byte_order);
@@ -843,6 +905,9 @@ MU_TEST_SUITE(raster_test_suite) {
     MU_RUN_TEST(raster_clip_limits_every_primitive);
     MU_RUN_TEST(raster_clip_keeps_line_pixels);
     MU_RUN_TEST(raster_clip_normalized);
+    MU_RUN_TEST(raster_opacity_mixes_every_primitive);
+    MU_RUN_TEST(raster_opacity_fill_bgr888);
+    MU_RUN_TEST(raster_opacity_scales_blocks_and_masks);
 }
 
 int run_minunit_raster_test(void) {
