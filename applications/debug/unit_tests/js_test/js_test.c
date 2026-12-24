@@ -923,6 +923,45 @@ MU_TEST(js_tests_display_round_rect) {
     mu_assert_string_eq("OK\n", buf);
 }
 
+MU_TEST(js_tests_display_circle) {
+    char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
+
+    const DisplayTestResult result = display_test_run(
+        "const failures = [];"
+        "function check(name, condition) { if(!condition) failures.push(name); }"
+        "function throws(fn, type) {"
+        "    try { fn(); } catch(e) { return e.constructor === type; }"
+        "    return false;"
+        "}"
+        "const s = display.createSurface('front');"
+        "const c = s.clip(10, 2, 20, 10);"
+        "check('methods', typeof c.fillCircle === 'function' && typeof c.strokeCircle === 'function');"
+        "s.fillCircle(36, 8, 7, 0x2060FF);"
+        "s.strokeCircle(10.9, 8.2, 3.6, 0xFFFFFF, 0.5);"
+        "s.fillCircle(0, 0, 0, 0xFFFFFF);"
+        "s.fillCircle(-1e300, 1e300, 1e300, 0xFFFFFF);"
+        "s.strokeCircle(1e9, -1e9, 1e300, 0xFFFFFF);"
+        "s.fillCircle(5, 5, -0, 0xFFFFFF);"
+        "c.strokeCircle(20, 7, 30, 0x000000, 1);"
+        "check('no radius', throws(() => s.fillCircle(0, 0), TypeError));"
+        "check('no color', throws(() => s.strokeCircle(0, 0, 2), TypeError));"
+        "check('center', throws(() => s.fillCircle('1', 0, 2, 0), TypeError));"
+        "check('radius nan', throws(() => s.fillCircle(0, 0, NaN, 0), TypeError));"
+        "check('radius negative', throws(() => s.strokeCircle(0, 0, -1, 0), RangeError));"
+        "check('color', throws(() => s.fillCircle(0, 0, 2, -1), RangeError));"
+        "check('opacity', throws(() => s.strokeCircle(0, 0, 2, 0, -0.5), RangeError));"
+        "s.present();"
+        "s.destroy();"
+        "check('destroyed', throws(() => c.strokeCircle(0, 0, 1, 0), Error));"
+        "console.log(failures.length === 0 ? 'OK' : 'FAIL ' + failures.join());",
+        buf,
+        DISPLAY_JOIN_TIMEOUT_MS);
+
+    DISPLAY_TEST_ASSERT_RAN(result);
+    mu_assert_int_eq(JsRunnerErrorNone, result.join_error);
+    mu_assert_string_eq("OK\n", buf);
+}
+
 // 20 chained callbacks took at least 200 ms with the former 10 ms minimum delay
 MU_TEST(js_tests_timer_min_delay) {
     char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
@@ -1034,6 +1073,7 @@ MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_display_text);
     MU_RUN_TEST(js_tests_display_opacity);
     MU_RUN_TEST(js_tests_display_round_rect);
+    MU_RUN_TEST(js_tests_display_circle);
     MU_RUN_TEST(js_tests_timer_min_delay);
     MU_RUN_TEST(js_tests_task_replaced_in_callback);
     MU_RUN_TEST(js_tests_timer_clear_invalid_id);
