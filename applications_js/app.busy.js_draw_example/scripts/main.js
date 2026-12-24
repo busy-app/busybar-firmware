@@ -22,6 +22,7 @@ const SCREENS = [
     { title: "putPixels()", note: ["Many pixels", "at once"], draw: drawPixelBlock },
     { title: "drawImage()", note: ["Images and", "parts of them"], draw: drawImages },
     { title: "drawText()", note: ["Text in", "any font"], draw: drawTexts },
+    { title: "Opacity", note: ["Optional last", "argument: 0 to 1"], draw: drawOpacity },
     { title: "clip()", note: ["Draw inside", "an area only"], draw: drawClip, animated: true },
 ];
 
@@ -181,6 +182,16 @@ function drawTexts(s) {
     s.clear();
     s.drawText("Hello", 2, Math.floor((s.height - hello.height) / 2), "bold", WHITE);
     s.drawText(time, s.width - 2 - timeSize.width, Math.floor((s.height - timeSize.height) / 2), "small", 0xFFC020);
+}
+
+// Every drawing method takes an optional opacity after its other arguments: 0 is transparent, 1 opaque.
+// What is drawn is mixed with the pixels underneath.
+function drawOpacity(s) {
+    s.clear(NAVY);
+    s.fillRect(0, 6, s.width, 4, 0xFFC020);
+    for (let i = 1; i <= 6; i++) {
+        s.fillRect(i * 11 - 6, 2, 8, 12, 0xFF4040, i / 6);
+    }
 }
 
 // clip(x, y, width, height) returns a surface that draws only inside that rectangle.
