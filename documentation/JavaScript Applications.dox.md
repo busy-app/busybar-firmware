@@ -298,19 +298,21 @@ Drawing happens in frames: the changes become visible only when `present()` is c
 the presented picture, so an application can redraw only the parts that change. Starting a frame with `clear()`,
 or a `fillRect()` that covers the whole surface, is the fastest way to redraw everything.
 
-| Method                                   | Action                                                       |
-| ---------------------------------------- | ------------------------------------------------------------ |
-| `clear(color)`                           | Fill the whole surface with `color` (black if omitted)       |
-| `setPixel(x, y, color)`                  | Set a single pixel                                           |
-| `fillRect(x, y, width, height, color)`   | Fill a rectangle                                             |
-| `strokeRect(x, y, width, height, color)` | Draw a 1 pixel wide outline of the same area as `fillRect()` |
-| `drawLine(x0, y0, x1, y1, color)`        | Draw a 1 pixel wide line, including both end points          |
-| `putPixels(x, y, width, height, data)`   | Draw a block of pixels from an array of colours              |
-| `drawImage(image, x, y)`                 | Draw an image loaded with `display.loadImage()` (see below)  |
-| `drawText(text, x, y, font, color)`      | Draw a line of text (see below)                              |
-| `clip(x, y, width, height)`              | Get a surface that draws only inside a rectangle (see below) |
-| `present()`                              | Show the frame drawn since the last `present()` call         |
-| `destroy()`                              | Remove the surface from the display                          |
+| Method                                                | Action                                                            |
+| ----------------------------------------------------- | ----------------------------------------------------------------- |
+| `clear(color)`                                        | Fill the whole surface with `color` (black if omitted)            |
+| `setPixel(x, y, color)`                               | Set a single pixel                                                |
+| `fillRect(x, y, width, height, color)`                | Fill a rectangle                                                  |
+| `strokeRect(x, y, width, height, color)`              | Draw a 1 pixel wide outline of the same area as `fillRect()`      |
+| `fillRoundRect(x, y, width, height, radius, color)`   | Fill a rectangle with rounded corners (see below)                 |
+| `strokeRoundRect(x, y, width, height, radius, color)` | Draw a 1 pixel wide outline of the same area as `fillRoundRect()` |
+| `drawLine(x0, y0, x1, y1, color)`                     | Draw a 1 pixel wide line, including both end points               |
+| `putPixels(x, y, width, height, data)`                | Draw a block of pixels from an array of colours                   |
+| `drawImage(image, x, y)`                              | Draw an image loaded with `display.loadImage()` (see below)       |
+| `drawText(text, x, y, font, color)`                   | Draw a line of text (see below)                                   |
+| `clip(x, y, width, height)`                           | Get a surface that draws only inside a rectangle (see below)      |
+| `present()`                                           | Show the frame drawn since the last `present()` call              |
+| `destroy()`                                           | Remove the surface from the display                               |
 
 - Coordinates are in pixels, with the origin at the top left corner. Fractional values are rounded down.
 - A rectangle covers the pixels from `x` to `x + width - 1` and from `y` to `y + height - 1`.
@@ -321,6 +323,34 @@ or a `fillRect()` that covers the whole surface, is the fastest way to redraw ev
 - Colours are numbers in the `0xRRGGBB` format. The back display shows their brightness, so the same colour values
   work on both displays.
 - Every drawing method takes an optional opacity as its last argument (see [Opacity](#opacity) below).
+
+### Rounded rectangles
+
+`fillRoundRect()` and `strokeRoundRect()` take the same rectangle as `fillRect()`, followed by the corner `radius`
+in pixels. The corners are drawn pixel by pixel, without smoothing, so that each radius gives a distinct, predictable
+shape on a small display:
+
+```js
+const surface = display.createSurface("front");
+
+surface.clear();
+surface.fillRoundRect(0, 0, 30, 16, 4, 0x2060FF);
+surface.strokeRoundRect(34, 0, 38, 16, 7, 0xFFFFFF);
+surface.present();
+```
+
+- Each corner is a quarter of a circle that is `2 * radius + 1` pixels across and has a pixel at its center: the
+  circle of the midpoint circle algorithm. A square of that size, such as `fillRoundRect(0, 0, 7, 7, 3, color)`,
+  is that circle.
+- Without smoothing, a small radius gives a bevelled corner rather than a round one. Up to radius 6, the circle
+  steps one pixel sideways per row, so the corner looks cut at 45 degrees. Corners start to look round from about
+  radius 8. A 16 pixel high shape on the front display takes radius 7 at most, so its corners always look bevelled.
+- A fractional radius is rounded to the nearest whole number. Radius `0` draws the same pixels as `fillRect()` and
+  `strokeRect()`.
+- A radius too large for the rectangle is reduced to the largest that fits: `(side - 1) / 2` of the shorter side,
+  rounded down. A large radius therefore gives a pill shape. A side with an even number of pixels keeps a straight
+  part of 2 pixels between its corners: the largest radius for a 16 pixel high rectangle is 7.
+- A negative radius throws a `RangeError`.
 
 ### Drawing blocks of pixels
 
@@ -467,8 +497,8 @@ setInterval(() => {
 
 ### Opacity
 
-Every drawing method, `clear()`, `setPixel()`, `fillRect()`, `strokeRect()`, `drawLine()`, `putPixels()`,
-`drawImage()` and `drawText()`, takes an optional `opacity` after its other arguments: a number from `0`
+Every drawing method, `clear()`, `setPixel()`, `fillRect()`, `strokeRect()`, `fillRoundRect()`,
+`strokeRoundRect()`, `drawLine()`, `putPixels()`, `drawImage()` and `drawText()`, takes an optional `opacity` after its other arguments: a number from `0`
 (transparent, nothing changes) to `1` (opaque, the default). What is drawn is mixed with the pixels underneath in
 proportion:
 
@@ -496,7 +526,7 @@ surface.present();
 | Error type   | Reason                                                                                                                                                                                                         |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `TypeError`  | Wrong display name, missing argument, wrong number of `drawImage()` arguments, an argument of a wrong type, `NaN` or infinity, an image not returned by `loadImage()`, an image path that is not allowed, or an unknown font name |
-| `RangeError` | Colour outside of `0x000000`-`0xFFFFFF`, opacity outside of `0`-`1`, block size not a positive integer, `data` shorter than the block, an image source rectangle that is not made of integers or is scaled, the image memory limit reached, text longer than 1024 bytes, or not enough memory for a new surface, an image or a font |
+| `RangeError` | Colour outside of `0x000000`-`0xFFFFFF`, opacity outside of `0`-`1`, a negative radius, block size not a positive integer, `data` shorter than the block, an image source rectangle that is not made of integers or is scaled, the image memory limit reached, text longer than 1024 bytes, or not enough memory for a new surface, an image or a font |
 | `Error`      | A surface is already open on the display, the surface is destroyed, the image file is not found, it is not a valid image in a supported format, or a font fails to load                                     |
 
 @page javascript-applications-manifest-schema Appendix 1: Manifest File Schema
