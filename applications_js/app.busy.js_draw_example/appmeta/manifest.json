@@ -1,0 +1,10 @@
+{
+    "format_version": 1,
+    "id": "app.busy.js_draw_example",
+    "name": "JS Draw Example",
+    "version": "0.1.0",
+    "api_version": "30.0.0",
+    "description": "Drawing on the displays: one feature per screen, START shows the next one",
+    "author": "BUSY Bar team",
+    "debug": true
+}

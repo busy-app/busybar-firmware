@@ -15,6 +15,7 @@ For more information, refer to the [online documentation](https://developer.dev.
 [BUSY Tools](https://github.com/busy-app/busy-tools) contains the necessary tooling for bootstrapping a BUSY Bar application.
 
 Alternatively, see [JS App Example](app.busy.js_example) for an example of a manually-written, plain JS app.
+[JS Draw Example](app.busy.js_draw_example) shows the drawing surface API, one feature per screen.
 
 ## Application management
 

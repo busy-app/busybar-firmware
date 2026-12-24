@@ -23,6 +23,7 @@ Instructions for coding agents working on the BUSY Bar JavaScript applications.
 | Directory             | Contents |
 | --------------------- | -------- |
 | `app.busy.js_example` | Minimal plain-JS app in the on-device layout: input handling, drawing, settings. |
+| `app.busy.js_draw_example` | Plain-JS reference for drawing surfaces: one display feature per screen. |
 | `app.busy.clock`      | `app.json` pointing to an external repository and version, not the app sources. |
 | `app.busy.weather`    | Same as above. |
 
