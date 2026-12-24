@@ -74,5 +74,8 @@ function onAppDeleted (app: AppInfo) {
   });
 }
 
-onMounted(appsStore.fetchApps);
+onMounted(() => {
+  appsStore.fetchApps();
+  appsStore.fetchRunningApp();
+});
 </script>

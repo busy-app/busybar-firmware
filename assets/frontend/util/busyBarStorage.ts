@@ -1,6 +1,6 @@
 export async function listStorageDirectory (path: string) {
   const deviceStore = useDeviceStore();
-  const result = await deviceStore.busyBar.StorageListGet({ path });
+  const result = await deviceStore.busyBar.storageListGet({ path });
 
   if (!result.list) {
     throw new Error('Empty response');
@@ -13,7 +13,7 @@ export async function tryRemoveStorageFile (path: string): Promise<unknown> {
   const deviceStore = useDeviceStore();
 
   try {
-    await deviceStore.busyBar.StorageRemove({ path }, { timeout: 0 });
+    await deviceStore.busyBar.storageRemove({ path }, { timeout: 0 });
 
     return null;
   } catch (error) {
