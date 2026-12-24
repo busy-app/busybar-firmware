@@ -320,6 +320,7 @@ or a `fillRect()` that covers the whole surface, is the fastest way to redraw ev
 - Drawing outside of the surface is allowed: only the part that falls inside is drawn.
 - Colours are numbers in the `0xRRGGBB` format. The back display shows their brightness, so the same colour values
   work on both displays.
+- Every drawing method takes an optional opacity as its last argument (see [Opacity](#opacity) below).
 
 ### Drawing blocks of pixels
 
@@ -464,12 +465,38 @@ setInterval(() => {
 - `destroy()` on a clip only makes that clip unusable. Destroying the surface makes all of its clips unusable,
   and a clip never draws on a surface created later. Clips do not keep the application running.
 
+### Opacity
+
+Every drawing method, `clear()`, `setPixel()`, `fillRect()`, `strokeRect()`, `drawLine()`, `putPixels()`,
+`drawImage()` and `drawText()`, takes an optional `opacity` after its other arguments: a number from `0`
+(transparent, nothing changes) to `1` (opaque, the default). What is drawn is mixed with the pixels underneath in
+proportion:
+
+```js
+const surface = display.createSurface("front");
+
+surface.clear(0x000080);
+surface.fillRect(0, 0, 36, 16, 0xFF0000);
+surface.fillRect(18, 0, 36, 16, 0xFFFF00, 0.5);
+surface.drawText("Hint", 58, 4, "small", 0xFFFFFF, 0.6);
+surface.present();
+```
+
+- Leaving `opacity` out, or passing `undefined`, draws opaque.
+- `drawImage()` takes it as the 4th argument of the short form and the 10th of the long one, and multiplies the
+  transparency of the image by it.
+- `clear()` with an opacity mixes the colour over the whole surface or clip. Called at the start of every frame,
+  `clear(0x000000, 0.3)` fades out what was drawn before instead of erasing it, and leaves a trail behind moving
+  objects. `clear(undefined, 0.3)` does the same with the default black.
+- Drawing that is not opaque never overwrites the whole surface, so it does not let a frame skip copying the
+  presented picture (see [Drawing](#drawing)).
+
 ### Errors
 
 | Error type   | Reason                                                                                                                                                                                                         |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `TypeError`  | Wrong display name, missing argument, wrong number of `drawImage()` arguments, an argument of a wrong type, `NaN` or infinity, an image not returned by `loadImage()`, an image path that is not allowed, or an unknown font name |
-| `RangeError` | Colour outside of `0x000000`-`0xFFFFFF`, block size not a positive integer, `data` shorter than the block, an image source rectangle that is not made of integers or is scaled, the image memory limit reached, text longer than 1024 bytes, or not enough memory for a new surface, an image or a font |
+| `RangeError` | Colour outside of `0x000000`-`0xFFFFFF`, opacity outside of `0`-`1`, block size not a positive integer, `data` shorter than the block, an image source rectangle that is not made of integers or is scaled, the image memory limit reached, text longer than 1024 bytes, or not enough memory for a new surface, an image or a font |
 | `Error`      | A surface is already open on the display, the surface is destroyed, the image file is not found, it is not a valid image in a supported format, or a font fails to load                                     |
 
 @page javascript-applications-manifest-schema Appendix 1: Manifest File Schema
