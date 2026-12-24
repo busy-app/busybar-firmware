@@ -8,18 +8,18 @@
         src="~/assets/images/busybar-device.png"
         class="w-[310px] sm:w-[385px]"
       >
-    </div>
-    <div
-      class="absolute top-[calc(50%+8.5px)]
-        left-[calc(50%-0.5px)] z-2 w-72 -translate-1/2 transform sm:w-90"
-    >
-      <canvas
-        ref="canvasRef"
-        data-id="state-screen-stream-canvas"
-        :width="Number(configStore.get('screenStreamCanvasBaseResolutionWidth')) * dpr"
-        :height="(Number(configStore.get('screenStreamCanvasBaseResolutionWidth')) / FRONT_SCREEN_WIDTH * FRONT_SCREEN_HEIGHT) * dpr"
-        class="aspect-[72/16] w-full rounded-sm bg-transparent"
-      />
+      <div
+        class="absolute top-[58.5%]
+          left-[49.85%] z-2 w-14/15 -translate-1/2 transform sm:top-[56.85%]"
+      >
+        <canvas
+          ref="canvasRef"
+          data-id="state-screen-stream-canvas"
+          :width="Number(configStore.get('screenStreamCanvasBaseResolutionWidth')) * dpr"
+          :height="(Number(configStore.get('screenStreamCanvasBaseResolutionWidth')) / FRONT_SCREEN_WIDTH * FRONT_SCREEN_HEIGHT) * dpr"
+          class="aspect-[72/16] w-full rounded-sm bg-transparent"
+        />
+      </div>
     </div>
   </div>
 </template>
