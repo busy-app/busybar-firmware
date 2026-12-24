@@ -20,6 +20,19 @@ static const JsAppLauncherShowStatusDesc js_app_launcher_show_status_descs[] = {
                     .back = "Restart app",
                 },
         },
+    [JsAppLauncherShowStatusLoadFailedRepl] =
+        {
+            .type = JsAppLauncherShowStatusTypeGeneralError,
+            .primary =
+                {
+                    .front = "App failed to load,\nexit REPL to retry",
+                    .back = "App failed to load",
+                },
+            .auxiliary =
+                {
+                    .back = "JS REPL is running. Exit\nREPL and restart the app.",
+                },
+        },
     [JsAppLauncherShowStatusApiVersionMismatch] =
         {
             .type = JsAppLauncherShowStatusTypeGeneralError,
@@ -133,6 +146,8 @@ JsAppLauncherShowStatus
         translated_status = JsAppLauncherShowStatusSyntaxError;
     } else if(js_runner_error == JsRunnerErrorOutOfMemory) {
         translated_status = JsAppLauncherShowStatusProgramCrashed;
+    } else if(js_runner_error == JsRunnerErrorResource) {
+        translated_status = JsAppLauncherShowStatusLoadFailedRepl;
     } else {
         translated_status = JsAppLauncherShowStatusLoadFailed;
     }
