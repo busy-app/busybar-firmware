@@ -306,6 +306,8 @@ or a `fillRect()` that covers the whole surface, is the fastest way to redraw ev
 | `strokeRect(x, y, width, height, color)`              | Draw a 1 pixel wide outline of the same area as `fillRect()`      |
 | `fillRoundRect(x, y, width, height, radius, color)`   | Fill a rectangle with rounded corners (see below)                 |
 | `strokeRoundRect(x, y, width, height, radius, color)` | Draw a 1 pixel wide outline of the same area as `fillRoundRect()` |
+| `fillCircle(x, y, radius, color)`                     | Fill a circle around the pixel at `x`, `y` (see below)            |
+| `strokeCircle(x, y, radius, color)`                   | Draw a 1 pixel wide outline of the same area as `fillCircle()`    |
 | `drawLine(x0, y0, x1, y1, color)`                     | Draw a 1 pixel wide line, including both end points               |
 | `putPixels(x, y, width, height, data)`                | Draw a block of pixels from an array of colours                   |
 | `drawImage(image, x, y)`                              | Draw an image loaded with `display.loadImage()` (see below)       |
@@ -351,6 +353,28 @@ surface.present();
   rounded down. A large radius therefore gives a pill shape. A side with an even number of pixels keeps a straight
   part of 2 pixels between its corners: the largest radius for a 16 pixel high rectangle is 7.
 - A negative radius throws a `RangeError`.
+
+### Circles
+
+`fillCircle(x, y, radius, color)` and `strokeCircle(x, y, radius, color)` draw the circle of a rounded rectangle
+around the pixel at `x`, `y`: `fillCircle(x, y, r, color)` draws the same pixels as
+`fillRoundRect(x - r, y - r, 2 * r + 1, 2 * r + 1, r, color)`.
+
+```js
+const surface = display.createSurface("front");
+
+surface.clear();
+surface.fillCircle(8, 7, 6, 0xFFC020);
+surface.strokeCircle(30, 7, 6, 0xFFFFFF);
+surface.present();
+```
+
+- The center is rounded down like any point, and the radius is rounded and checked like the one of
+  `fillRoundRect()`. A circle is always `2 * radius + 1` pixels across: an odd number. For a shape with an even
+  size, such as one 16 pixels high on the front display, use `fillRoundRect(0, 0, 16, 16, 8, color)`: its radius is
+  reduced to 7, leaving a straight part of 2 pixels on every side.
+- Small circles are drawn without smoothing like the corners of rounded rectangles: up to radius 6 they look like
+  octagons.
 
 ### Drawing blocks of pixels
 
@@ -497,10 +521,10 @@ setInterval(() => {
 
 ### Opacity
 
-Every drawing method, `clear()`, `setPixel()`, `fillRect()`, `strokeRect()`, `fillRoundRect()`,
-`strokeRoundRect()`, `drawLine()`, `putPixels()`, `drawImage()` and `drawText()`, takes an optional `opacity` after its other arguments: a number from `0`
-(transparent, nothing changes) to `1` (opaque, the default). What is drawn is mixed with the pixels underneath in
-proportion:
+Every drawing method, `clear()`, `setPixel()`, `fillRect()`, `strokeRect()`, `fillRoundRect()`, `strokeRoundRect()`,
+`fillCircle()`, `strokeCircle()`, `drawLine()`, `putPixels()`, `drawImage()` and `drawText()`, takes an optional
+`opacity` after its other arguments: a number from `0` (transparent, nothing changes) to `1` (opaque, the default).
+What is drawn is mixed with the pixels underneath in proportion:
 
 ```js
 const surface = display.createSurface("front");
