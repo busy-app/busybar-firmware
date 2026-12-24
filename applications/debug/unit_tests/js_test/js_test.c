@@ -904,6 +904,34 @@ MU_TEST(js_tests_task_replaced_in_callback) {
     mu_assert_string_eq("ab\n", buf);
 }
 
+// clearInterval(undefined) and other ids that no timer can have must not clear the first timer,
+// while an id given as a string still clears its timer
+MU_TEST(js_tests_timer_clear_invalid_id) {
+    char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
+
+    const DisplayTestResult result = display_test_run(
+        "let fired = false;"
+        "const id = setTimeout(() => { fired = true; }, 0);"
+        "clearInterval(undefined);"
+        "clearInterval();"
+        "clearTimeout(0, 1);"
+        "clearTimeout(null);"
+        "clearTimeout(0);"
+        "clearTimeout(-1);"
+        "clearTimeout(NaN);"
+        "let threw = false;"
+        "try { clearTimeout(Symbol()); } catch(e) { threw = e instanceof TypeError; }"
+        "const other = setTimeout(() => { fired = false; }, 0);"
+        "clearTimeout(String(other));"
+        "setTimeout(() => console.log(id > 0 && fired && threw ? 'OK' : 'FAIL'), 5);",
+        buf,
+        TIMER_TEST_TIMEOUT_MS);
+
+    DISPLAY_TEST_ASSERT_RAN(result);
+    mu_assert_int_eq(JsRunnerErrorNone, result.join_error);
+    mu_assert_string_eq("OK\n", buf);
+}
+
 MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_console);
     MU_RUN_TEST(js_tests_modules);
@@ -920,6 +948,7 @@ MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_display_text);
     MU_RUN_TEST(js_tests_timer_min_delay);
     MU_RUN_TEST(js_tests_task_replaced_in_callback);
+    MU_RUN_TEST(js_tests_timer_clear_invalid_id);
 }
 
 int run_minunit_js_test(void) {

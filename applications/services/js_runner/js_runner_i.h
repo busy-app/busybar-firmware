@@ -28,6 +28,8 @@
 // A periodic timer needs a non-zero period: the event loop divides the elapsed time by it
 #define MIN_INTERVAL_DELAY_MS 1.0f
 #define MIN_TIMEOUT_DELAY_MS  0.0f
+// Timer ids are positive, as in browsers: clearInterval(undefined) must not match a timer
+#define FIRST_INTERVAL_ID     1U
 #define MAX_FETCH_MESSAGES    32
 #define MAX_COMMAND_MESSAGES  4
 

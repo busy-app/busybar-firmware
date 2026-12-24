@@ -85,6 +85,9 @@ static jerry_value_t set_interval_or_timeout(
     WITH_JS_RUNNER_APP(app, {
         timer_id = app->interval.last_id;
         app->interval.last_id += 1;
+        if(app->interval.last_id == 0) {
+            app->interval.last_id = FIRST_INTERVAL_ID;
+        }
     });
 
     IntervalContext interval_context = {
@@ -128,16 +131,23 @@ static jerry_value_t clear_interval(
     const jerry_length_t args_count) {
     UNUSED(call_info);
 
-    if(args_count != 1) {
-        return jerry_throw_sz(JERRY_ERROR_COMMON, "Wrong argument count");
-    }
-    uint32_t timer_id = (uint32_t)jerry_value_as_number(args[0]);
+    // As in browsers: the id is optional, "3" is 3, undefined is NaN, null is 0. An id that no timer has
+    // is ignored.
+    jerry_value_t result = jerry_value_to_number(JS_ARG_OR_UNDEFINED(0));
 
-    WITH_JS_RUNNER_APP(app, {
-        js_interval_abort(app, timer_id);
-        js_runner_app_stop_if_done_later(app);
-    });
-    return jerry_undefined();
+    if(!jerry_value_is_exception(result)) {
+        const double timer_id = jerry_value_as_number(result);
+        jerry_value_free(result);
+        result = jerry_undefined();
+
+        if((timer_id >= FIRST_INTERVAL_ID) && (timer_id <= UINT32_MAX)) {
+            WITH_JS_RUNNER_APP(app, {
+                js_interval_abort(app, (uint32_t)timer_id);
+                js_runner_app_stop_if_done_later(app);
+            });
+        }
+    }
+    return result;
 }
 
 void js_setup_interval_methods(void) {

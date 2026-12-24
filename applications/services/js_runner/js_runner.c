@@ -219,7 +219,7 @@ static void js_runner_app_console_init(
 }
 
 static void js_runner_app_interval_init(JsRunnerAppInterval* interval) {
-    interval->last_id = 0;
+    interval->last_id = FIRST_INTERVAL_ID;
     IntervalDict_init(interval->intervals);
 }
 
