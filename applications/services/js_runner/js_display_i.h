@@ -88,6 +88,14 @@ jerry_value_t js_display_stroke_round_rect_method_handler(
     const jerry_call_info_t* call_info,
     const jerry_value_t args[],
     const jerry_length_t args_count);
+jerry_value_t js_display_fill_circle_method_handler(
+    const jerry_call_info_t* call_info,
+    const jerry_value_t args[],
+    const jerry_length_t args_count);
+jerry_value_t js_display_stroke_circle_method_handler(
+    const jerry_call_info_t* call_info,
+    const jerry_value_t args[],
+    const jerry_length_t args_count);
 jerry_value_t js_display_draw_line_method_handler(
     const jerry_call_info_t* call_info,
     const jerry_value_t args[],

@@ -1,7 +1,10 @@
 #include "js_display_i.h"
 
-#define JS_DISPLAY_DRAW_COORDINATES_MAX (4U)
-#define JS_DISPLAY_CLEAR_COLOR_DEFAULT  (0x000000UL)
+#define JS_DISPLAY_DRAW_COORDINATES_MAX     (4U)
+#define JS_DISPLAY_CIRCLE_COORDINATES_COUNT (2U)
+// With the center clamped like an edge, the square around the circle then stays within the raster limits
+#define JS_DISPLAY_CIRCLE_RADIUS_MAX        (RASTER_COORDINATE_MAX / 4)
+#define JS_DISPLAY_CLEAR_COLOR_DEFAULT      (0x000000UL)
 
 typedef struct {
     int32_t coordinates[JS_DISPLAY_DRAW_COORDINATES_MAX];
@@ -10,6 +13,14 @@ typedef struct {
 } JsDisplayDrawArgs;
 
 typedef void (*JsDisplayDrawHandler)(Raster* raster, const JsDisplayDrawArgs* args);
+typedef void (*JsDisplayRoundRectDraw)(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    int32_t radius,
+    Color color);
 typedef bool (
     *JsDisplayCoverHandler)(const JsDisplaySurfaceObject* object, const int32_t coordinates[]);
 typedef void (
@@ -22,6 +33,8 @@ typedef enum {
     JsDisplayDrawOpStrokeRect,
     JsDisplayDrawOpFillRoundRect,
     JsDisplayDrawOpStrokeRoundRect,
+    JsDisplayDrawOpFillCircle,
+    JsDisplayDrawOpStrokeCircle,
     JsDisplayDrawOpDrawLine,
     JsDisplayDrawOpMax,
 } JsDisplayDrawOp;
@@ -54,6 +67,15 @@ static void js_display_rect_snap_handler(
     UNUSED(values_count);
 
     js_display_snap_rect(values, out_coordinates);
+}
+
+static void js_display_circle_snap_handler(
+    const double values[],
+    size_t values_count,
+    int32_t out_coordinates[]) {
+    for(size_t i = 0; i < values_count; ++i) {
+        out_coordinates[i] = js_display_snap(values[i], JS_DISPLAY_EDGE_COORDINATE_MAX);
+    }
 }
 
 // Draw operations
@@ -105,6 +127,31 @@ static void
         raster, rect[0], rect[1], rect[2], rect[3], args->radius, args->color);
 }
 
+// A circle is the square around it with corners as large as they can be
+static void js_display_circle_draw(
+    Raster* raster,
+    const JsDisplayDrawArgs* args,
+    JsDisplayRoundRectDraw draw) {
+    const int32_t radius = MIN(args->radius, JS_DISPLAY_CIRCLE_RADIUS_MAX);
+    const int32_t diameter = 2 * radius + 1;
+    draw(
+        raster,
+        args->coordinates[0] - radius,
+        args->coordinates[1] - radius,
+        diameter,
+        diameter,
+        radius,
+        args->color);
+}
+
+static void js_display_fill_circle_draw_handler(Raster* raster, const JsDisplayDrawArgs* args) {
+    js_display_circle_draw(raster, args, raster_fill_round_rect);
+}
+
+static void js_display_stroke_circle_draw_handler(Raster* raster, const JsDisplayDrawArgs* args) {
+    js_display_circle_draw(raster, args, raster_stroke_round_rect);
+}
+
 static void js_display_draw_line_draw_handler(Raster* raster, const JsDisplayDrawArgs* args) {
     const int32_t* points = args->coordinates;
     raster_draw_line(raster, points[0], points[1], points[2], points[3], args->color);
@@ -151,6 +198,20 @@ static const JsDisplayDrawOpDescriptor js_display_draw_ops[] = {
             .has_radius = true,
             .snap = js_display_rect_snap_handler,
             .draw = js_display_stroke_round_rect_draw_handler,
+        },
+    [JsDisplayDrawOpFillCircle] =
+        {
+            .coordinates_count = JS_DISPLAY_CIRCLE_COORDINATES_COUNT,
+            .has_radius = true,
+            .snap = js_display_circle_snap_handler,
+            .draw = js_display_fill_circle_draw_handler,
+        },
+    [JsDisplayDrawOpStrokeCircle] =
+        {
+            .coordinates_count = JS_DISPLAY_CIRCLE_COORDINATES_COUNT,
+            .has_radius = true,
+            .snap = js_display_circle_snap_handler,
+            .draw = js_display_stroke_circle_draw_handler,
         },
     [JsDisplayDrawOpDrawLine] =
         {
@@ -316,6 +377,20 @@ jerry_value_t js_display_stroke_round_rect_method_handler(
     const jerry_value_t args[],
     const jerry_length_t args_count) {
     return js_display_draw(call_info, args, args_count, JsDisplayDrawOpStrokeRoundRect);
+}
+
+jerry_value_t js_display_fill_circle_method_handler(
+    const jerry_call_info_t* call_info,
+    const jerry_value_t args[],
+    const jerry_length_t args_count) {
+    return js_display_draw(call_info, args, args_count, JsDisplayDrawOpFillCircle);
+}
+
+jerry_value_t js_display_stroke_circle_method_handler(
+    const jerry_call_info_t* call_info,
+    const jerry_value_t args[],
+    const jerry_length_t args_count) {
+    return js_display_draw(call_info, args, args_count, JsDisplayDrawOpStrokeCircle);
 }
 
 jerry_value_t js_display_draw_line_method_handler(

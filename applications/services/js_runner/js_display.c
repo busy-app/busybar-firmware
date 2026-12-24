@@ -172,6 +172,8 @@ static const JsDisplayMethod js_display_surface_methods[] = {
     {"strokeRect", js_display_stroke_rect_method_handler},
     {"fillRoundRect", js_display_fill_round_rect_method_handler},
     {"strokeRoundRect", js_display_stroke_round_rect_method_handler},
+    {"fillCircle", js_display_fill_circle_method_handler},
+    {"strokeCircle", js_display_stroke_circle_method_handler},
     {"drawLine", js_display_draw_line_method_handler},
     {"putPixels", js_display_put_pixels_method_handler},
     {"drawImage", js_display_draw_image_method_handler},
