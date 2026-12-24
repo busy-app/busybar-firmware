@@ -22,9 +22,11 @@ even on shared L2) and unicast mDNS.
 ```bash
 export HA_URL=http://10.46.21.151        # unset → suite skips
 export HA_TOKEN=<long-lived access token>
-export WIFI_SSID=... WIFI_PASSWORD=... WIFI_SECURITY=WPA2   # device WiFi
 pytest integration/matter/ -v
 ```
+
+Configure the [default Wi-Fi network](../../README.md#wi-fi-tests) before
+running this suite. It must be on the same L2 network as the Matter Server.
 
 The HA user behind the token must be admin (device removal). The HA Matter
 Server add-on must have **`enable_test_net_dcl: true`** — without it HA
