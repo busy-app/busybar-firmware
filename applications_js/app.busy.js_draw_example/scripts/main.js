@@ -18,7 +18,7 @@ const SCREENS = [
     { title: "setPixel()", note: ["One pixel", "at a time"], draw: drawPixels },
     { title: "fillRect()", note: ["Solid", "rectangles"], draw: drawFills },
     { title: "strokeRect()", note: ["Rectangle", "outlines"], draw: drawOutlines },
-    { title: "fillRoundRect()", note: ["Rounded corners,", "filled or outlined"], draw: drawRounded },
+    { title: "fillRoundRect()", note: ["and fillCircle():", "round shapes"], draw: drawRounded },
     { title: "drawLine()", note: ["Lines between", "two points"], draw: drawLines },
     { title: "putPixels()", note: ["Many pixels", "at once"], draw: drawPixelBlock },
     { title: "drawImage()", note: ["Images and", "parts of them"], draw: drawImages },
@@ -139,17 +139,18 @@ function drawOutlines(s) {
     s.strokeRect(40, 1, 30, 14, WHITE);
 }
 
-// fillRoundRect(x, y, width, height, radius, color) rounds the corners, a larger radius more,
-// and strokeRoundRect() outlines the same pixels. A radius too large is reduced to fit the shape:
-// it then gives a circle or a pill.
+// fillRoundRect(x, y, width, height, radius, color) rounds the corners, a larger radius more.
+// A radius too large is reduced to fit the shape: it then gives a pill.
+// fillCircle(x, y, radius, color) fills a circle around the pixel at x, y.
+// strokeRoundRect() and strokeCircle() outline the same pixels.
 function drawRounded(s) {
     s.clear(NAVY);
-    const radii = [1, 3, 5];
-    for (let i = 0; i < radii.length; i++) {
-        s.fillRoundRect(2 + i * 13, 2, 11, 12, radii[i], 0x3080FF);
-    }
-    s.fillRoundRect(42, 1, 28, 14, 99, 0xFFC020);
-    s.strokeRoundRect(42, 1, 28, 14, 99, WHITE);
+    s.fillRoundRect(2, 2, 12, 12, 2, 0x3080FF);
+    s.fillRoundRect(17, 2, 12, 12, 4, 0x3080FF);
+    s.fillCircle(38, 8, 6, 0x40E060);
+    s.strokeCircle(38, 8, 3, WHITE);
+    s.fillRoundRect(48, 1, 22, 14, 99, 0xFFC020);
+    s.strokeRoundRect(48, 1, 22, 14, 99, WHITE);
 }
 
 // drawLine(x0, y0, x1, y1, color) draws both end points too.
