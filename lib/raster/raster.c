@@ -31,6 +31,7 @@ struct Raster {
     size_t height;
     size_t data_size;
     RasterBox clip; /**< Within the raster bounds. */
+    uint8_t opacity;
     uint8_t data[];
 };
 
@@ -56,13 +57,37 @@ static uint8_t* raster_get_pixel_address(Raster* instance, size_t x, size_t y) {
     return instance->data + (y * instance->width + x) * pixel_size;
 }
 
+// Every byte of the supported formats is a channel, so a pixel is mixed byte by byte
+static void
+    raster_mix_pixel(uint8_t* data, size_t pixel_size, const RasterPixel* pixel, uint8_t alpha) {
+    for(size_t byte = 0; byte < pixel_size; ++byte) {
+        data[byte] = raster_blend_channel(pixel->bytes[byte], data[byte], alpha);
+    }
+}
+
+// Writes a run of pixels of one colour, mixed by the raster's opacity
+static void raster_paint_span(
+    Raster* instance,
+    uint8_t* data,
+    size_t pixels_count,
+    const RasterPixel* pixel) {
+    const size_t pixel_size = raster_formats[instance->format].pixel_size;
+
+    if(instance->opacity == UINT8_MAX) {
+        raster_formats[instance->format].fill_span(data, pixels_count, pixel);
+    } else if(instance->opacity != 0) {
+        for(size_t i = 0; i < pixels_count; ++i) {
+            raster_mix_pixel(data + i * pixel_size, pixel_size, pixel, instance->opacity);
+        }
+    }
+}
+
 static void raster_plot(Raster* instance, int64_t x, int64_t y, const RasterPixel* pixel) {
     const RasterBox* clip = &instance->clip;
     const bool is_inside = (x >= clip->left) && (y >= clip->top) && (x < clip->right) &&
                            (y < clip->bottom);
     if(is_inside) {
-        raster_formats[instance->format].fill_span(
-            raster_get_pixel_address(instance, x, y), 1, pixel);
+        raster_paint_span(instance, raster_get_pixel_address(instance, x, y), 1, pixel);
     }
 }
 
@@ -104,11 +129,11 @@ static void raster_fill_box(Raster* instance, const RasterBox* box, const Raster
     const RasterBox clipped = raster_box_intersect(box, &instance->clip);
 
     if(!raster_box_is_empty(&clipped)) {
-        const RasterFillSpanHandler fill_span = raster_formats[instance->format].fill_span;
         const size_t span_length = clipped.right - clipped.left;
 
         for(int32_t y = clipped.top; y < clipped.bottom; ++y) {
-            fill_span(raster_get_pixel_address(instance, clipped.left, y), span_length, pixel);
+            raster_paint_span(
+                instance, raster_get_pixel_address(instance, clipped.left, y), span_length, pixel);
         }
     }
 }
@@ -210,6 +235,7 @@ Raster* raster_alloc(RasterFormat format, size_t width, size_t height) {
     instance->height = height;
     instance->data_size = alloc_size - sizeof(Raster);
     instance->clip = raster_get_bounds(instance);
+    instance->opacity = UINT8_MAX;
 
     return instance;
 }
@@ -270,6 +296,11 @@ void raster_reset_clip(Raster* instance) {
     instance->clip = raster_get_bounds(instance);
 }
 
+void raster_set_opacity(Raster* instance, uint8_t opacity) {
+    furi_check(instance);
+    instance->opacity = opacity;
+}
+
 void raster_fill(Raster* instance, Color color) {
     furi_check(instance);
 
@@ -277,8 +308,7 @@ void raster_fill(Raster* instance, Color color) {
     const RasterBox bounds = raster_get_bounds(instance);
 
     if(memcmp(&instance->clip, &bounds, sizeof(RasterBox)) == 0) {
-        raster_formats[instance->format].fill_span(
-            instance->data, instance->width * instance->height, &pixel);
+        raster_paint_span(instance, instance->data, instance->width * instance->height, &pixel);
     } else {
         raster_fill_box(instance, &instance->clip, &pixel);
     }
@@ -321,12 +351,16 @@ void raster_stroke_rect(
     const RasterPixel pixel = raster_encode(instance, color);
     const RasterBox box = raster_box_from_rect(x, y, width, height);
 
+    // A rectangle one pixel high or wide has a single edge there: drawing it twice would mix it twice
     if(!raster_box_is_empty(&box)) {
+        const int32_t bottom_edge_top = MAX(box.bottom - 1, box.top + 1);
+        const int32_t right_edge_left = MAX(box.right - 1, box.left + 1);
+
         const RasterBox edges[] = {
             {box.left, box.top, box.right, box.top + 1},
-            {box.left, box.bottom - 1, box.right, box.bottom},
+            {box.left, bottom_edge_top, box.right, box.bottom},
             {box.left, box.top + 1, box.left + 1, box.bottom - 1},
-            {box.right - 1, box.top + 1, box.right, box.bottom - 1},
+            {right_edge_left, box.top + 1, box.right, box.bottom - 1},
         };
 
         for(size_t i = 0; i < COUNT_OF(edges); ++i) {
@@ -371,6 +405,7 @@ static RasterBox raster_clip_block(
     return raster_box_intersect(&block, &instance->clip);
 }
 
+// Opaque 0xRRGGBB colours are copied; otherwise they are mixed by their alpha and the opacity
 static void raster_write_block(
     Raster* instance,
     int32_t x,
@@ -379,21 +414,28 @@ static void raster_write_block(
     int32_t height,
     const uint32_t* colors,
     size_t stride,
-    RasterPutSpanHandler write_span) {
+    bool has_alpha) {
     furi_assert(instance);
 
     const RasterBox clipped = raster_clip_block(instance, x, y, width, height, stride);
 
-    if(!raster_box_is_empty(&clipped)) {
+    if(!raster_box_is_empty(&clipped) && (instance->opacity != 0)) {
         furi_check(colors);
 
+        const RasterFormatDescriptor* format = &raster_formats[instance->format];
+        const bool is_copy = !has_alpha && (instance->opacity == UINT8_MAX);
         const size_t span_length = clipped.right - clipped.left;
 
         for(int32_t row = clipped.top; row < clipped.bottom; ++row) {
             const uint32_t* row_colors =
                 colors + (size_t)(row - y) * stride + (size_t)(clipped.left - x);
-            write_span(
-                raster_get_pixel_address(instance, clipped.left, row), span_length, row_colors);
+            uint8_t* data = raster_get_pixel_address(instance, clipped.left, row);
+
+            if(is_copy) {
+                format->put_span(data, span_length, row_colors);
+            } else {
+                format->blend_span(data, span_length, row_colors, has_alpha, instance->opacity);
+            }
         }
     }
 }
@@ -407,8 +449,7 @@ void raster_put_pixels(
     const uint32_t* colors,
     size_t stride) {
     furi_check(instance);
-    raster_write_block(
-        instance, x, y, width, height, colors, stride, raster_formats[instance->format].put_span);
+    raster_write_block(instance, x, y, width, height, colors, stride, false);
 }
 
 void raster_blend_pixels(
@@ -420,22 +461,21 @@ void raster_blend_pixels(
     const uint32_t* colors,
     size_t stride) {
     furi_check(instance);
-    raster_write_block(
-        instance, x, y, width, height, colors, stride, raster_formats[instance->format].blend_span);
+    raster_write_block(instance, x, y, width, height, colors, stride, true);
 }
 
-// Every byte of the supported formats is a channel, so a pixel is mixed byte by byte
 static void raster_fill_mask_span(
     uint8_t* data,
     size_t pixels_count,
     size_t pixel_size,
     const uint8_t* coverage,
-    const RasterPixel* pixel) {
+    const RasterPixel* pixel,
+    uint8_t opacity) {
     for(size_t i = 0; i < pixels_count; ++i) {
-        const uint8_t alpha = coverage[i];
+        const uint8_t alpha = raster_scale_alpha(coverage[i], opacity);
 
-        for(size_t byte = 0; (byte < pixel_size) && (alpha != 0); ++byte) {
-            data[byte] = raster_blend_channel(pixel->bytes[byte], data[byte], alpha);
+        if(alpha != 0) {
+            raster_mix_pixel(data, pixel_size, pixel, alpha);
         }
 
         data += pixel_size;
@@ -470,7 +510,8 @@ void raster_fill_mask(
                 span_length,
                 pixel_size,
                 row_coverage,
-                &pixel);
+                &pixel,
+                instance->opacity);
         }
     }
 }

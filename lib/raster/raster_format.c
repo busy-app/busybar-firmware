@@ -64,10 +64,19 @@ static uint8_t raster_alpha_from_hex(uint32_t hex) {
     return (hex >> RASTER_ALPHA_SHIFT) & UINT8_MAX;
 }
 
-static void
-    raster_l8_blend_span_handler(uint8_t* data, size_t pixels_count, const uint32_t* colors) {
+static uint8_t raster_get_blend_alpha(uint32_t hex, bool has_alpha, uint8_t opacity) {
+    const uint8_t alpha = has_alpha ? raster_alpha_from_hex(hex) : UINT8_MAX;
+    return raster_scale_alpha(alpha, opacity);
+}
+
+static void raster_l8_blend_span_handler(
+    uint8_t* data,
+    size_t pixels_count,
+    const uint32_t* colors,
+    bool has_alpha,
+    uint8_t opacity) {
     for(size_t i = 0; i < pixels_count; ++i) {
-        const uint8_t alpha = raster_alpha_from_hex(colors[i]);
+        const uint8_t alpha = raster_get_blend_alpha(colors[i], has_alpha, opacity);
 
         if(alpha != 0) {
             const uint8_t luma = color_rgb_to_l8(raster_color_from_hex(colors[i]));
@@ -76,10 +85,14 @@ static void
     }
 }
 
-static void
-    raster_bgr888_blend_span_handler(uint8_t* data, size_t pixels_count, const uint32_t* colors) {
+static void raster_bgr888_blend_span_handler(
+    uint8_t* data,
+    size_t pixels_count,
+    const uint32_t* colors,
+    bool has_alpha,
+    uint8_t opacity) {
     for(size_t i = 0; i < pixels_count; ++i) {
-        const uint8_t alpha = raster_alpha_from_hex(colors[i]);
+        const uint8_t alpha = raster_get_blend_alpha(colors[i], has_alpha, opacity);
 
         if(alpha != 0) {
             const Color color = raster_color_from_hex(colors[i]);

@@ -2,11 +2,12 @@
  * @file raster.h
  * @brief Pixel buffer with basic drawing primitives.
  *
- * A Raster owns a block of pixels in one of the supported formats and draws opaque
- * primitives into it: pixels, filled and stroked rectangles, and lines. Every primitive
- * is clipped to the raster bounds, so any coordinates within the documented range are
- * valid, including those that lie entirely outside of the raster. raster_set_clip() limits
- * the drawing further, to a rectangle of the raster.
+ * A Raster owns a block of pixels in one of the supported formats and draws primitives into
+ * it: pixels, filled and stroked rectangles, and lines. Every primitive is clipped to the
+ * raster bounds, so any coordinates within the documented range are valid, including those
+ * that lie entirely outside of the raster. raster_set_clip() limits the drawing further, to a
+ * rectangle of the raster, and raster_set_opacity() mixes what is drawn with the pixels
+ * underneath.
  *
  * Coordinates address pixels: (0, 0) is the top left pixel, x grows to the right and
  * y grows downwards. Rectangles cover the pixels from (x, y) inclusive to
@@ -14,10 +15,10 @@
  * rectangle to the left or upwards, respectively.
  *
  * Colours are given as Color values, or as 0xRRGGBB numbers for blocks of pixels. The alpha
- * component, or the highest byte of a number, is ignored: every primitive overwrites the
- * pixels it covers. The exceptions are raster_blend_pixels(), which takes 0xAARRGGBB numbers
- * and mixes them with the pixels underneath, and raster_fill_mask(), which mixes a colour in by
- * a separate opacity per pixel. Greyscale formats convert colours with
+ * component, or the highest byte of a number, is ignored: at the default opacity every primitive
+ * overwrites the pixels it covers. The exceptions are raster_blend_pixels(), which takes
+ * 0xAARRGGBB numbers and mixes them with the pixels underneath, and raster_fill_mask(), which
+ * mixes a colour in by a separate opacity per pixel. Greyscale formats convert colours with
  * color_rgb_to_l8().
  *
  * The pixel data is stored row by row without padding. A Raster is not thread-safe.
@@ -150,6 +151,20 @@ void raster_set_clip(Raster* instance, int32_t x, int32_t y, int32_t width, int3
  * @param[in,out] instance pointer to the Raster instance to be modified
  */
 void raster_reset_clip(Raster* instance);
+
+/**
+ * @brief Set the opacity of everything drawn.
+ *
+ * Every drawing function, raster_fill() included, then mixes what it draws with the pixels
+ * underneath: 0 keeps them, 255 replaces them, and the values in between mix the two in
+ * proportion, as in raster_blend_pixels(). raster_blend_pixels() and raster_fill_mask() multiply
+ * their own opacity by it. The opacity applies until it is set again: a new raster draws opaque.
+ * raster_copy() ignores it.
+ *
+ * @param[in,out] instance pointer to the Raster instance to be modified
+ * @param[in] opacity from 0 (transparent) to 255 (opaque)
+ */
+void raster_set_opacity(Raster* instance, uint8_t opacity);
 
 /**
  * @brief Fill the raster with a colour, within its clip.
@@ -316,7 +331,7 @@ void raster_fill_mask(
  * @param[in] width rectangle width in pixels, negative to extend to the left
  * @param[in] height rectangle height in pixels, negative to extend upwards
  * @returns @c true if the rectangle covers the whole raster: raster_fill_rect() with the same
- *          arguments then overwrites every pixel, unless a clip is set
+ *          arguments then overwrites every pixel, unless a clip or an opacity below 255 is set
  */
 bool raster_is_covered_by_rect(
     const Raster* instance,
