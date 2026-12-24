@@ -1,16 +1,8 @@
 <template>
-  <SectionCard
-    data-id="settings-section-home-assistant"
+  <TabSettingsSubpage
+    section="home-assistant"
     title="Home Assistant"
-    :ui="{ titleWrapper: 'gap-2' }"
   >
-    <template #leading-actions>
-      <SectionBackButton
-        data-id="settings-section-home-assistant-back-button"
-        @click="emit('back')"
-      />
-    </template>
-
     <template #actions>
       <UButton
         variant="link"
@@ -26,7 +18,7 @@
       </UButton>
     </template>
 
-    <template #raw-body>
+    <template #body>
       <div
         data-id="settings-section-home-assistant-tokens"
         class="flex flex-col gap-6"
@@ -62,7 +54,7 @@
         </div>
       </div>
     </template>
-  </SectionCard>
+  </TabSettingsSubpage>
 
   <ModalGeneric
     v-model:open="showTokenDeleteModal"
@@ -89,14 +81,11 @@
 <script setup lang="ts">
 import type { AccessToken } from '@busy-app/busy-lib';
 
-const emit = defineEmits<{
-  back: [];
-}>();
-
 let nowInterval: ReturnType<typeof setInterval> | null = null;
 
 const accessTokensStore = useAccessTokensStore();
 const appConfig = useAppConfig();
+const { closeSection } = useSettingsSection();
 
 const now = ref(Date.now());
 const tokenToDelete = ref<AccessToken | null>(null);
@@ -126,7 +115,7 @@ async function deleteToken () {
   tokenToDelete.value = null;
 
   if (accessTokensStore.tokens.length === 0) {
-    emit('back');
+    closeSection();
   }
 }
 
@@ -135,8 +124,6 @@ async function init () {
 }
 
 onMounted(async () => {
-  window.scrollTo({ top: 0 });
-
   nowInterval = setInterval(() => {
     now.value = Date.now();
   }, 1000);

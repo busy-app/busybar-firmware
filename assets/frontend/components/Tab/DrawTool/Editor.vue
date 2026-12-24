@@ -2323,7 +2323,7 @@ async function createExportFile (fileName: string) {
 async function uploadStatusAsset (image: Blob) {
   const deviceStore = useDeviceStore();
 
-  return deviceStore.busyBar.AssetsUpload({
+  return deviceStore.busyBar.assetsUpload({
     application_name: DRAW_TOOL_DISPLAY_APPLICATION_NAME,
     data: image,
     file: DRAW_TOOL_TEMP_FILE_NAME
@@ -2337,7 +2337,7 @@ async function uploadStatusAsset (image: Blob) {
 async function drawStatusOnBusyBar (fileName: string) {
   const deviceStore = useDeviceStore();
 
-  return deviceStore.busyBar.DisplayDraw({
+  return deviceStore.busyBar.displayDraw({
     application_name: DRAW_TOOL_DISPLAY_APPLICATION_NAME,
     elements: [
       {
