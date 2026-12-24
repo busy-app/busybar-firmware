@@ -3,6 +3,7 @@
 #include <http/http_response.h>
 #include <http/http_headers.h>
 #include <http/http_method.h>
+#include <http/http_form_data.h>
 
 #include <fetch/fetch_chunked.h>
 
@@ -312,6 +313,155 @@ MU_TEST(http_chunked_test_incomplete) {
     fetch_chunked_free(chunked);
 }
 
+#define CHECK_BYTE_ARRAY(expected, byte_array)                                   \
+    do {                                                                         \
+        size_t expected_len = strlen(expected);                                  \
+        mu_assert_int_eq(expected_len, ByteArray_size(byte_array));              \
+        mu_assert_mem_eq(expected, ByteArray_cget(byte_array, 0), expected_len); \
+    } while(false)
+
+MU_TEST(http_form_data_test_empty) {
+    HttpFormData* form_data = http_form_data_alloc();
+    ByteArray_t ba;
+    ByteArray_init(ba);
+    http_form_data_serialize(form_data, "BOUNDARY", ba);
+    CHECK_BYTE_ARRAY("--BOUNDARY--", ba);
+    ByteArray_clear(ba);
+    http_form_data_free(form_data);
+}
+
+MU_TEST(http_form_data_test_string) {
+    HttpFormData* form_data = http_form_data_alloc();
+    mu_check(http_form_data_add_string(form_data, "key", "value", "text/plain"));
+    ByteArray_t ba;
+    ByteArray_init(ba);
+    http_form_data_serialize(form_data, "BOUNDARY", ba);
+    CHECK_BYTE_ARRAY(
+        "--BOUNDARY\r\n"
+        "Content-Disposition: form-data; name=\"key\"\r\n"
+        "Content-Type: text/plain\r\n\r\n"
+        "value\r\n"
+        "--BOUNDARY--",
+        ba);
+    ByteArray_clear(ba);
+    http_form_data_free(form_data);
+}
+
+MU_TEST(http_form_data_test_file) {
+    HttpFormData* form_data = http_form_data_alloc();
+    SizedBufferConst data = {
+        .buffer = "hello world\n",
+        .size = 12,
+    };
+    mu_check(http_form_data_add_file(
+        form_data, "key", data, "application/hello-world", "filename.txt"));
+    ByteArray_t ba;
+    ByteArray_init(ba);
+    http_form_data_serialize(form_data, "BOUNDARY", ba);
+    CHECK_BYTE_ARRAY(
+        "--BOUNDARY\r\n"
+        "Content-Disposition: form-data; name=\"key\"; filename=\"filename.txt\"\r\n"
+        "Content-Type: application/hello-world\r\n\r\n"
+        "hello world\n\r\n"
+        "--BOUNDARY--",
+        ba);
+    ByteArray_clear(ba);
+    http_form_data_free(form_data);
+}
+
+MU_TEST(http_form_data_test_multivalue) {
+    HttpFormData* form_data = http_form_data_alloc();
+    mu_check(http_form_data_add_string(form_data, "key", "value1", "text/plain"));
+    mu_check(http_form_data_add_string(form_data, "key", "value2", "text/plain"));
+    ByteArray_t ba;
+    ByteArray_init(ba);
+    http_form_data_serialize(form_data, "BOUNDARY", ba);
+    CHECK_BYTE_ARRAY(
+        "--BOUNDARY\r\n"
+        "Content-Disposition: form-data; name=\"key\"\r\n"
+        "Content-Type: text/plain\r\n\r\n"
+        "value1\r\n"
+        "--BOUNDARY\r\n"
+        "Content-Disposition: form-data; name=\"key\"\r\n"
+        "Content-Type: text/plain\r\n\r\n"
+        "value2\r\n"
+        "--BOUNDARY--",
+        ba);
+    ByteArray_clear(ba);
+    http_form_data_free(form_data);
+}
+
+#define HTTP_FORM_DATA_TEST_PART(str) {.buffer = (str), .size = sizeof(str) - 1}
+
+MU_TEST(http_form_data_test_multikey) {
+    // Order of the keys is undefined, but values of the same key must stay together and in order
+    static const SizedBufferConst expected_parts[] = {
+        HTTP_FORM_DATA_TEST_PART("--BOUNDARY\r\n"
+                                 "Content-Disposition: form-data; name=\"text\"\r\n"
+                                 "Content-Type: text/plain\r\n\r\n"
+                                 "value\r\n"),
+        HTTP_FORM_DATA_TEST_PART(
+            "--BOUNDARY\r\n"
+            "Content-Disposition: form-data; name=\"file\"; filename=\"data.bin\"\r\n"
+            "Content-Type: application/octet-stream\r\n\r\n"
+            "\x00\xFF\r\n\r\n"),
+        HTTP_FORM_DATA_TEST_PART("--BOUNDARY\r\n"
+                                 "Content-Disposition: form-data; name=\"multi\"\r\n"
+                                 "Content-Type: text/plain\r\n\r\n"
+                                 "value1\r\n"
+                                 "--BOUNDARY\r\n"
+                                 "Content-Disposition: form-data; name=\"multi\"\r\n"
+                                 "Content-Type: text/html\r\n\r\n"
+                                 "value2\r\n"),
+    };
+    static const SizedBufferConst expected_end = HTTP_FORM_DATA_TEST_PART("--BOUNDARY--");
+    static const SizedBufferConst file_data = HTTP_FORM_DATA_TEST_PART("\x00\xFF\r\n");
+
+    HttpFormData* form_data = http_form_data_alloc();
+    mu_check(http_form_data_add_string(form_data, "multi", "value1", "text/plain"));
+    mu_check(http_form_data_add_string(form_data, "text", "value", "text/plain"));
+    mu_check(http_form_data_add_file(
+        form_data, "file", file_data, "application/octet-stream", "data.bin"));
+    mu_check(http_form_data_add_string(form_data, "multi", "value2", "text/html"));
+
+    ByteArray_t ba;
+    ByteArray_init(ba);
+    http_form_data_serialize(form_data, "BOUNDARY", ba);
+
+    size_t expected_size = expected_end.size;
+    for(size_t i = 0; i < COUNT_OF(expected_parts); ++i) {
+        expected_size += expected_parts[i].size;
+    }
+    mu_assert_int_eq(expected_size, ByteArray_size(ba));
+
+    const uint8_t* remaining = ByteArray_cget(ba, 0);
+    size_t remaining_size = ByteArray_size(ba);
+    bool is_found[COUNT_OF(expected_parts)] = {};
+
+    for(size_t found_count = 0; found_count < COUNT_OF(expected_parts); ++found_count) {
+        size_t index = 0;
+        while(index < COUNT_OF(expected_parts)) {
+            const SizedBufferConst* part = &expected_parts[index];
+            if(!is_found[index] && (part->size <= remaining_size) &&
+               (memcmp(remaining, part->buffer, part->size) == 0)) {
+                break;
+            }
+            ++index;
+        }
+        mu_assert(index < COUNT_OF(expected_parts), "unexpected or duplicate part");
+
+        is_found[index] = true;
+        remaining += expected_parts[index].size;
+        remaining_size -= expected_parts[index].size;
+    }
+
+    mu_assert_int_eq(expected_end.size, remaining_size);
+    mu_assert_mem_eq(expected_end.buffer, remaining, expected_end.size);
+
+    ByteArray_clear(ba);
+    http_form_data_free(form_data);
+}
+
 MU_TEST_SUITE(http_test_suite) {
     MU_RUN_TEST(http_headers_parse_test);
     MU_RUN_TEST(http_headers_min_parse_test);
@@ -329,6 +479,12 @@ MU_TEST_SUITE(http_test_suite) {
     MU_RUN_TEST(http_chunked_test_double_digit);
     MU_RUN_TEST(http_chunked_test_ext);
     MU_RUN_TEST(http_chunked_test_incomplete);
+
+    MU_RUN_TEST(http_form_data_test_empty);
+    MU_RUN_TEST(http_form_data_test_string);
+    MU_RUN_TEST(http_form_data_test_file);
+    MU_RUN_TEST(http_form_data_test_multivalue);
+    MU_RUN_TEST(http_form_data_test_multikey);
 }
 
 int run_minunit_http_test(void) {

@@ -338,9 +338,9 @@ static jerry_value_t parse_request_body(jerry_value_t obj, FetchRequest* request
 
         body_data[body_len] = '\0';
 
-        FetchRequestBody* request_body = &request->body;
-        request_body->data = body_data;
-        request_body->length = body_len;
+        SizedBufferConst* request_body = &request->body;
+        request_body->buffer = body_data;
+        request_body->size = body_len;
 
         result = jerry_undefined();
     } while(false);
@@ -386,7 +386,7 @@ void js_fetch_request_clear(FetchRequest* request) {
     for(size_t i = 0; i != request->headers.count; ++i) {
         free((void*)request->headers.data[i]);
     }
-    if(request->body.data) {
-        free((void*)request->body.data);
+    if(request->body.buffer) {
+        free((void*)request->body.buffer);
     }
 }

@@ -11,6 +11,7 @@ env.Append(
         File("http_headers.h"),
         File("http_method.h"),
         File("http_response.h"),
+        File("http_form_data.h"),
     ],
 )
 
@@ -21,6 +22,7 @@ sources = [
     "http_headers.c",
     "http_method.c",
     "http_response.c",
+    "http_form_data.c",
 ]
 
 lib = libenv.StaticLibrary("${FW_LIB_NAME}", sources)
