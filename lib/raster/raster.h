@@ -109,6 +109,8 @@ size_t raster_get_height(const Raster* instance);
 /**
  * @brief Get the pixel data of a Raster instance.
  *
+ * The data is aligned for any type, as memory returned by malloc() is.
+ *
  * @param[in] instance pointer to the Raster instance to be queried
  * @returns pointer to the pixel data, valid until the instance is freed
  */

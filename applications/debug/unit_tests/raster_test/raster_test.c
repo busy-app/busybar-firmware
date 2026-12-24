@@ -1,5 +1,7 @@
 #include "../unit_tests.h"
 #include <raster/raster.h>
+#include <stdalign.h>
+#include <stddef.h>
 
 #define RASTER_TEST_WHITE (0xFFFFFFUL)
 #define RASTER_TEST_BLACK (0x000000UL)
@@ -872,6 +874,14 @@ MU_TEST(raster_opacity_scales_blocks_and_masks) {
     raster_free(raster);
 }
 
+MU_TEST(raster_data_aligned) {
+    for(size_t format = 0; format < RasterFormatMax; ++format) {
+        Raster* raster = raster_alloc(format, 1, 1);
+        mu_assert_int_eq(0, (uintptr_t)raster_get_data(raster) % alignof(max_align_t));
+        raster_free(raster);
+    }
+}
+
 MU_TEST_SUITE(raster_test_suite) {
     MU_RUN_TEST(raster_alloc_black);
     MU_RUN_TEST(raster_bgr888_byte_order);
@@ -908,6 +918,7 @@ MU_TEST_SUITE(raster_test_suite) {
     MU_RUN_TEST(raster_opacity_mixes_every_primitive);
     MU_RUN_TEST(raster_opacity_fill_bgr888);
     MU_RUN_TEST(raster_opacity_scales_blocks_and_masks);
+    MU_RUN_TEST(raster_data_aligned);
 }
 
 int run_minunit_raster_test(void) {

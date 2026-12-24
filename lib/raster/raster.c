@@ -1,5 +1,7 @@
 #include "raster_i.h"
 
+#include <stdalign.h>
+#include <stddef.h>
 #include <string.h>
 
 #include <core/check.h>
@@ -32,7 +34,8 @@ struct Raster {
     size_t data_size;
     RasterBox clip; /**< Within the raster bounds. */
     uint8_t opacity;
-    uint8_t data[];
+    // LVGL draws from the pixels in place and requires them aligned, whatever the fields above
+    alignas(max_align_t) uint8_t data[];
 };
 
 static void raster_check_coordinate(int32_t value) {
