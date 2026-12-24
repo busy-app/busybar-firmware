@@ -160,7 +160,8 @@ static jerry_value_t js_display_parse_draw_args(
     const jerry_value_t args[],
     jerry_length_t args_count,
     int32_t out_coordinates[],
-    Color* out_color) {
+    Color* out_color,
+    uint8_t* out_opacity) {
     const size_t required_count = op->coordinates_count + (op->is_color_optional ? 0 : 1);
 
     jerry_value_t result = jerry_undefined();
@@ -183,6 +184,11 @@ static jerry_value_t js_display_parse_draw_args(
         result = js_display_parse_draw_color(op, args, args_count, out_color);
     }
 
+    if(!jerry_value_is_exception(result)) {
+        result =
+            js_display_parse_opacity(JS_ARG_OR_UNDEFINED(op->coordinates_count + 1), out_opacity);
+    }
+
     return result;
 }
 
@@ -198,16 +204,17 @@ static jerry_value_t js_display_draw(
     JsDisplaySurfaceObject* object = NULL;
     int32_t coordinates[JS_DISPLAY_DRAW_COORDINATES_MAX] = {0};
     Color color = {0};
+    uint8_t opacity = JS_DISPLAY_OPACITY_OPAQUE;
 
     jerry_value_t result = js_display_get_open_surface(call_info->this_value, &object);
 
     if(!jerry_value_is_exception(result)) {
-        result = js_display_parse_draw_args(op, args, args_count, coordinates, &color);
+        result = js_display_parse_draw_args(op, args, args_count, coordinates, &color, &opacity);
     }
 
     if(!jerry_value_is_exception(result)) {
         const bool will_overwrite = (op->cover != NULL) && op->cover(object, coordinates);
-        Raster* raster = js_display_surface_object_get_raster(object, will_overwrite);
+        Raster* raster = js_display_surface_object_get_raster(object, will_overwrite, opacity);
         op->draw(raster, coordinates, color);
     }
 

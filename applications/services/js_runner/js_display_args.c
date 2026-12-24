@@ -68,3 +68,24 @@ jerry_value_t js_display_parse_color(jerry_value_t value, Color* out_color) {
 
     return result;
 }
+
+// Optional, as in the Canvas globalAlpha: from 0 (transparent) to 1 (opaque, the default)
+jerry_value_t js_display_parse_opacity(jerry_value_t value, uint8_t* out_opacity) {
+    jerry_value_t result = jerry_undefined();
+
+    if(jerry_value_is_undefined(value)) {
+        *out_opacity = JS_DISPLAY_OPACITY_OPAQUE;
+    } else if(!jerry_value_is_number(value) || !isfinite(jerry_value_as_number(value))) {
+        result = jerry_throw_sz(JERRY_ERROR_TYPE, "Opacity must be a finite number");
+    } else {
+        const double opacity = jerry_value_as_number(value);
+
+        if((opacity < 0) || (opacity > 1)) {
+            result = jerry_throw_sz(JERRY_ERROR_RANGE, "Opacity must be from 0 to 1");
+        } else {
+            *out_opacity = (uint8_t)lround(opacity * JS_DISPLAY_OPACITY_OPAQUE);
+        }
+    }
+
+    return result;
+}

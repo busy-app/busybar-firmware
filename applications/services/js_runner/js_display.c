@@ -82,14 +82,20 @@ jerry_value_t
     return result;
 }
 
-Raster* js_display_surface_object_get_raster(JsDisplaySurfaceObject* object, bool will_overwrite) {
+// Drawing that is not opaque mixes with the last frame, so it never lets the surface skip copying it
+Raster* js_display_surface_object_get_raster(
+    JsDisplaySurfaceObject* object,
+    bool will_overwrite,
+    uint8_t opacity) {
     JsDisplaySurface* surface = js_display_surface_object_get_surface(object);
     furi_assert(surface);
 
     const JsDisplayClip* clip = &object->clip;
-    Raster* raster = js_display_surface_get_back_raster(surface, will_overwrite);
+    const bool is_opaque = (opacity == JS_DISPLAY_OPACITY_OPAQUE);
+    Raster* raster = js_display_surface_get_back_raster(surface, will_overwrite && is_opaque);
     raster_set_clip(
         raster, clip->left, clip->top, clip->right - clip->left, clip->bottom - clip->top);
+    raster_set_opacity(raster, opacity);
 
     return raster;
 }

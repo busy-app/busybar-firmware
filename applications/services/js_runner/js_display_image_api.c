@@ -182,6 +182,7 @@ typedef enum {
     JsDisplayDrawImageArgImage,
     JsDisplayDrawImageArgX,
     JsDisplayDrawImageArgY,
+    JsDisplayDrawImageArgOpacity,
     JsDisplayDrawImageArgMax,
 } JsDisplayDrawImageArg;
 
@@ -195,6 +196,7 @@ typedef enum {
     JsDisplayDrawImageCropArgY,
     JsDisplayDrawImageCropArgWidth,
     JsDisplayDrawImageCropArgHeight,
+    JsDisplayDrawImageCropArgOpacity,
     JsDisplayDrawImageCropArgMax,
 } JsDisplayDrawImageCropArg;
 
@@ -386,17 +388,25 @@ jerry_value_t js_display_draw_image_method_handler(
     const jerry_call_info_t* call_info,
     const jerry_value_t args[],
     const jerry_length_t args_count) {
-    const bool is_crop = (args_count == JsDisplayDrawImageCropArgMax);
+    // Each form takes an optional opacity after its last argument
+    const bool is_whole = (args_count == JsDisplayDrawImageArgOpacity) ||
+                          (args_count == JsDisplayDrawImageArgMax);
+    const bool is_crop = (args_count == JsDisplayDrawImageCropArgOpacity) ||
+                         (args_count == JsDisplayDrawImageCropArgMax);
+    const size_t opacity_index = is_crop ? JsDisplayDrawImageCropArgOpacity :
+                                           JsDisplayDrawImageArgOpacity;
 
     JsDisplaySurfaceObject* object = NULL;
     JsDisplayImage* image = NULL;
     JsDisplayImageBlit blit = {0};
+    uint8_t opacity = JS_DISPLAY_OPACITY_OPAQUE;
 
     jerry_value_t result = js_display_get_open_surface(call_info->this_value, &object);
 
-    if(!jerry_value_is_exception(result) && (args_count != JsDisplayDrawImageArgMax) && !is_crop) {
+    if(!jerry_value_is_exception(result) && !is_whole && !is_crop) {
         result = jerry_throw_sz(
-            JERRY_ERROR_TYPE, "drawImage() takes 3 or 9 arguments: scaling is not supported");
+            JERRY_ERROR_TYPE,
+            "drawImage() takes 3 or 9 arguments and an opacity: scaling is not supported");
     }
     if(!jerry_value_is_exception(result)) {
         result = js_display_get_image_object(args[JsDisplayDrawImageArgImage], &image);
@@ -406,7 +416,10 @@ jerry_value_t js_display_draw_image_method_handler(
                            js_display_parse_image_blit(args, image, &blit);
     }
     if(!jerry_value_is_exception(result)) {
-        Raster* raster = js_display_surface_object_get_raster(object, false);
+        result = js_display_parse_opacity(JS_ARG_OR_UNDEFINED(opacity_index), &opacity);
+    }
+    if(!jerry_value_is_exception(result)) {
+        Raster* raster = js_display_surface_object_get_raster(object, false, opacity);
         js_display_blit_image(raster, image, &blit);
     }
 

@@ -7,6 +7,7 @@
 #include <math.h>
 
 #define JS_DISPLAY_COLOR_MAX              (0xFFFFFFUL)
+#define JS_DISPLAY_OPACITY_OPAQUE         (UINT8_MAX)
 #define JS_DISPLAY_RECT_COORDINATES_COUNT (4U)
 #define JS_DISPLAY_POINT_COORDINATE_MAX   ((double)RASTER_COORDINATE_MAX)
 // Half of the raster limit, so that the distance between two clamped edges is a valid raster size.
@@ -42,6 +43,7 @@ void js_display_snap_rect(const double values[], int32_t out_rect[]);
 jerry_value_t js_display_throw_color_range_error(void);
 jerry_value_t js_display_parse_color_hex(jerry_value_t value, uint32_t* out_hex);
 jerry_value_t js_display_parse_color(jerry_value_t value, Color* out_color);
+jerry_value_t js_display_parse_opacity(jerry_value_t value, uint8_t* out_opacity);
 
 // Surface objects (js_display.c)
 
@@ -49,7 +51,10 @@ JsRunnerApp* js_display_get_app(void);
 jerry_value_t
     js_display_get_open_surface(jerry_value_t this_value, JsDisplaySurfaceObject** out_object);
 JsDisplaySurface* js_display_surface_object_get_surface(const JsDisplaySurfaceObject* object);
-Raster* js_display_surface_object_get_raster(JsDisplaySurfaceObject* object, bool will_overwrite);
+Raster* js_display_surface_object_get_raster(
+    JsDisplaySurfaceObject* object,
+    bool will_overwrite,
+    uint8_t opacity);
 bool js_display_surface_object_is_covered_by_rect(
     const JsDisplaySurfaceObject* object,
     int32_t x,

@@ -52,6 +52,7 @@ typedef enum {
     JsDisplayDrawTextArgY,
     JsDisplayDrawTextArgFont,
     JsDisplayDrawTextArgColor,
+    JsDisplayDrawTextArgOpacity,
     JsDisplayDrawTextArgMax,
 } JsDisplayDrawTextArg;
 
@@ -61,6 +62,7 @@ typedef struct {
     int32_t y;
     FontRegistryNamedFont font_id;
     Color color;
+    uint8_t opacity;
 } JsDisplayDrawTextArgs;
 
 typedef enum {
@@ -290,7 +292,7 @@ static jerry_value_t js_display_parse_draw_text_args(
     double x = 0;
     double y = 0;
 
-    if(args_count < JsDisplayDrawTextArgMax) {
+    if(args_count < JsDisplayDrawTextArgOpacity) {
         result = jerry_throw_sz(JERRY_ERROR_TYPE, "Not enough arguments");
     }
 
@@ -312,6 +314,11 @@ static jerry_value_t js_display_parse_draw_text_args(
 
     if(!jerry_value_is_exception(result)) {
         result = js_display_parse_color(args[JsDisplayDrawTextArgColor], &out_args->color);
+    }
+
+    if(!jerry_value_is_exception(result)) {
+        result = js_display_parse_opacity(
+            JS_ARG_OR_UNDEFINED(JsDisplayDrawTextArgOpacity), &out_args->opacity);
     }
 
     // The edge limit leaves room for the text to extend past the position
@@ -341,7 +348,7 @@ jerry_value_t js_display_draw_text_method_handler(
 
     if(!jerry_value_is_exception(result)) {
         JsDisplayTextDrawing drawing = {
-            .raster = js_display_surface_object_get_raster(object, false),
+            .raster = js_display_surface_object_get_raster(object, false, text_args.opacity),
             .clip = object->clip,
             .font = font,
             .x = text_args.x,

@@ -11,6 +11,7 @@ typedef enum {
     JsDisplayPutPixelsArgWidth,
     JsDisplayPutPixelsArgHeight,
     JsDisplayPutPixelsArgData,
+    JsDisplayPutPixelsArgOpacity,
     JsDisplayPutPixelsArgMax,
 } JsDisplayPutPixelsArg;
 
@@ -19,6 +20,7 @@ typedef struct {
     int32_t y;
     int32_t width;
     int32_t height;
+    uint8_t opacity;
 } JsDisplayPixelBlock;
 
 typedef struct {
@@ -47,8 +49,10 @@ static jerry_value_t js_display_parse_block_size(jerry_value_t value, int32_t* o
     return result;
 }
 
-static jerry_value_t
-    js_display_parse_pixel_block(const jerry_value_t args[], JsDisplayPixelBlock* out_block) {
+static jerry_value_t js_display_parse_pixel_block(
+    const jerry_value_t args[],
+    jerry_length_t args_count,
+    JsDisplayPixelBlock* out_block) {
     double x = 0;
     double y = 0;
 
@@ -63,6 +67,10 @@ static jerry_value_t
     if(!jerry_value_is_exception(result)) {
         result =
             js_display_parse_block_size(args[JsDisplayPutPixelsArgHeight], &out_block->height);
+    }
+    if(!jerry_value_is_exception(result)) {
+        result = js_display_parse_opacity(
+            JS_ARG_OR_UNDEFINED(JsDisplayPutPixelsArgOpacity), &out_block->opacity);
     }
     if(!jerry_value_is_exception(result)) {
         out_block->x = js_display_snap(x, JS_DISPLAY_POINT_COORDINATE_MAX);
@@ -127,7 +135,8 @@ static jerry_value_t js_display_put_typed_pixels(
     } else {
         const bool will_overwrite = js_display_surface_object_is_covered_by_rect(
             object, block->x, block->y, block->width, block->height);
-        Raster* raster = js_display_surface_object_get_raster(object, will_overwrite);
+        Raster* raster =
+            js_display_surface_object_get_raster(object, will_overwrite, block->opacity);
         raster_put_pixels(
             raster, block->x, block->y, block->width, block->height, data->colors, block->width);
     }
@@ -158,17 +167,21 @@ static jerry_value_t js_display_read_plain_colors(
 
 static jerry_value_t js_display_put_plain_chunk(
     JsDisplaySurfaceObject* object,
-    int32_t x,
-    int32_t y,
+    const JsDisplayPixelBlock* block,
+    int32_t column,
+    int32_t row,
     size_t colors_count,
     const uint32_t colors[]) {
+    const int32_t x = block->x + column;
+    const int32_t y = block->y + row;
+
     jerry_value_t result = jerry_undefined();
 
     // Reading a plain array can run getters, and they may destroy or present the surface
     if(js_display_surface_object_get_surface(object) == NULL) {
         result = jerry_throw_sz(JERRY_ERROR_COMMON, "Surface is destroyed");
     } else if((x <= RASTER_COORDINATE_MAX) && (y <= RASTER_COORDINATE_MAX)) {
-        Raster* raster = js_display_surface_object_get_raster(object, false);
+        Raster* raster = js_display_surface_object_get_raster(object, false, block->opacity);
         raster_put_pixels(raster, x, y, colors_count, 1, colors, colors_count);
     }
 
@@ -193,8 +206,8 @@ static jerry_value_t js_display_put_plain_pixels(
             result = js_display_read_plain_colors(data->array, first_index, colors_count, colors);
 
             if(!jerry_value_is_exception(result)) {
-                result = js_display_put_plain_chunk(
-                    object, block->x + column, block->y + row, colors_count, colors);
+                result =
+                    js_display_put_plain_chunk(object, block, column, row, colors_count, colors);
             }
         }
     }
@@ -213,11 +226,11 @@ jerry_value_t js_display_put_pixels_method_handler(
 
     jerry_value_t result = js_display_get_open_surface(call_info->this_value, &object);
 
-    if(!jerry_value_is_exception(result) && (args_count < JsDisplayPutPixelsArgMax)) {
+    if(!jerry_value_is_exception(result) && (args_count < JsDisplayPutPixelsArgOpacity)) {
         result = jerry_throw_sz(JERRY_ERROR_TYPE, "Not enough arguments");
     }
     if(!jerry_value_is_exception(result)) {
-        result = js_display_parse_pixel_block(args, &block);
+        result = js_display_parse_pixel_block(args, args_count, &block);
     }
     if(!jerry_value_is_exception(result)) {
         result = js_display_open_pixel_data(args[JsDisplayPutPixelsArgData], &data);
