@@ -883,6 +883,46 @@ MU_TEST(js_tests_display_opacity) {
     mu_assert_string_eq("OK\n", buf);
 }
 
+MU_TEST(js_tests_display_round_rect) {
+    char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
+
+    const DisplayTestResult result = display_test_run(
+        "const failures = [];"
+        "function check(name, condition) { if(!condition) failures.push(name); }"
+        "function throws(fn, type) {"
+        "    try { fn(); } catch(e) { return e.constructor === type; }"
+        "    return false;"
+        "}"
+        "const s = display.createSurface('back');"
+        "const c = s.clip(10, 10, 20, 20);"
+        "check('methods', typeof c.fillRoundRect === 'function' && typeof c.strokeRoundRect === 'function');"
+        "s.fillRoundRect(0, 0, 148, 80, 8, 0x808080);"
+        "s.strokeRoundRect(2.5, 2.5, 30.7, 12.2, 3.5, 0xFFFFFF, 0.5);"
+        "s.fillRoundRect(40, 40, -20, -10, 1e300, 0xFFFFFF);"
+        "s.fillRoundRect(0, 0, 0, 0, 2, 0xFFFFFF);"
+        "s.strokeRoundRect(-1e9, -1e9, 2e9, 2e9, 1e9, 0xFFFFFF);"
+        "s.fillRoundRect(1, 1, 5, 5, -0, 0xFFFFFF);"
+        "c.strokeRoundRect(0, 0, 148, 80, 20, 0x000000, 1);"
+        "check('no radius', throws(() => s.fillRoundRect(0, 0, 10, 10), TypeError));"
+        "check('no color', throws(() => s.strokeRoundRect(0, 0, 10, 10, 2), TypeError));"
+        "check('radius string', throws(() => s.fillRoundRect(0, 0, 10, 10, '2', 0), TypeError));"
+        "check('radius nan', throws(() => s.fillRoundRect(0, 0, 10, 10, NaN, 0), TypeError));"
+        "check('radius infinity', throws(() => s.fillRoundRect(0, 0, 10, 10, Infinity, 0), TypeError));"
+        "check('radius negative', throws(() => s.strokeRoundRect(0, 0, 10, 10, -0.4, 0), RangeError));"
+        "check('color', throws(() => s.fillRoundRect(0, 0, 10, 10, 2, 0x1000000), RangeError));"
+        "check('opacity', throws(() => s.fillRoundRect(0, 0, 10, 10, 2, 0, 1.5), RangeError));"
+        "s.present();"
+        "s.destroy();"
+        "check('destroyed', throws(() => c.fillRoundRect(0, 0, 1, 1, 0, 0), Error));"
+        "console.log(failures.length === 0 ? 'OK' : 'FAIL ' + failures.join());",
+        buf,
+        DISPLAY_JOIN_TIMEOUT_MS);
+
+    DISPLAY_TEST_ASSERT_RAN(result);
+    mu_assert_int_eq(JsRunnerErrorNone, result.join_error);
+    mu_assert_string_eq("OK\n", buf);
+}
+
 // 20 chained callbacks took at least 200 ms with the former 10 ms minimum delay
 MU_TEST(js_tests_timer_min_delay) {
     char buf[DISPLAY_CONSOLE_BUFFER_SIZE] = {0};
@@ -993,6 +1033,7 @@ MU_TEST_SUITE(js_test_suite) {
     MU_RUN_TEST(js_tests_display_images);
     MU_RUN_TEST(js_tests_display_text);
     MU_RUN_TEST(js_tests_display_opacity);
+    MU_RUN_TEST(js_tests_display_round_rect);
     MU_RUN_TEST(js_tests_timer_min_delay);
     MU_RUN_TEST(js_tests_task_replaced_in_callback);
     MU_RUN_TEST(js_tests_timer_clear_invalid_id);

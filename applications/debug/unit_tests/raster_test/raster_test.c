@@ -882,6 +882,300 @@ MU_TEST(raster_data_aligned) {
     }
 }
 
+#define RASTER_TEST_CIRCLE_RADIUS_MAX (12)
+#define RASTER_TEST_ROUND_SIDE_MAX    (9)
+#define RASTER_TEST_ROUND_RADIUS_MAX  (5)
+#define RASTER_TEST_ROUND_MARGIN      (1)
+#define RASTER_TEST_ROUND_CLIP_SIDE   (6)
+#define RASTER_TEST_ROUND_HUGE_SIDE   (RASTER_COORDINATE_MAX)
+#define RASTER_TEST_ROUND_HUGE_RASTER (4)
+
+// The classic midpoint circle algorithm, plotting eight points, or spans between them, per step
+static void raster_test_draw_midpoint_circle(
+    Raster* raster,
+    int32_t center,
+    int32_t radius,
+    bool is_filled) {
+    int32_t x = radius;
+    int32_t y = 0;
+    int32_t decision = 1 - radius;
+
+    while(x >= y) {
+        const int32_t points[][2] = {{x, y}, {y, x}};
+
+        for(size_t i = 0; i < COUNT_OF(points); ++i) {
+            const int32_t dx = points[i][0];
+            const int32_t dy = points[i][1];
+
+            if(is_filled) {
+                raster_fill_rect(
+                    raster, center - dx, center - dy, 2 * dx + 1, 1, raster_test_white);
+                raster_fill_rect(
+                    raster, center - dx, center + dy, 2 * dx + 1, 1, raster_test_white);
+            } else {
+                raster_set_pixel(raster, center - dx, center - dy, raster_test_white);
+                raster_set_pixel(raster, center + dx, center - dy, raster_test_white);
+                raster_set_pixel(raster, center - dx, center + dy, raster_test_white);
+                raster_set_pixel(raster, center + dx, center + dy, raster_test_white);
+            }
+        }
+
+        ++y;
+        if(decision < 0) {
+            decision += 2 * y + 1;
+        } else {
+            --x;
+            decision += 2 * (y - x) + 1;
+        }
+    }
+}
+
+MU_TEST(raster_round_rect_square_is_midpoint_circle) {
+    for(int32_t radius = 0; radius <= RASTER_TEST_CIRCLE_RADIUS_MAX; ++radius) {
+        const int32_t diameter = 2 * radius + 1;
+        const int32_t side = diameter + 2 * RASTER_TEST_ROUND_MARGIN;
+        const int32_t center = RASTER_TEST_ROUND_MARGIN + radius;
+
+        for(size_t is_filled = 0; is_filled <= 1; ++is_filled) {
+            Raster* round = raster_alloc(RasterFormatL8, side, side);
+            Raster* expected = raster_alloc(RasterFormatL8, side, side);
+
+            if(is_filled) {
+                raster_fill_round_rect(
+                    round,
+                    RASTER_TEST_ROUND_MARGIN,
+                    RASTER_TEST_ROUND_MARGIN,
+                    diameter,
+                    diameter,
+                    radius,
+                    raster_test_white);
+            } else {
+                raster_stroke_round_rect(
+                    round,
+                    RASTER_TEST_ROUND_MARGIN,
+                    RASTER_TEST_ROUND_MARGIN,
+                    diameter,
+                    diameter,
+                    radius,
+                    raster_test_white);
+            }
+            raster_test_draw_midpoint_circle(expected, center, radius, is_filled);
+
+            mu_assert_mem_eq(
+                raster_get_data(expected), raster_get_data(round), (size_t)side * side);
+
+            raster_free(expected);
+            raster_free(round);
+        }
+    }
+}
+
+static bool raster_test_is_set(const Raster* raster, int32_t x, int32_t y) {
+    const int32_t width = raster_get_width(raster);
+    const int32_t height = raster_get_height(raster);
+    const bool is_inside = (x >= 0) && (y >= 0) && (x < width) && (y < height);
+    return is_inside && (raster_get_data(raster)[y * width + x] != 0);
+}
+
+// At half opacity a pixel drawn twice would be brighter than one drawn once
+static void raster_test_check_round_rect(int32_t width, int32_t height, int32_t radius) {
+    const int32_t raster_width = width + 2 * RASTER_TEST_ROUND_MARGIN;
+    const int32_t raster_height = height + 2 * RASTER_TEST_ROUND_MARGIN;
+    Raster* fill = raster_alloc(RasterFormatL8, raster_width, raster_height);
+    Raster* stroke = raster_alloc(RasterFormatL8, raster_width, raster_height);
+
+    raster_set_opacity(fill, RASTER_TEST_HALF_OPACITY);
+    raster_set_opacity(stroke, RASTER_TEST_HALF_OPACITY);
+    raster_fill_round_rect(
+        fill,
+        RASTER_TEST_ROUND_MARGIN,
+        RASTER_TEST_ROUND_MARGIN,
+        width,
+        height,
+        radius,
+        raster_test_white);
+    raster_stroke_round_rect(
+        stroke,
+        RASTER_TEST_ROUND_MARGIN,
+        RASTER_TEST_ROUND_MARGIN,
+        width,
+        height,
+        radius,
+        raster_test_white);
+
+    for(int32_t y = 0; y < raster_height; ++y) {
+        for(int32_t x = 0; x < raster_width; ++x) {
+            const bool is_filled = raster_test_is_set(fill, x, y);
+            const bool is_edge =
+                is_filled &&
+                (!raster_test_is_set(fill, x - 1, y) || !raster_test_is_set(fill, x + 1, y) ||
+                 !raster_test_is_set(fill, x, y - 1) || !raster_test_is_set(fill, x, y + 1));
+            const size_t index = (size_t)y * raster_width + x;
+
+            mu_assert_int_eq(is_filled ? RASTER_TEST_HALF_WHITE : 0, raster_get_data(fill)[index]);
+            mu_assert_int_eq(is_edge ? RASTER_TEST_HALF_WHITE : 0, raster_get_data(stroke)[index]);
+        }
+    }
+
+    // However large the radius, the middle of every side stays
+    const int32_t middle = RASTER_TEST_ROUND_MARGIN + height / 2;
+    mu_assert(raster_test_is_set(fill, RASTER_TEST_ROUND_MARGIN, middle), "left edge is filled");
+    mu_assert(
+        raster_test_is_set(fill, RASTER_TEST_ROUND_MARGIN + width - 1, middle),
+        "right edge is filled");
+
+    raster_free(stroke);
+    raster_free(fill);
+}
+
+MU_TEST(raster_round_rect_outline_is_fill_edge) {
+    for(int32_t width = 1; width <= RASTER_TEST_ROUND_SIDE_MAX; ++width) {
+        for(int32_t height = 1; height <= RASTER_TEST_ROUND_SIDE_MAX; ++height) {
+            for(int32_t radius = 0; radius <= RASTER_TEST_ROUND_RADIUS_MAX; ++radius) {
+                raster_test_check_round_rect(width, height, radius);
+            }
+        }
+    }
+}
+
+MU_TEST(raster_round_rect_radius_0_is_rect) {
+    for(int32_t width = -RASTER_TEST_ROUND_SIDE_MAX; width <= RASTER_TEST_ROUND_SIDE_MAX;
+        ++width) {
+        const int32_t height = RASTER_TEST_ROUND_SIDE_MAX - width / 2;
+        const int32_t side = 2 * RASTER_TEST_ROUND_SIDE_MAX;
+        const int32_t origin = RASTER_TEST_ROUND_SIDE_MAX;
+        Raster* round = raster_alloc(RasterFormatL8, side, side);
+        Raster* rect = raster_alloc(RasterFormatL8, side, side);
+
+        raster_fill_round_rect(round, origin, 0, width, height, 0, raster_test_white);
+        raster_fill_rect(rect, origin, 0, width, height, raster_test_white);
+        raster_stroke_round_rect(round, origin, 0, width, height, 0, raster_test_black);
+        raster_stroke_rect(rect, origin, 0, width, height, raster_test_black);
+
+        mu_assert_mem_eq(raster_get_data(rect), raster_get_data(round), (size_t)side * side);
+
+        raster_free(rect);
+        raster_free(round);
+    }
+}
+
+MU_TEST(raster_round_rect_radius_reduced_to_fit) {
+    const int32_t sizes[][2] = {{7, 5}, {6, 6}, {-6, 9}};
+
+    for(size_t i = 0; i < COUNT_OF(sizes); ++i) {
+        const int32_t width = sizes[i][0];
+        const int32_t height = sizes[i][1];
+        const int32_t fitting_radius = (MIN(abs(width), abs(height)) - 1) / 2;
+        const int32_t side = RASTER_TEST_ROUND_SIDE_MAX * 2;
+        Raster* large = raster_alloc(RasterFormatL8, side, side);
+        Raster* fitting = raster_alloc(RasterFormatL8, side, side);
+
+        raster_fill_round_rect(
+            large,
+            RASTER_TEST_ROUND_SIDE_MAX,
+            1,
+            width,
+            height,
+            RASTER_COORDINATE_MAX,
+            raster_test_white);
+        raster_fill_round_rect(
+            fitting,
+            RASTER_TEST_ROUND_SIDE_MAX,
+            1,
+            width,
+            height,
+            fitting_radius,
+            raster_test_white);
+        raster_stroke_round_rect(
+            large,
+            RASTER_TEST_ROUND_SIDE_MAX,
+            1,
+            width,
+            height,
+            fitting_radius + 1,
+            raster_test_black);
+        raster_stroke_round_rect(
+            fitting,
+            RASTER_TEST_ROUND_SIDE_MAX,
+            1,
+            width,
+            height,
+            fitting_radius,
+            raster_test_black);
+
+        mu_assert_mem_eq(raster_get_data(fitting), raster_get_data(large), (size_t)side * side);
+
+        raster_free(fitting);
+        raster_free(large);
+    }
+}
+
+typedef void (*RasterTestRoundRectDraw)(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    int32_t radius,
+    Color color);
+
+MU_TEST(raster_round_rect_clipped) {
+    const RasterTestRoundRectDraw draws[] = {raster_fill_round_rect, raster_stroke_round_rect};
+    const int32_t side = RASTER_TEST_ROUND_CLIP_SIDE * 2;
+    const int32_t clip_top = RASTER_TEST_ROUND_CLIP_SIDE;
+    const int32_t clip_bottom = side - 1;
+
+    for(size_t i = 0; i < COUNT_OF(draws); ++i) {
+        Raster* clipped = raster_alloc(RasterFormatL8, side, side);
+        Raster* whole = raster_alloc(RasterFormatL8, side, side);
+
+        raster_set_clip(clipped, 1, clip_top, side, clip_bottom - clip_top);
+        draws[i](clipped, 0, 1, side, side - 1, RASTER_TEST_ROUND_CLIP_SIDE, raster_test_white);
+        draws[i](whole, 0, 1, side, side - 1, RASTER_TEST_ROUND_CLIP_SIDE, raster_test_white);
+
+        for(int32_t y = 0; y < side; ++y) {
+            for(int32_t x = 0; x < side; ++x) {
+                const bool is_in_clip = (x >= 1) && (y >= clip_top) && (y < clip_bottom);
+                mu_assert_int_eq(
+                    is_in_clip && raster_test_is_set(whole, x, y),
+                    raster_test_is_set(clipped, x, y));
+            }
+        }
+
+        raster_free(whole);
+        raster_free(clipped);
+    }
+}
+
+MU_TEST(raster_round_rect_huge) {
+    Raster* raster =
+        raster_alloc(RasterFormatL8, RASTER_TEST_ROUND_HUGE_RASTER, RASTER_TEST_ROUND_HUGE_RASTER);
+    const int32_t origin = -RASTER_TEST_ROUND_HUGE_SIDE / 2;
+
+    raster_fill_round_rect(
+        raster,
+        origin,
+        origin,
+        RASTER_TEST_ROUND_HUGE_SIDE,
+        RASTER_TEST_ROUND_HUGE_SIDE,
+        RASTER_COORDINATE_MAX,
+        raster_test_white);
+    raster_stroke_round_rect(
+        raster,
+        origin,
+        origin,
+        RASTER_TEST_ROUND_HUGE_SIDE,
+        RASTER_TEST_ROUND_HUGE_SIDE,
+        RASTER_COORDINATE_MAX,
+        raster_test_black);
+
+    for(size_t i = 0; i < RASTER_TEST_ROUND_HUGE_RASTER * RASTER_TEST_ROUND_HUGE_RASTER; ++i) {
+        mu_assert_int_eq(UINT8_MAX, raster_get_data(raster)[i]);
+    }
+
+    raster_free(raster);
+}
+
 MU_TEST_SUITE(raster_test_suite) {
     MU_RUN_TEST(raster_alloc_black);
     MU_RUN_TEST(raster_bgr888_byte_order);
@@ -919,6 +1213,12 @@ MU_TEST_SUITE(raster_test_suite) {
     MU_RUN_TEST(raster_opacity_fill_bgr888);
     MU_RUN_TEST(raster_opacity_scales_blocks_and_masks);
     MU_RUN_TEST(raster_data_aligned);
+    MU_RUN_TEST(raster_round_rect_square_is_midpoint_circle);
+    MU_RUN_TEST(raster_round_rect_outline_is_fill_edge);
+    MU_RUN_TEST(raster_round_rect_radius_0_is_rect);
+    MU_RUN_TEST(raster_round_rect_radius_reduced_to_fit);
+    MU_RUN_TEST(raster_round_rect_clipped);
+    MU_RUN_TEST(raster_round_rect_huge);
 }
 
 int run_minunit_raster_test(void) {
