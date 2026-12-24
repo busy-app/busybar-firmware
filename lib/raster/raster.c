@@ -1,5 +1,6 @@
 #include "raster_i.h"
 
+#include <limits.h>
 #include <stdalign.h>
 #include <stddef.h>
 #include <string.h>
@@ -12,6 +13,18 @@ typedef struct {
     int32_t right;
     int32_t bottom;
 } RasterBox;
+
+#define RASTER_SQRT_BIT_FIRST (UINT64_C(1) << (sizeof(uint64_t) * CHAR_BIT - 2))
+
+/** A rectangle with corners that are quarters of a circle around a pixel. */
+typedef struct {
+    RasterBox box;
+    int32_t radius; /**< Fits the box: the circle is not wider or higher than it. */
+    int32_t center_left; /**< Column of the centers of the left corners. */
+    int32_t center_right; /**< Column of the centers of the right corners. */
+    int32_t center_top; /**< Row of the centers of the top corners. */
+    int32_t center_bottom; /**< Row of the centers of the bottom corners. */
+} RasterRoundBox;
 
 typedef struct {
     int32_t start;
@@ -368,6 +381,176 @@ void raster_stroke_rect(
 
         for(size_t i = 0; i < COUNT_OF(edges); ++i) {
             raster_fill_box(instance, &edges[i], &pixel);
+        }
+    }
+}
+
+// Rounded down
+static uint64_t raster_sqrt(uint64_t value) {
+    uint64_t root = 0;
+    uint64_t bit = RASTER_SQRT_BIT_FIRST;
+
+    while(bit > value) {
+        bit >>= 2;
+    }
+
+    while(bit != 0) {
+        if(value >= root + bit) {
+            value -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+
+    return root;
+}
+
+// How many columns past its center column the circle of the midpoint circle algorithm covers in a row
+// that many rows away from its center row, or -1 past the circle. With a the larger and b the smaller
+// of the distances from the center, the circle covers the pixel if a * (a - 1) + b * b < radius²:
+// its outline is the pixel nearest to the exact circle in every row and column.
+static int32_t raster_get_arc_extent(int32_t radius, int32_t row) {
+    furi_assert(row >= 0);
+
+    int32_t extent = -1;
+
+    if(row == 0) {
+        extent = radius;
+    } else if(row <= radius) {
+        const int64_t radius_squared = (int64_t)radius * radius;
+        const int64_t steep_limit = radius_squared - (int64_t)row * row;
+        int64_t column = (int64_t)raster_sqrt(MAX(steep_limit, 0)) + 1;
+
+        while((column >= row) && (column * (column - 1) >= steep_limit)) {
+            --column;
+        }
+
+        if(column >= row) {
+            extent = (int32_t)column;
+        } else {
+            extent = (int32_t)raster_sqrt(radius_squared - (int64_t)row * (row - 1) - 1);
+        }
+    }
+
+    return extent;
+}
+
+static RasterRoundBox
+    raster_round_box_from_rect(int32_t x, int32_t y, int32_t width, int32_t height, int32_t radius) {
+    const RasterBox box = raster_box_from_rect(x, y, width, height);
+    const int32_t shorter_side = MIN(box.right - box.left, box.bottom - box.top);
+    const int32_t fitting_radius = MIN(radius, MAX(shorter_side - 1, 0) / 2);
+
+    const RasterRoundBox round_box = {
+        .box = box,
+        .radius = fitting_radius,
+        .center_left = box.left + fitting_radius,
+        .center_right = box.right - 1 - fitting_radius,
+        .center_top = box.top + fitting_radius,
+        .center_bottom = box.bottom - 1 - fitting_radius,
+    };
+
+    return round_box;
+}
+
+// 0 between the top and bottom corner centers
+static int32_t raster_round_box_get_arc_row(const RasterRoundBox* round_box, int32_t y) {
+    return MAX(MAX(round_box->center_top - y, y - round_box->center_bottom), 0);
+}
+
+static void raster_fill_row(
+    Raster* instance,
+    int32_t y,
+    int32_t first_column,
+    int32_t last_column,
+    const RasterPixel* pixel) {
+    const RasterBox row = {first_column, y, last_column + 1, y + 1};
+    raster_fill_box(instance, &row, pixel);
+}
+
+static void raster_check_radius(int32_t radius) {
+    furi_check((radius >= 0) && (radius <= RASTER_COORDINATE_MAX));
+}
+
+void raster_fill_round_rect(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    int32_t radius,
+    Color color) {
+    furi_check(instance);
+    raster_check_rect(x, y, width, height);
+    raster_check_radius(radius);
+
+    const RasterPixel pixel = raster_encode(instance, color);
+    const RasterRoundBox round_box = raster_round_box_from_rect(x, y, width, height, radius);
+    const int32_t top = MAX(round_box.box.top, instance->clip.top);
+    const int32_t bottom = MIN(round_box.box.bottom, instance->clip.bottom);
+
+    if(!raster_box_is_empty(&round_box.box)) {
+        for(int32_t row = top; row < bottom; ++row) {
+            const int32_t extent = raster_get_arc_extent(
+                round_box.radius, raster_round_box_get_arc_row(&round_box, row));
+            raster_fill_row(
+                instance,
+                row,
+                round_box.center_left - extent,
+                round_box.center_right + extent,
+                &pixel);
+        }
+    }
+}
+
+// A pixel is in the outline if a pixel next to it is outside of the shape. Every pixel nearer to the
+// corner center than the extent of the next row outwards has the shape on all four sides.
+static void raster_stroke_round_box_row(
+    Raster* instance,
+    const RasterRoundBox* round_box,
+    int32_t row,
+    const RasterPixel* pixel) {
+    const int32_t arc_row = raster_round_box_get_arc_row(round_box, row);
+    const int32_t extent = raster_get_arc_extent(round_box->radius, arc_row);
+    const int32_t first_column = round_box->center_left - extent;
+    const int32_t last_column = round_box->center_right + extent;
+    const bool is_edge = (row == round_box->box.top) || (row == round_box->box.bottom - 1);
+
+    const int32_t inner_extent =
+        MIN(raster_get_arc_extent(round_box->radius, arc_row + 1) + 1, extent);
+    const int32_t left_last_column = round_box->center_left - inner_extent;
+    const int32_t right_first_column = round_box->center_right + inner_extent;
+
+    if(is_edge || (left_last_column + 1 >= right_first_column)) {
+        raster_fill_row(instance, row, first_column, last_column, pixel);
+    } else {
+        raster_fill_row(instance, row, first_column, left_last_column, pixel);
+        raster_fill_row(instance, row, right_first_column, last_column, pixel);
+    }
+}
+
+void raster_stroke_round_rect(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    int32_t radius,
+    Color color) {
+    furi_check(instance);
+    raster_check_rect(x, y, width, height);
+    raster_check_radius(radius);
+
+    const RasterPixel pixel = raster_encode(instance, color);
+    const RasterRoundBox round_box = raster_round_box_from_rect(x, y, width, height, radius);
+    const int32_t top = MAX(round_box.box.top, instance->clip.top);
+    const int32_t bottom = MIN(round_box.box.bottom, instance->clip.bottom);
+
+    if(!raster_box_is_empty(&round_box.box)) {
+        for(int32_t row = top; row < bottom; ++row) {
+            raster_stroke_round_box_row(instance, &round_box, row, &pixel);
         }
     }
 }

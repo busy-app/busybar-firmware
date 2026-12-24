@@ -3,7 +3,7 @@
  * @brief Pixel buffer with basic drawing primitives.
  *
  * A Raster owns a block of pixels in one of the supported formats and draws primitives into
- * it: pixels, filled and stroked rectangles, and lines. Every primitive is clipped to the
+ * it: pixels, filled and stroked rectangles with square or rounded corners, and lines. Every primitive is clipped to the
  * raster bounds, so any coordinates within the documented range are valid, including those
  * that lie entirely outside of the raster. raster_set_clip() limits the drawing further, to a
  * rectangle of the raster, and raster_set_opacity() mixes what is drawn with the pixels
@@ -223,6 +223,58 @@ void raster_stroke_rect(
     int32_t y,
     int32_t width,
     int32_t height,
+    Color color);
+
+/**
+ * @brief Fill a rectangle with rounded corners.
+ *
+ * Each corner is a quarter of a filled circle that is 2 * radius + 1 pixels across and has a pixel
+ * at its center: the circle of the midpoint circle algorithm, whose outline is the pixel nearest to
+ * the exact circle in every row and column. A square of that size is filled with that circle.
+ *
+ * A radius too large for the rectangle is reduced to the largest that fits: (side - 1) / 2 of the
+ * shorter side, rounded down. A side with an even number of pixels then has a straight part of
+ * 2 pixels between its corners. Radius 0 fills the same pixels as raster_fill_rect().
+ *
+ * @param[in,out] instance pointer to the Raster instance to be modified
+ * @param[in] x column of the rectangle origin
+ * @param[in] y row of the rectangle origin
+ * @param[in] width rectangle width in pixels, negative to extend to the left
+ * @param[in] height rectangle height in pixels, negative to extend upwards
+ * @param[in] radius corner radius in pixels, from 0 to RASTER_COORDINATE_MAX
+ * @param[in] color fill colour
+ */
+void raster_fill_round_rect(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    int32_t radius,
+    Color color);
+
+/**
+ * @brief Draw a 1 pixel wide outline of a rectangle with rounded corners.
+ *
+ * The outline consists of the pixels of the area that raster_fill_round_rect() would fill with the
+ * same arguments that have a pixel outside of the area above, below, to the left or to the right.
+ * It covers each pixel once. Radius 0 draws the same pixels as raster_stroke_rect().
+ *
+ * @param[in,out] instance pointer to the Raster instance to be modified
+ * @param[in] x column of the rectangle origin
+ * @param[in] y row of the rectangle origin
+ * @param[in] width rectangle width in pixels, negative to extend to the left
+ * @param[in] height rectangle height in pixels, negative to extend upwards
+ * @param[in] radius corner radius in pixels, from 0 to RASTER_COORDINATE_MAX
+ * @param[in] color outline colour
+ */
+void raster_stroke_round_rect(
+    Raster* instance,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    int32_t radius,
     Color color);
 
 /**
