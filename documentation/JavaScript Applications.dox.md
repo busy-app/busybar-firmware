@@ -170,8 +170,8 @@ For application isolation purposes, only the following API endpoints are accessi
 | -------------------- | :-------------------------: |
 | `apps/settings`      | `GET` [1]                   |
 | `display/brightness` | `GET`, `POST`               |
-| `display/draw`       | `POST`, `DELETE`            |
-| `audio/play`         | `POST`, `DELETE`            |
+| `display/draw`       | `POST`, `DELETE` [3]        |
+| `audio/play`         | `POST`, `DELETE` [3]        |
 | `busy`               | `GET`, `PUT`                |
 | `name`               | `GET`                       |
 | `audio/volume`       | `GET`, `POST`               |
@@ -189,6 +189,7 @@ For application isolation purposes, only the following API endpoints are accessi
 
 - [1] The request is only allowed if the `app_id` request parameter matches the running application ID.
 - [2] Requests made to Storage API from a JS application can only access application's sandboxed storage space mapped to `/ext/data`.
+- [3] A `path` starting with `/ext/data/` is read from the storage space of `application_name` (see [2]).
 
 The `fetch` function can also be used to access remote HTTP(S) resources in the same manner, provided there is a working Wi-Fi connection.
 
