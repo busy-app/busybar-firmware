@@ -4,7 +4,6 @@
 
 #define TAG "HttpAudio"
 
-#define AUDIO_ASSETS_DIR      EXT_PATH("user_assets")
 #define FILE_NAME_LEN_MAX     32
 #define AUDIO_STOP_TIMEOUT_MS 30000
 
@@ -149,9 +148,9 @@ static bool api_audio_play_handler(
         }
 
         if(uploaded_path) {
-            file_path =
-                furi_string_alloc_printf("%s/%s/%s", AUDIO_ASSETS_DIR, app_name, uploaded_path);
-            if(!mg_path_is_sane(mg_str(furi_string_get_cstr(file_path)))) {
+            file_path = furi_string_alloc();
+            bool is_js = http_api_is_request_from_js(conn);
+            if(!http_api_resolve_asset_path(file_path, is_js, app_name, uploaded_path)) {
                 MG_REPLY_ERROR(conn, 400, "Invalid path");
                 break;
             }

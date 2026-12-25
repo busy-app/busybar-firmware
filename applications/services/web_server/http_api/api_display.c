@@ -15,7 +15,6 @@
 
 #define TAG "HttpDisplay"
 
-#define DISPLAY_ASSETS_DIR           EXT_PATH("user_assets")
 #define DISPLAY_API_DEFAULT_PRIORITY (50)
 
 #define XPM_API_MAX_COLORS_COUNT    32u
@@ -48,9 +47,11 @@ static size_t api_display_draw_parse_enum(
 static bool api_display_draw_parse_text_element(
     CanvasElement* canvas_element,
     const char* app_name,
+    bool is_js,
     struct mg_str json_element,
     FuriString* error) {
     UNUSED(app_name);
+    UNUSED(is_js);
 
     bool result = false;
     do {
@@ -163,9 +164,11 @@ static bool api_display_draw_parse_text_element(
 static bool api_display_draw_parse_countdown_element(
     CanvasElement* canvas_element,
     const char* app_name,
+    bool is_js,
     struct mg_str json_element,
     FuriString* error) {
     UNUSED(app_name);
+    UNUSED(is_js);
     UNUSED(error);
 
     bool result = false;
@@ -233,6 +236,7 @@ static bool api_display_draw_parse_countdown_element(
 static bool api_display_draw_parse_image_path(
     FuriString** file_path,
     const char* app_name,
+    bool is_js,
     struct mg_str json_element,
     CanvasElementType type,
     FuriString* error) {
@@ -251,9 +255,8 @@ static bool api_display_draw_parse_image_path(
         }
 
         if(uploaded) {
-            *file_path =
-                furi_string_alloc_printf("%s/%s/%s", DISPLAY_ASSETS_DIR, app_name, uploaded);
-            if(!mg_path_is_sane(mg_str(furi_string_get_cstr(*file_path)))) {
+            *file_path = furi_string_alloc();
+            if(!http_api_resolve_asset_path(*file_path, is_js, app_name, uploaded)) {
                 furi_string_free(*file_path);
                 *file_path = NULL;
                 furi_string_cat_printf(
@@ -325,6 +328,7 @@ static bool
 static bool api_display_draw_parse_image_element(
     CanvasElement* canvas_element,
     const char* app_name,
+    bool is_js,
     struct mg_str json_element,
     FuriString* error) {
     bool result = false;
@@ -342,6 +346,7 @@ static bool api_display_draw_parse_image_element(
         if(!api_display_draw_parse_image_path(
                &canvas_element->image.file_path,
                app_name,
+               is_js,
                json_element,
                canvas_element->type,
                error))
@@ -362,9 +367,11 @@ static bool api_display_draw_parse_image_element(
 static bool api_display_draw_parse_xpm_element(
     CanvasElement* canvas_element,
     const char* app_name,
+    bool is_js,
     struct mg_str json_element,
     FuriString* error) {
     UNUSED(app_name);
+    UNUSED(is_js);
 
     bool result = false;
 
@@ -458,6 +465,7 @@ static bool api_display_draw_parse_xpm_element(
 static bool api_display_draw_parse_anim_player_element(
     CanvasElement* canvas_element,
     const char* app_name,
+    bool is_js,
     struct mg_str json_element,
     FuriString* error) {
     UNUSED(error);
@@ -469,6 +477,7 @@ static bool api_display_draw_parse_anim_player_element(
         if(!api_display_draw_parse_image_path(
                &canvas_element->anim_player.file_path,
                app_name,
+               is_js,
                json_element,
                CanvasElementTypeAnimPlayer,
                error))
@@ -625,9 +634,11 @@ static bool api_display_draw_parse_rect_border(
 static bool api_display_draw_parse_rectangle_element(
     CanvasElement* canvas_element,
     const char* app_name,
+    bool is_js,
     struct mg_str json_element,
     FuriString* error) {
     UNUSED(app_name);
+    UNUSED(is_js);
     UNUSED(error);
     bool result = false;
 
@@ -664,6 +675,7 @@ static bool api_display_draw_parse_rectangle_element(
 typedef bool (*ApiDisplayElementTypeParser)(
     CanvasElement*,
     const char* app_name,
+    bool is_js,
     struct mg_str element,
     FuriString* error);
 
@@ -675,6 +687,7 @@ typedef struct {
 static bool api_display_draw_parse_element(
     CanvasElementsArray_t elements_array,
     char* app_name,
+    bool is_js,
     struct mg_str element,
     FuriString* error,
     int32_t* default_z_index) {
@@ -776,7 +789,7 @@ static bool api_display_draw_parse_element(
             const ApiDisplayElementTypeAssoc* association = &element_parsers[i];
             if(strcmp(element_type, association->type) == 0) {
                 type_valid = true;
-                success = association->parser(canvas_element, app_name, element, error);
+                success = association->parser(canvas_element, app_name, is_js, element, error);
                 break;
             }
         }
@@ -912,6 +925,8 @@ static void api_display_canvas_draw(struct mg_connection* conn, struct mg_http_m
             break;
         }
 
+        bool is_js = http_api_is_request_from_js(conn);
+
         size_t offset = 0;
         struct mg_str element;
         bool ok = true;
@@ -920,7 +935,7 @@ static void api_display_canvas_draw(struct mg_connection* conn, struct mg_http_m
         while((offset = mg_json_next(elements_obj, offset, NULL, &element)) > 0) {
             furi_string_printf(error, "elements[%zu]", elements_count);
             ok = api_display_draw_parse_element(
-                elements_array, app_name, element, error, &default_z_index);
+                elements_array, app_name, is_js, element, error, &default_z_index);
             if(!ok) break;
             elements_count++;
             if(elements_count > CANVAS_MAX_ELEMENTS) {
