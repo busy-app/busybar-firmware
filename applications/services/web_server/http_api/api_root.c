@@ -9,6 +9,7 @@
 #include <api_tokens/api_tokens.h>
 #include <cjson/cJSON.h>
 #include <js_runner/js_fetch_ext_header.h>
+#include <js_app_launcher/js_app_launcher.h>
 
 #define TAG "HttpApi"
 
@@ -359,6 +360,18 @@ static void http_api_detect_js(const struct mg_connection* conn, struct mg_http_
 
     ConnectionContext* conn_ctx = (ConnectionContext*)conn->data;
     conn_ctx->is_js = is_js;
+}
+
+bool http_api_resolve_asset_path(
+    FuriString* fs_path,
+    bool is_js_request,
+    const char* app_name,
+    const char* path) {
+    if(!is_js_request || !js_app_launcher_translate_path(app_name, fs_path, path)) {
+        furi_string_printf(fs_path, "%s/%s/%s", EXT_PATH("user_assets"), app_name, path);
+    }
+
+    return mg_path_is_sane(mg_str_n(furi_string_get_cstr(fs_path), furi_string_size(fs_path)));
 }
 
 static inline bool http_api_path_is_safe(struct mg_http_message* msg) {
