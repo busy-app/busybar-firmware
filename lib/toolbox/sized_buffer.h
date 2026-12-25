@@ -16,3 +16,5 @@ typedef struct SizedBufferConst {
     const void* buffer;
     size_t size;
 } SizedBufferConst;
+
+SizedBufferConst sized_buffer_to_const(SizedBuffer buffer);

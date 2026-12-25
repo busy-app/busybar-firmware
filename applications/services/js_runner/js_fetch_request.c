@@ -10,6 +10,8 @@
 
 #include "js_util.h"
 #include "js_fetch_ext_header.h"
+#include "js_form_data.h"
+#include "js_blob.h"
 
 #define TAG "JsFetchRequest"
 
@@ -307,6 +309,56 @@ static jerry_value_t parse_request_headers(jerry_value_t obj, FetchRequest* requ
     return result;
 }
 
+static jerry_value_t parse_request_body_form_data(jerry_value_t body, FetchRequest* request) {
+    const HttpFormData* form_data = js_form_data_get_inner(body);
+    furi_check(form_data);
+
+    FuriString* boundary = http_form_data_gen_boundary();
+
+    FuriString* content_type = furi_string_alloc_printf(
+        "multipart/form-data; boundary=%s", furi_string_get_cstr(boundary));
+    fetch_request_headers_append(
+        &request->headers, "Content-Type", furi_string_get_cstr(content_type));
+    furi_string_free(content_type);
+
+    ByteArray_t body_array;
+    ByteArray_init(body_array);
+    http_form_data_serialize(form_data, furi_string_get_cstr(boundary), body_array);
+
+    furi_string_free(boundary);
+
+    SizedBuffer body_buf = byte_array_into_buffer(body_array);
+    ByteArray_clear(body_array);
+
+    SizedBufferConst* request_body = &request->body;
+    *request_body = sized_buffer_to_const(body_buf);
+
+    return jerry_undefined();
+}
+
+static jerry_value_t parse_request_body_string(jerry_value_t body, FetchRequest* request) {
+    const jerry_value_t body_val_str = jerry_value_to_string(body);
+    jerry_value_free(body);
+
+    if(jerry_value_is_exception(body_val_str)) {
+        return body_val_str;
+    }
+
+    const size_t body_len = jerry_string_size(body_val_str, JERRY_ENCODING_UTF8);
+    unsigned char* body_data = malloc(body_len + 1);
+
+    jerry_string_to_buffer(body_val_str, JERRY_ENCODING_UTF8, body_data, body_len);
+    jerry_value_free(body_val_str);
+
+    body_data[body_len] = '\0';
+
+    SizedBufferConst* request_body = &request->body;
+    request_body->buffer = body_data;
+    request_body->size = body_len;
+
+    return jerry_undefined();
+}
+
 static jerry_value_t parse_request_body(jerry_value_t obj, FetchRequest* request) {
     jerry_value_t result;
 
@@ -322,27 +374,11 @@ static jerry_value_t parse_request_body(jerry_value_t obj, FetchRequest* request
             break;
         }
 
-        const jerry_value_t body_val_str = jerry_value_to_string(body_val);
-        jerry_value_free(body_val);
-
-        if(jerry_value_is_exception(body_val_str)) {
-            result = body_val_str;
-            break;
+        if(js_is_instance_of(body_val, JS_FORM_DATA_CLASS_NAME)) {
+            result = parse_request_body_form_data(body_val, request);
+        } else {
+            result = parse_request_body_string(body_val, request);
         }
-
-        const size_t body_len = jerry_string_size(body_val_str, JERRY_ENCODING_UTF8);
-        unsigned char* body_data = malloc(body_len + 1);
-
-        jerry_string_to_buffer(body_val_str, JERRY_ENCODING_UTF8, body_data, body_len);
-        jerry_value_free(body_val_str);
-
-        body_data[body_len] = '\0';
-
-        SizedBufferConst* request_body = &request->body;
-        request_body->buffer = body_data;
-        request_body->size = body_len;
-
-        result = jerry_undefined();
     } while(false);
 
     return result;

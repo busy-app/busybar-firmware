@@ -172,6 +172,15 @@ char* js_value_to_c_string(jerry_value_t value);
  */
 FuriString* js_string_to_furi_string(jerry_value_t value);
 
+/** @brief Convert any value to a character string.
+ *
+ * If the value is already a string, it is used as-is,
+ * otherwise it will be converted using the toString method.
+ *
+ * @return a new string or NULL if an exception has occurred.
+ */
+FuriString* js_value_to_furi_string(jerry_value_t value);
+
 /** @brief Create a JS string by decoding a UTF-8 FuriString.
  *
  * @param s source string
@@ -248,3 +257,30 @@ jerry_value_t js_arraybuffer_from_byte_array(ByteArray_t* array);
  * @return a JS ArrayBuffer object.
  */
 jerry_value_t js_arraybuffer_from_sized_buffer(SizedBuffer buffer);
+
+/**
+ * @brief Get an iterator to an object.
+ *
+ * @param object iterable object.
+ * @return iterator object or an exception if object is not iterable.
+ */
+jerry_value_t js_get_iterator(jerry_value_t object);
+
+/**
+ * @brief Iterate callback.
+ *
+ * @param item current item
+ * @param context user pointer
+ * @return jerry_undefined() on success or an exception if error happened
+ */
+typedef jerry_value_t (*JsIterateCallback)(jerry_value_t item, void* context);
+
+/**
+ * @brief Iterate over an iterable object and call the callback on every item.
+ *
+ * @param iterable iterable object
+ * @param callback function to be called on every item
+ * @param context user pointer
+ * @return jerry_undefined() on success or an exception if error happened
+ */
+jerry_value_t js_iterate(jerry_value_t iterable, JsIterateCallback callback, void* context);

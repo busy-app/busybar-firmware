@@ -18,7 +18,7 @@ typedef enum HttpFormDataValueType {
 
 typedef struct HttpFormDataValueFile {
     FuriString* filename;
-    SizedBufferConst data;
+    SizedBuffer data;
 } HttpFormDataValueFile;
 
 typedef struct HttpFormDataValue {
@@ -69,6 +69,7 @@ static void http_form_data_value_clear(HttpFormDataValue* instance) {
         furi_string_free(instance->value.string);
     } else if(instance->type == HttpFormDataValueTypeFile) {
         furi_string_free(instance->value.file.filename);
+        free(instance->value.file.data.buffer);
     }
 }
 
@@ -147,11 +148,17 @@ bool http_form_data_add_file(
         return false;
     }
 
+    SizedBuffer own_data = {
+        .size = data.size,
+        .buffer = malloc(data.size),
+    };
+    memcpy(own_data.buffer, data.buffer, data.size);
+
     HttpFormDataValue form_data_value = {
         .type = HttpFormDataValueTypeFile,
         .content_type = furi_string_alloc_set(
             content_type ? content_type : HTTP_FORM_DATA_DEFAULT_FILE_CONTENT_TYPE),
-        .value.file.data = data,
+        .value.file.data = own_data,
         .value.file.filename = furi_string_alloc_set(filename)};
 
     http_form_data_add(instance, key, &form_data_value);
@@ -192,7 +199,7 @@ void http_form_data_serialize(const HttpFormData* instance, const char* boundary
             if(value->type == HttpFormDataValueTypeString) {
                 byte_array_append_string(dst, value->value.string);
             } else if(value->type == HttpFormDataValueTypeFile) {
-                byte_array_append_buffer(dst, value->value.file.data);
+                byte_array_append_buffer(dst, sized_buffer_to_const(value->value.file.data));
             }
             byte_array_append_c_str(dst, "\r\n");
             HttpFormDataValueArray_next(value_iter);

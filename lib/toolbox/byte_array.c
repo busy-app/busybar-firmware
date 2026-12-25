@@ -28,3 +28,23 @@ void byte_array_append_c_str(ByteArray_t dst, const char* src) {
     ByteArray_resize(dst, old_size + src_size);
     memcpy(ByteArray_get(dst, old_size), src, src_size);
 }
+
+SizedBufferConst byte_array_get_buffer(const ByteArray_t src) {
+    return (SizedBufferConst){
+        .buffer = ByteArray_cget(src, 0),
+        .size = ByteArray_size(src),
+    };
+}
+
+#if M_CORE_VERSION_MAJOR != 0 || M_CORE_VERSION_MINOR != 7 || M_CORE_VERSION_PATCHLEVEL != 0
+#error "M*LIB version updated: check if implementation of byte_array_to_buffer is sound"
+#endif
+SizedBuffer byte_array_into_buffer(ByteArray_t src) {
+    // M*LIB allocates data with realloc
+    const SizedBuffer result = {
+        .buffer = src->ptr,
+        .size = ByteArray_size(src),
+    };
+    ByteArray_init(src);
+    return result;
+}

@@ -125,6 +125,13 @@ char* js_value_to_c_string(jerry_value_t value) {
     return buffer;
 }
 
+FuriString* js_value_to_furi_string(jerry_value_t value) {
+    jerry_value_t value_string = jerry_value_to_string(value);
+    FuriString* string = js_string_to_furi_string(value_string);
+    jerry_value_free(value_string);
+    return string;
+}
+
 FuriString* js_string_to_furi_string(jerry_value_t value) {
     char* buffer = js_string_to_c_string(value);
     if(!buffer) {
@@ -272,4 +279,71 @@ jerry_value_t js_arraybuffer_from_sized_buffer(SizedBuffer buffer) {
     info->data = buffer.buffer;
     info->destructor = js_runner_array_buffer_heap_destructor;
     return jerry_arraybuffer_external(buffer.buffer, buffer.size, info);
+}
+
+jerry_value_t js_get_iterator(jerry_value_t object) {
+    jerry_value_t sym = jerry_symbol(JERRY_SYMBOL_ITERATOR);
+    jerry_value_t iterator_fn = jerry_object_get(object, sym);
+    jerry_value_free(sym);
+    if(jerry_value_is_exception(iterator_fn)) {
+        return iterator_fn;
+    }
+    jerry_value_t iterator = jerry_call(iterator_fn, object, NULL, 0);
+    jerry_value_free(iterator_fn);
+    return iterator;
+}
+
+jerry_value_t js_iterate(jerry_value_t iterable, JsIterateCallback callback, void* context) {
+    jerry_value_t iter = js_get_iterator(iterable);
+    if(jerry_value_is_exception(iter)) {
+        return iter;
+    }
+    jerry_value_t result = jerry_undefined();
+    do {
+        jerry_value_t next = jerry_object_get_sz(iter, "next");
+        if(jerry_value_is_exception(next)) {
+            result = next;
+            break;
+        }
+
+        bool is_done = false;
+        while(!is_done) {
+            jerry_value_t next_result = jerry_call(next, iter, NULL, 0);
+            if(jerry_value_is_exception(next_result)) {
+                result = next_result;
+                break;
+            }
+            do {
+                jerry_value_t done = jerry_object_get_sz(next_result, "done");
+                if(jerry_value_is_exception(done)) {
+                    result = done;
+                    is_done = true;
+                    break;
+                }
+                if(jerry_value_is_true(done)) {
+                    is_done = true;
+                } else {
+                    jerry_value_t value = jerry_object_get_sz(next_result, "value");
+                    if(jerry_value_is_exception(value)) {
+                        result = value;
+                        is_done = true;
+                    } else {
+                        jerry_value_t callback_result = callback(value, context);
+                        if(jerry_value_is_exception(callback_result)) {
+                            result = callback_result;
+                            is_done = true;
+                        } else {
+                            jerry_value_free(callback_result);
+                        }
+                        jerry_value_free(value);
+                    }
+                }
+                jerry_value_free(done);
+            } while(false);
+            jerry_value_free(next_result);
+        }
+        jerry_value_free(next);
+    } while(false);
+    jerry_value_free(iter);
+    return result;
 }

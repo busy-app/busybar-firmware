@@ -62,6 +62,7 @@ sources = [
     "value_index.c",
     "memory_pool.c",
     "byte_array.c",
+    "sized_buffer.c",
 ]
 
 lib = libenv.StaticLibrary("${FW_LIB_NAME}", sources)
