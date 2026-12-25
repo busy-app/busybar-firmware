@@ -153,19 +153,6 @@ static FuriString* js_app_launcher_get_data_path(const char* app_id) {
     return furi_string_alloc_printf("%s/%s", JS_APP_DATA_PREFIX, app_id);
 }
 
-static bool js_app_launcher_replace_data_path(
-    FuriString* fs_path,
-    const char* virtual_path,
-    const char* app_id) {
-    FuriString* data_path = js_app_launcher_get_data_path(app_id);
-
-    bool is_success = path_replace_prefix(
-        virtual_path, JS_APP_DATA_MOUNT_POINT, furi_string_get_cstr(data_path), fs_path);
-
-    furi_string_free(data_path);
-    return is_success;
-}
-
 static bool js_app_launcher_ensure_data_path(const char* app_id) {
     FuriString* data_path = js_app_launcher_get_data_path(app_id);
     Storage* storage = furi_record_open(RECORD_STORAGE);
@@ -182,14 +169,12 @@ bool js_app_launcher_translate_path(
     const char* app_id,
     FuriString* fs_path,
     const char* virtual_path) {
-    bool is_success = true;
-    do {
-        if(js_app_launcher_replace_data_path(fs_path, virtual_path, app_id)) {
-            break;
-        }
-        FURI_LOG_D(TAG, "Path %s is not allowed for JS apps", virtual_path);
-        is_success = false;
-    } while(false);
+    FuriString* data_path = js_app_launcher_get_data_path(app_id);
+
+    bool is_success = path_replace_prefix(
+        virtual_path, JS_APP_DATA_MOUNT_POINT, furi_string_get_cstr(data_path), fs_path);
+
+    furi_string_free(data_path);
     return is_success;
 }
 

@@ -16,6 +16,13 @@ void http_api_log_access(struct mg_connection* conn, struct mg_http_message* msg
 // Check for JS applications accessing the API
 bool http_api_is_request_from_js(const struct mg_connection* conn);
 
+// Resolve a request file path (JS applications: /ext/data/ maps to the app data directory)
+bool http_api_resolve_asset_path(
+    FuriString* fs_path,
+    bool is_js_request,
+    const char* app_name,
+    const char* path);
+
 // Root API handlers
 void* http_api_root_alloc(void);
 void http_api_root_free(void* ctx);

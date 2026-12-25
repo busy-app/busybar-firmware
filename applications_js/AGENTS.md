@@ -131,8 +131,8 @@ Do not design an app around an endpoint that is not on this list.
 | -------------------- | :-------------------------: |
 | `apps/settings`      | `GET` [1]                   |
 | `display/brightness` | `GET`, `POST`               |
-| `display/draw`       | `POST`, `DELETE`            |
-| `audio/play`         | `POST`, `DELETE`            |
+| `display/draw`       | `POST`, `DELETE` [3]        |
+| `audio/play`         | `POST`, `DELETE` [3]        |
 | `audio/volume`       | `GET`, `POST`               |
 | `busy`               | `GET`, `PUT`                |
 | `name`               | `GET`                       |
@@ -150,6 +150,7 @@ Do not design an app around an endpoint that is not on this list.
 
 - [1] Only with `app_id` equal to the running app's id. Apps can read their settings but not write them.
 - [2] Requests made to Storage API from a JS application can only access application's sandboxed storage space mapped to `/ext/data`.
+- [3] A `path` starting with `/ext/data/` is read from the storage space of `application_name` (see [2]).
 
 This list mirrors [JavaScript Applications](../documentation/JavaScript%20Applications.dox.md#http-requests),
 which is authoritative. Check it if the two ever differ. Remote HTTP(S) resources can be fetched with the same

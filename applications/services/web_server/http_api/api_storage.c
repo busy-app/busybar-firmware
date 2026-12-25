@@ -30,6 +30,8 @@ static bool api_storage_translate_path_js(
             app_id, translated_path, furi_string_get_cstr(out_path));
         if(is_ok) {
             furi_string_set(out_path, translated_path);
+        } else {
+            FURI_LOG_D(TAG, "Path %s is not allowed for JS apps", furi_string_get_cstr(out_path));
         }
         furi_string_free(translated_path);
 
