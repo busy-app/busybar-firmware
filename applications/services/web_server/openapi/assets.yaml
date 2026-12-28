@@ -173,7 +173,12 @@ paths:
       summary: Play audio file
       description: |
         Plays an audio file from the assets directory.
-        Supported formats include .snd files.
+        The format is selected by the file extension:
+        - `.snd`: raw 16-bit little-endian mono samples without a header, 44100 Hz
+        - `.wav`: 16-bit PCM, mono or stereo, 44100 Hz
+        - `.mp3`: MPEG-1 Layer III, mono or stereo, 44100 Hz
+
+        Stereo files are mixed down to mono. Files with other extensions or parameters are rejected.
       operationId: playAudio
       requestBody:
         required: true
@@ -195,7 +200,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: Audio file not found or is unplayable
+          description: Audio file not found, invalid or in an unsupported format
           content:
             application/json:
               schema:

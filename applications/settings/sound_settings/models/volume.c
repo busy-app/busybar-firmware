@@ -20,7 +20,7 @@ static float volume_from_model(uint8_t volume) {
 static void pubsub_callback(const void* message, void* context) {
     VolumeModel* model = context;
     const AudioEvent* event = message;
-    if(event->type == AudioEventVolumeUpdate) {
+    if(event->type == AudioEventTypeVolumeUpdate) {
         model->callback(model->callback_context);
     }
 }

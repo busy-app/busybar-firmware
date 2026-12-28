@@ -81,7 +81,9 @@ my-app/
 - Handle input with `listen("input", handler)`, which returns an unbind function. A long press of Back is
   reserved by the firmware to force-quit the app.
 - The app ends once nothing keeps it alive: clear timers and call the unbind function to exit cleanly.
-- Resources in other formats (`.jpg`, `.svg`, `.wav`, `.mp3`, ...) end up in `resources/` and the device
+- `.wav` (16-bit PCM) and `.mp3` sounds end up in `resources/`. The device can play them from there
+  if they are mono or stereo with a sample rate of 44100 Hz, other sounds are rejected.
+- Resources in other formats (`.jpg`, `.svg`, `.ogg`, ...) also end up in `resources/` and the device
   cannot decode them. Convert them to `.png`, `.anim` or `.snd`.
 - Type-check with `npm run typecheck`.
 

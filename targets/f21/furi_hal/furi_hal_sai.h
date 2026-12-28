@@ -64,6 +64,17 @@ void furi_hal_sai_set_buffer(const int16_t* buffer, uint32_t buffer_depth);
 void furi_hal_sai_set_callback(FuriHalSaiCallback callback, void* context);
 
 /**
+ * @brief Get the position of the DMA transfer in the buffer.
+ *
+ * The DMA fills the SAI FIFO, so it runs a few samples ahead of the actual output.
+ *
+ * @warning The value is only meaningful while the data is being transferred.
+ *
+ * @returns index of the sample in the buffer that the DMA transfers next
+ */
+uint32_t furi_hal_sai_get_position(void);
+
+/**
  * @brief Enables the DAC/amplifier unit
  * 
  * It must be enabled for any sound to come out. If any non-zero data is fed
