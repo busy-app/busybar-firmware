@@ -19,10 +19,10 @@ void http_form_data_free(HttpFormData* instance);
 /**
  * Add a string value to a form data.
  *
- * @param instance form data instance
- * @param key data key (form input name, doesn't have to be unique)
- * @param value data value
- * @param content_type MIME content type (set NULL for default)
+ * @param[in] instance form data instance
+ * @param[in] key data key (form input name, doesn't have to be unique)
+ * @param[in] value data value (copied)
+ * @param[in] content_type MIME content type (set NULL for default)
  * @return true on success, false if key or content_type contain invalid characters.
  */
 bool http_form_data_add_string(
@@ -34,11 +34,11 @@ bool http_form_data_add_string(
 /**
  * Add a file value to a form data.
  *
- * @param instance form data instance
- * @param key data key (form input name, doesn't have to be unique)
- * @param value data file contents (copied)
- * @param content_type MIME content type (set NULL for default)
- * @param filename file name
+ * @param[in] instance form data instance
+ * @param[in] key data key (form input name, doesn't have to be unique)
+ * @param[in] data data file contents (copied)
+ * @param[in] content_type MIME content type (set NULL for default)
+ * @param[in] filename file name
  * @return true on success, false if key, content_type, or filename contain invalid characters.
  */
 bool http_form_data_add_file(
@@ -51,9 +51,9 @@ bool http_form_data_add_file(
 /**
  * Serialize a form data for HTTP transmission.
  *
- * @param instance form data instance
- * @param boundary unique boundary (RFC 2046)
- * @param dst destination byte array. Must be initialized.
+ * @param[in] instance form data instance
+ * @param[in] boundary unique boundary (RFC 2046)
+ * @param[out] dst destination byte array. Must be initialized.
  */
 void http_form_data_serialize(const HttpFormData* instance, const char* boundary, ByteArray_t dst);
 

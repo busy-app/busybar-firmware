@@ -2,10 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-SizedBufferConst sized_buffer_to_const(SizedBuffer buffer) {
+SizedBufferConst sized_buffer_to_const(SizedBuffer src) {
     return (SizedBufferConst){
-        .buffer = buffer.buffer,
-        .size = buffer.size,
+        .buffer = src.buffer,
+        .size = src.size,
     };
 }
 

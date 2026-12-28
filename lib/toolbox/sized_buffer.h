@@ -23,7 +23,7 @@ typedef struct SizedBufferConst {
  * @param[in] src buffer
  * @return const buffer
  */
-SizedBufferConst sized_buffer_to_const(SizedBuffer buffer);
+SizedBufferConst sized_buffer_to_const(SizedBuffer src);
 
 /**
  * @brief Allocate a new buffer and copy src's data into it.
