@@ -40,7 +40,7 @@ export const useDeviceStore = defineStore('device', () => {
       console.warn('Data has been stale for a while and multiple connection checks have succeeded, restarting state stream as it seems to be in a bad state');
       stateStreamStore.stopStream();
       successfulConnchecksWithDataStale.value = 0;
-      window.dispatchEvent(new Event('protobuf-websocket-restart'));
+      window.dispatchEvent(new Event(EVENTS_STATE_STREAM_RESTART));
     }
 
     checkingConnection.value = true;
@@ -49,7 +49,7 @@ export const useDeviceStore = defineStore('device', () => {
       // No retry: a silent retry would hide a reboot and device-reconnected would never be triggered
       await apiRequest('/api/name', { timeout: Number(configStore.get('httpRequestTimeout')), retry: 0 });
       if (!isConnected.value) {
-        window.dispatchEvent(new Event('device-reconnected'));
+        window.dispatchEvent(new Event(EVENTS_DEVICE_RECONNECTED));
         if (firmwareStore.fileUpdate.stage === UpdateStage.UPDATING) {
           firmwareStore.fileUpdate.stage = UpdateStage.SUCCESS;
         }
@@ -150,16 +150,16 @@ export const useDeviceStore = defineStore('device', () => {
     const newState = await wifiStore.fetchWifiState();
     if (oldWifiState !== newState?.state) {
       if (newState?.state === 'connected') {
-        window.dispatchEvent(new Event('wifi-reconnected'));
+        window.dispatchEvent(new Event(EVENTS_WIFI_RECONNECTED));
       } else {
-        window.dispatchEvent(new Event('wifi-disconnected'));
+        window.dispatchEvent(new Event(EVENTS_WIFI_DISCONNECTED));
       }
     }
     await fetchHttpAPIAccess();
   }
   function setRefreshInterval () {
     clearRefreshInterval();
-    refreshInterval.value = setInterval(refreshDeviceData, Number(configStore.get('httpPollingInterval')));
+    refreshInterval.value = setInterval(refreshDeviceData, Number(configStore.get(CONFIG_HTTP_POLLING_INTERVAL_KEY)));
   }
   function clearRefreshInterval () {
     if (refreshInterval.value) {

@@ -1,0 +1,1 @@
+export const GEOCODING_MIN_QUERY_LENGTH = 2;

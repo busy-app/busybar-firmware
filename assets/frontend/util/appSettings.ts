@@ -10,7 +10,7 @@ const STRING_SETTING_DEFAULT_MAX_LENGTH = 64;
 
 const utf8Encoder = new TextEncoder();
 
-export function getUtf8Length (value: string): number {
+function getUtf8Length (value: string): number {
   return utf8Encoder.encode(value).length;
 }
 

@@ -9,8 +9,10 @@
     "preview": "nuxt preview",
     "postinstall": "pnpm draw-tool-icons:generate && nuxt prepare",
     "draw-tool-icons:generate": "node ./scripts/generate-draw-tool-icons-json.mjs",
-    "lint": "eslint --ext .js,.ts,.vue --ignore-pattern .gitignore .",
-    "lint/tsc": "vue-tsc --noEmit"
+    "lint": "pnpm run \"/^lint\\/.*/\"",
+    "lint/eslint": "eslint --ext .js,.ts,.vue --ignore-pattern .gitignore .",
+    "lint/tsc": "vue-tsc --noEmit",
+    "lint/knip": "knip"
   },
   "dependencies": {
     "@busy-app/busy-lib": "^0.21.1",
@@ -40,6 +42,7 @@
     "@iconify-json/ri": "^1.2.5",
     "@stylistic/eslint-plugin": "^5.7.1",
     "eslint-plugin-tailwindcss": "4.4.0",
+    "knip": "^6.59.0",
     "typescript": "^5.9.2",
     "vue-tsc": "^3.3.9"
   }

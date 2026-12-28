@@ -34,7 +34,7 @@
 
         <UButton
           data-id="network-section-apps-catalog-banner-open-button"
-          :to="appConfig.links.appsCatalog"
+          :to="LINKS_APPS_CATALOG"
           target="_blank"
           label="Open catalog"
           trailing-icon="i-ri-arrow-right-up-line"
@@ -71,8 +71,6 @@
 
 <script setup lang="ts">
 const HIDDEN_STORAGE_KEY = 'apps-catalog-banner-hidden';
-
-const appConfig = useAppConfig();
 
 const isHidden = ref(readHidden());
 

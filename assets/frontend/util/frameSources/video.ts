@@ -4,11 +4,11 @@ import {
   getVideoFrameCacheSize,
   seekVideo
 } from '@/util/videoFrames';
-import { VIDEO_MAX_FILE_BYTES, VIDEO_METADATA_TIMEOUT_MS, VIDEO_SEEK_TIMEOUT_MS } from '@/util/videoLimits';
 import type { FrameCache } from '@/util/videoFrames';
 import { getFileExtension } from './types';
 import type { DecodeFramesOptions, FrameSourceAdapter, FrameSourceHandle } from './types';
 
+const METADATA_TIMEOUT_MS = 15000;
 const VIDEO_EXTENSIONS = new Set(['mp4', 'm4v', 'mov', 'mkv', 'webm', 'ogv', 'avi']);
 
 async function resolveVideoDuration (video: HTMLVideoElement): Promise<number> {
@@ -104,7 +104,7 @@ function openVideo (file: File): Promise<FrameSourceHandle> {
       cleanup();
       URL.revokeObjectURL(url);
       reject(new Error('Timed out while reading video metadata'));
-    }, VIDEO_METADATA_TIMEOUT_MS);
+    }, METADATA_TIMEOUT_MS);
 
     const cleanup = () => {
       window.clearTimeout(timeout);

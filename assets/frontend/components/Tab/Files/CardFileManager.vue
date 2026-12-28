@@ -238,7 +238,7 @@
             name="mkdir"
             size="xl"
             variant="soft"
-            :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+            :ui="UI_GLASS_INPUT"
             :disabled="loading.mkdir"
             @keyup.enter="mkdir"
           />
@@ -1176,7 +1176,7 @@ watch(() => route.query.path, async queryPath => {
 }, { immediate: true });
 
 onMounted(() => {
-  window.addEventListener('device-reconnected', refreshCurrentPath);
+  window.addEventListener(EVENTS_DEVICE_RECONNECTED, refreshCurrentPath);
   window.addEventListener('click', onGlobalClick);
   window.addEventListener('dragenter', onWindowDragEnter);
   window.addEventListener('dragleave', onWindowDragLeave);
@@ -1185,7 +1185,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('device-reconnected', refreshCurrentPath);
+  window.removeEventListener(EVENTS_DEVICE_RECONNECTED, refreshCurrentPath);
   window.removeEventListener('click', onGlobalClick);
   window.removeEventListener('dragenter', onWindowDragEnter);
   window.removeEventListener('dragleave', onWindowDragLeave);

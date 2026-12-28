@@ -102,7 +102,7 @@
             <UFormField label="Fit">
               <USelect
                 v-model="fit"
-                :items="VIDEO_FIT_OPTIONS"
+                :items="FIT_OPTIONS"
                 :disabled="isDecoding"
                 class="w-44"
               />
@@ -198,7 +198,7 @@
             :duration="handle.duration"
             :min-length="minWindowSeconds"
             :max-length="maxWindowSeconds"
-            :step="TRIM_STEP_SECONDS"
+            :step="VIDEO_TRIM_STEP_SECONDS"
             :fps="targetFps"
             :disabled="isDecoding"
             :current-time="previewTime"
@@ -269,21 +269,12 @@
 
 <script setup lang="ts">
 import { getCoverCropRect, sliceFrameCache } from '@/util/videoFrames';
-import {
-  FRAME_SOURCE_MAX_FILE_BYTES,
-  getVideoMaxDurationSeconds,
-  VIDEO_CROP_MIN_SCALE,
-  VIDEO_DEFAULT_FPS,
-  VIDEO_FIT_OPTIONS,
-  VIDEO_FPS_OPTIONS,
-  VIDEO_MAX_FILE_BYTES,
-  VIDEO_MAX_FPS
-} from '@/util/videoLimits';
+import { getVideoMaxDurationSeconds } from '@/util/videoLimits';
 import type { FrameCache, VideoCropState, VideoFitMode } from '@/util/videoFrames';
 import { FRAME_SOURCE_ACCEPT, resolveFrameSourceAdapter } from '@/util/frameSources';
 import type { FrameSourceAdapter, FrameSourceHandle } from '@/util/frameSources';
 import type { VideoShapeSource } from '@/util/drawTool';
-import { TRIM_STEP_SECONDS, useVideoDecodePipeline } from '@/composables/useVideoDecodePipeline';
+import { useVideoDecodePipeline } from '@/composables/useVideoDecodePipeline';
 import { useVideoSourcePreview } from '@/composables/useVideoSourcePreview';
 import { useCropGesture } from '@/composables/useCropGesture';
 
@@ -294,6 +285,11 @@ type RetainedSession = {
   fps: number;
 };
 
+const FIT_OPTIONS: Array<{ label: string; value: VideoFitMode }> = [
+  { label: 'Fill (crop)', value: 'cover' },
+  { label: 'Fit (letterbox)', value: 'contain' },
+  { label: 'Stretch', value: 'stretch' }
+];
 const FPS_CHOICES = VIDEO_FPS_OPTIONS.filter(value => value <= VIDEO_MAX_FPS);
 // Reopening the same small clip stays instant; large caches aren't pinned in memory after close.
 const RETAINED_CACHE_MAX_BYTES = 32 * 1024 * 1024;
@@ -331,7 +327,7 @@ const cropRect = computed(() => {
     return null;
   }
 
-  return getCoverCropRect(handle.value.width, handle.value.height, WORKSPACE_WIDTH, WORKSPACE_HEIGHT, crop.value);
+  return getCoverCropRect(handle.value.width, handle.value.height, DRAW_TOOL_WORKSPACE_WIDTH, DRAW_TOOL_WORKSPACE_HEIGHT, crop.value);
 });
 
 const {

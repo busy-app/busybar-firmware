@@ -122,7 +122,7 @@
 </template>
 
 <script setup lang="ts">
-import { ANIM_FILE_EXTENSION, composeAnimation } from '@/util/seq2anim';
+import { composeAnimation } from '@/util/seq2anim';
 import type { ColorMode } from '@/util/seq2anim';
 import { decodeAnimation, getAnimationDisplayFrameCount } from '@/util/anim2seq';
 import type { DecodedAnimation } from '@/util/anim2seq';
@@ -192,7 +192,7 @@ async function composeAndSaveToStatuses () {
   }
 
   const fileName = `${createStatusTimestamp()}${ANIM_FILE_EXTENSION}`;
-  const file = new File([animationOutput.value], fileName, { type: 'application/octet-stream' });
+  const file = new File([animationOutput.value], fileName, { type: MIME_BINARY });
 
   isSavingToStatuses.value = true;
 
@@ -203,7 +203,7 @@ async function composeAndSaveToStatuses () {
       description: `${fileName} is available in the Draw tool gallery`,
       icon: 'i-bi-checkmark-circle',
       color: 'success',
-      duration: Number(configStore.get('notificationDuration'))
+      duration: Number(configStore.get(CONFIG_NOTIFICATION_DURATION_KEY))
     });
   } catch {
     // request errors are already handled
@@ -227,7 +227,7 @@ async function composeAndUpload () {
         description: 'Check the front display to view it',
         icon: 'i-bi-checkmark-circle',
         color: 'success',
-        duration: Number(configStore.get('notificationDuration'))
+        duration: Number(configStore.get(CONFIG_NOTIFICATION_DURATION_KEY))
       });
     } catch {
       // request errors are already handled
@@ -307,7 +307,7 @@ async function drawAnimation () {
     priority: 50
   } as DisplayDrawParams)
     .catch(async error => {
-      await handleHTTPError(error, 'Display draw command failed', true);
+      await handleHTTPError(error, DISPLAY_DRAW_ERROR_MESSAGE, true);
       throw error;
     });
 }
@@ -333,7 +333,7 @@ function init () {
 
 onMounted(async () => {
   init();
-  window.addEventListener('device-reconnected', init);
+  window.addEventListener(EVENTS_DEVICE_RECONNECTED, init);
 });
-onBeforeUnmount(() => window.removeEventListener('device-reconnected', init));
+onBeforeUnmount(() => window.removeEventListener(EVENTS_DEVICE_RECONNECTED, init));
 </script>

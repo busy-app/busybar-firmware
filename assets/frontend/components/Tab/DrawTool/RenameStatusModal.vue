@@ -26,13 +26,13 @@
     <template #body>
       <UInput
         v-model="nameModel"
-        :maxlength="DRAW_TOOL_STATUS_NAME_MAX_LENGTH"
+        :maxlength="STATUS_NAME_MAX_LENGTH"
         name="status-name"
         aria-label="Status name"
         size="xl"
         variant="soft"
         autofocus
-        :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+        :ui="UI_GLASS_INPUT"
         :disabled="isRenaming"
         @keyup.enter="renameStatus"
       >
@@ -42,7 +42,7 @@
             aria-live="polite"
             role="status"
           >
-            {{ nameModel.length }}/{{ DRAW_TOOL_STATUS_NAME_MAX_LENGTH }}
+            {{ nameModel.length }}/{{ STATUS_NAME_MAX_LENGTH }}
           </span>
         </template>
       </UInput>
@@ -52,6 +52,8 @@
 
 <script setup lang="ts">
 const open = defineModel<boolean>('open', { default: false });
+
+const STATUS_NAME_MAX_LENGTH = 32;
 
 const es = useDrawToolEditorStore();
 const bts = useBusyThemeStore();

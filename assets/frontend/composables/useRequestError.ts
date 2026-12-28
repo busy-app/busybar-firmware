@@ -25,7 +25,7 @@ export async function handleHTTPError (error: any, title: string, shouldCheckFor
     description: parseError(error),
     icon: 'i-bi-alert',
     color: 'error',
-    duration: typeof duration === 'number' ? duration : Number(configStore.get('notificationDuration'))
+    duration: typeof duration === 'number' ? duration : Number(configStore.get(CONFIG_NOTIFICATION_DURATION_KEY))
   });
 }
 
@@ -69,7 +69,7 @@ export function notifyDisplayPriorityConflict () {
     description: 'Another activity is already running on your BUSY Bar. End it to show a custom status.',
     icon: 'i-bi-alert',
     color: 'warning',
-    duration: Number(configStore.get('notificationDuration'))
+    duration: Number(configStore.get(CONFIG_NOTIFICATION_DURATION_KEY))
   });
 }
 

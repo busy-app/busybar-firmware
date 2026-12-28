@@ -15,7 +15,7 @@
       <UButton
         variant="link"
         class="gap-0.5 p-0 font-normal whitespace-nowrap"
-        :href="appConfig.links.homeAssistantDocs"
+        :href="LINKS_HOME_ASSISTANT_DOCS"
         target="_blank"
       >
         <span class="underline">How to connect</span>
@@ -96,7 +96,6 @@ const emit = defineEmits<{
 let nowInterval: ReturnType<typeof setInterval> | null = null;
 
 const accessTokensStore = useAccessTokensStore();
-const appConfig = useAppConfig();
 
 const now = ref(Date.now());
 const tokenToDelete = ref<AccessToken | null>(null);
@@ -141,13 +140,13 @@ onMounted(async () => {
     now.value = Date.now();
   }, 1000);
 
-  window.addEventListener('device-reconnected', init);
+  window.addEventListener(EVENTS_DEVICE_RECONNECTED, init);
 
   await init();
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('device-reconnected', init);
+  window.removeEventListener(EVENTS_DEVICE_RECONNECTED, init);
 
   if (nowInterval) {
     clearInterval(nowInterval);

@@ -29,7 +29,7 @@
             <template v-if="item.id === 2">
               Open Virtual LAN at
               <a
-                :href="appConfig.links.barUsb"
+                :href="LINKS_BAR_USB"
                 target="_blank"
                 class="inline-flex items-center gap-1 font-medium text-primary"
               >
@@ -57,9 +57,8 @@ import apiDisabled2Dark from '@/assets/images/api-disabled-2-dark.png';
 import apiDisabled3Dark from '@/assets/images/api-disabled-3-dark.png';
 
 const colorMode = useColorMode();
-const appConfig = useAppConfig();
 
-const barUsbHost = new URL(appConfig.links.barUsb).host;
+const barUsbHost = new URL(LINKS_BAR_USB).host;
 
 const items = [
   {

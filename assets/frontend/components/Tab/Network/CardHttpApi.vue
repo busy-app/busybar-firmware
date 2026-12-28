@@ -192,7 +192,6 @@ const deviceStore = useDeviceStore();
 const wifiStore = useWifiStore();
 const pms = usePasswordModalStore();
 const runtimeConfig = useRuntimeConfig();
-const appConfig = useAppConfig();
 
 const loading = ref({
   access: false
@@ -208,7 +207,7 @@ const barUrl = computed(() => {
     return runtimeConfig.public.barUrl || window.location.origin;
   }
 
-  return appConfig.links.barUsb;
+  return LINKS_BAR_USB;
 });
 
 watch(() => deviceStore.httpAPIAccess, access => {

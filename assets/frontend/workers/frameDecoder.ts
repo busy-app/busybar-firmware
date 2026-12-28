@@ -1,7 +1,8 @@
 import { decompressFrame, parseGIF } from 'gifuct-js';
 import { decodeAnimation } from '../util/anim2seq';
 import { getVideoFrameCacheSize } from '../util/videoFrames';
-import { VIDEO_SOURCE_MAX_FRAME_PIXELS, VIDEO_SOURCE_MAX_FRAMES } from '../util/videoLimits';
+import { MIME_GIF } from '../constants/mime';
+import { VIDEO_SOURCE_MAX_FRAMES } from '../constants/video';
 
 type GifImageFrame = Parameters<typeof decompressFrame>[0];
 
@@ -20,6 +21,7 @@ type DecodeResponse =
   | { id: number; ok: true; width: number; height: number; fps?: number; frames: DecodedFrameMessage[] }
   | { id: number; ok: false; error: string };
 
+const SOURCE_MAX_FRAME_PIXELS = 4096 * 4096;
 const DEFAULT_FRAME_DURATION_MS = 100;
 const GIF_DISPOSAL_RESTORE_BACKGROUND = 2;
 const GIF_DISPOSAL_RESTORE_PREVIOUS = 3;
@@ -101,8 +103,8 @@ function decodeGif (buffer: ArrayBuffer) {
     throw new Error(`This GIF has ${imageFrames.length} frames. The limit is ${VIDEO_SOURCE_MAX_FRAMES}.`);
   }
 
-  const isOversized = width * height > VIDEO_SOURCE_MAX_FRAME_PIXELS
-    || imageFrames.some(({ image: { descriptor } }) => descriptor.width * descriptor.height > VIDEO_SOURCE_MAX_FRAME_PIXELS);
+  const isOversized = width * height > SOURCE_MAX_FRAME_PIXELS
+    || imageFrames.some(({ image: { descriptor } }) => descriptor.width * descriptor.height > SOURCE_MAX_FRAME_PIXELS);
 
   if (isOversized) {
     throw new Error('This GIF is too large to decode. Scale it down and try again.');
@@ -161,7 +163,7 @@ function decodeGif (buffer: ArrayBuffer) {
 }
 
 async function decodeImage (buffer: ArrayBuffer, mime: string) {
-  if (mime !== 'image/gif') {
+  if (mime !== MIME_GIF) {
     throw new Error('Unsupported image. Use a GIF or a video instead.');
   }
 

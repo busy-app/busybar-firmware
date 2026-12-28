@@ -1,9 +1,9 @@
 import { applyPalette, GIFEncoder, quantize } from 'gifenc';
 import type { DecodedAnimation } from '@/util/anim2seq';
 
-export const GIF_MAX_COLORS = 256;
+const GIF_MAX_COLORS = 256;
 // Viewers blur a 72x16 GIF when enlarging it, so we upscale with nearest neighbour ourselves.
-export const GIF_PIXEL_SIZE = 8;
+const GIF_PIXEL_SIZE = 8;
 
 function upscaleIndices (indexed: Uint8Array, width: number, height: number, scale: number): Uint8Array {
   if (scale <= 1) {
@@ -80,5 +80,5 @@ export function encodeAnimationToGif (animation: DecodedAnimation, scale = GIF_P
 
   encoder.finish();
 
-  return new Blob([new Uint8Array(encoder.bytes())], { type: 'image/gif' });
+  return new Blob([new Uint8Array(encoder.bytes())], { type: MIME_GIF });
 }

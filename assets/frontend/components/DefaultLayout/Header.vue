@@ -142,7 +142,7 @@
             name="new-name"
             size="xl"
             variant="soft"
-            :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+            :ui="UI_GLASS_INPUT"
             :disabled="loading.rename"
             @keyup.enter="updateDeviceName"
           >
@@ -384,9 +384,9 @@ const urlHost = computed(() => window.location.host);
 
 onMounted(async () => {
   await init();
-  window.addEventListener('device-reconnected', init);
+  window.addEventListener(EVENTS_DEVICE_RECONNECTED, init);
 });
 onBeforeUnmount(() => {
-  window.removeEventListener('device-reconnected', init);
+  window.removeEventListener(EVENTS_DEVICE_RECONNECTED, init);
 });
 </script>

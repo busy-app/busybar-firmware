@@ -1,8 +1,7 @@
 import Konva from 'konva';
 import { defineStore } from 'pinia';
-import { cloneShape, createStatusApiName, DEFAULT_STATUS_NAME } from '@/util/drawTool';
+import { cloneShape, createStatusApiName } from '@/util/drawTool';
 import { getResampledFrameCount, resampleFrameSequence } from '@/util/videoFrames';
-import { VIDEO_DEFAULT_FPS, VIDEO_MAX_FRAMES } from '@/util/videoLimits';
 
 type OverlayControlPosition = {
   x: number;
@@ -34,6 +33,12 @@ interface HistorySnapshot extends EditorSnapshot {
   selectedShapeId: string | null;
 }
 
+const HISTORY_LIMIT = 10;
+const DEFAULT_BACKGROUND_COLOR = '#00000000';
+const DEFAULT_TEXT_COLOR = '#ffffff';
+const DEFAULT_TEXT_FONT_ID = 'busy_regular_7px';
+const DEFAULT_STATUS_NAME = 'New status';
+
 let hasRegisteredDrawToolBeforeUnloadListener = false;
 
 export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
@@ -42,8 +47,8 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
 
   const stageContainerRef = ref<HTMLDivElement | null>(null);
   const textEditorRef = ref<HTMLTextAreaElement | null>(null);
-  const stageWidth = ref(MIN_STAGE_WIDTH);
-  const stageMetrics = ref<DrawToolStageMetrics>(getStageMetrics(MIN_STAGE_WIDTH));
+  const stageWidth = ref(DRAW_TOOL_MIN_STAGE_WIDTH);
+  const stageMetrics = ref<DrawToolStageMetrics>(getStageMetrics(DRAW_TOOL_MIN_STAGE_WIDTH));
 
   const stageRef = ref<KonvaRef<Konva.Stage> | null>(null);
   const displayLayerRef = ref<KonvaRef<Konva.Layer> | null>(null);
@@ -59,11 +64,11 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
   const selectionHandlePosition = ref<OverlayControlPosition | null>(null);
   const activeSelectionHandleDrag = ref<SelectionHandleDragState | null>(null);
   const backgroundColor = ref(DEFAULT_BACKGROUND_COLOR);
-  const borderColor = ref(DEFAULT_BORDER_COLOR);
-  const borderGapSize = ref(DEFAULT_BORDER_GAP_SIZE);
-  const borderDashSize = ref(DEFAULT_BORDER_DASH_SIZE);
-  const borderGapOffset = ref(DEFAULT_BORDER_GAP_OFFSET);
-  const textDraftValue = ref(DEFAULT_TEXT_VALUE);
+  const borderColor = ref(DRAW_TOOL_DEFAULT_BORDER_COLOR);
+  const borderGapSize = ref(DRAW_TOOL_DEFAULT_BORDER_GAP_SIZE);
+  const borderDashSize = ref(DRAW_TOOL_DEFAULT_BORDER_DASH_SIZE);
+  const borderGapOffset = ref(DRAW_TOOL_DEFAULT_BORDER_GAP_OFFSET);
+  const textDraftValue = ref(DRAW_TOOL_DEFAULT_TEXT_VALUE);
   const textDraftColor = ref(DEFAULT_TEXT_COLOR);
   const textDraftFontId = ref(DEFAULT_TEXT_FONT_ID);
   const showImageUploadModal = ref(false);
@@ -86,10 +91,10 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
     return {
       shapes: [],
       backgroundColor: DEFAULT_BACKGROUND_COLOR,
-      borderColor: DEFAULT_BORDER_COLOR,
-      borderGapSize: DEFAULT_BORDER_GAP_SIZE,
-      borderDashSize: DEFAULT_BORDER_DASH_SIZE,
-      borderGapOffset: DEFAULT_BORDER_GAP_OFFSET
+      borderColor: DRAW_TOOL_DEFAULT_BORDER_COLOR,
+      borderGapSize: DRAW_TOOL_DEFAULT_BORDER_GAP_SIZE,
+      borderDashSize: DRAW_TOOL_DEFAULT_BORDER_DASH_SIZE,
+      borderGapOffset: DRAW_TOOL_DEFAULT_BORDER_GAP_OFFSET
     };
   }
 
@@ -123,7 +128,7 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
   }
 
   function measureStage () {
-    stageWidth.value = stageContainerRef.value?.clientWidth || MIN_STAGE_WIDTH;
+    stageWidth.value = stageContainerRef.value?.clientWidth || DRAW_TOOL_MIN_STAGE_WIDTH;
   }
 
   function getSelectedShapeState (): EditorShape | null {
@@ -298,24 +303,24 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
   }
 
   function clearBorderColor () {
-    const isDefaultBorderState = borderColor.value === DEFAULT_BORDER_COLOR
-      && borderGapSize.value === DEFAULT_BORDER_GAP_SIZE
-      && borderDashSize.value === DEFAULT_BORDER_DASH_SIZE
-      && borderGapOffset.value === DEFAULT_BORDER_GAP_OFFSET;
+    const isDefaultBorderState = borderColor.value === DRAW_TOOL_DEFAULT_BORDER_COLOR
+      && borderGapSize.value === DRAW_TOOL_DEFAULT_BORDER_GAP_SIZE
+      && borderDashSize.value === DRAW_TOOL_DEFAULT_BORDER_DASH_SIZE
+      && borderGapOffset.value === DRAW_TOOL_DEFAULT_BORDER_GAP_OFFSET;
 
     if (isDefaultBorderState) {
       return;
     }
 
-    borderColor.value = DEFAULT_BORDER_COLOR;
-    borderGapSize.value = DEFAULT_BORDER_GAP_SIZE;
-    borderDashSize.value = DEFAULT_BORDER_DASH_SIZE;
-    borderGapOffset.value = DEFAULT_BORDER_GAP_OFFSET;
+    borderColor.value = DRAW_TOOL_DEFAULT_BORDER_COLOR;
+    borderGapSize.value = DRAW_TOOL_DEFAULT_BORDER_GAP_SIZE;
+    borderDashSize.value = DRAW_TOOL_DEFAULT_BORDER_DASH_SIZE;
+    borderGapOffset.value = DRAW_TOOL_DEFAULT_BORDER_GAP_OFFSET;
     pushHistorySnapshot();
   }
 
   function handleBorderColorChange (value?: string) {
-    borderColor.value = value || DEFAULT_BORDER_COLOR;
+    borderColor.value = value || DRAW_TOOL_DEFAULT_BORDER_COLOR;
     pushHistorySnapshot();
   }
 
@@ -346,7 +351,7 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
     while (low < high) {
       const middle = Math.ceil((low + high) / 2);
       const leadingText = characters.slice(0, Math.max(0, middle - 1)).join('');
-      const { width } = measureTextShapeDimensions(leadingText, fontId, TEXT_FONT_OPTIONS);
+      const { width } = measureTextShapeDimensions(leadingText, fontId, DRAW_TOOL_TEXT_FONT_OPTIONS);
 
       if (width < availableWidth) {
         low = middle;
@@ -359,7 +364,7 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
   }
 
   function clampTextValueToSelectedTextWorkspace (value: string, selectedTextShape: TextShape) {
-    const availableWidth = WORKSPACE_WIDTH - selectedTextShape.x;
+    const availableWidth = DRAW_TOOL_WORKSPACE_WIDTH - selectedTextShape.x;
     return fitTextValueToWorkspaceWidth(value, selectedTextShape.fontId, availableWidth);
   }
 
@@ -372,7 +377,7 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
       return;
     }
 
-    const dimensions = measureTextShapeDimensions(nextValue, selectedTextShape.fontId, TEXT_FONT_OPTIONS);
+    const dimensions = measureTextShapeDimensions(nextValue, selectedTextShape.fontId, DRAW_TOOL_TEXT_FONT_OPTIONS);
 
     updateShape(selectedTextShape.id, shape => ({
       ...(shape as TextShape),
@@ -434,7 +439,7 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
       return;
     }
 
-    const dimensions = measureTextShapeDimensions(selectedTextShape.text, nextFontId, TEXT_FONT_OPTIONS);
+    const dimensions = measureTextShapeDimensions(selectedTextShape.text, nextFontId, DRAW_TOOL_TEXT_FONT_OPTIONS);
 
     updateShape(selectedTextShape.id, shape => ({
       ...(shape as TextShape),
@@ -745,7 +750,7 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
 
       const currentPointerAngle = getRotationHandleAngle(event.clientX, event.clientY, dragState.centerX, dragState.centerY);
       const rotationDelta = (currentPointerAngle - dragState.startPointerAngle) * (180 / Math.PI);
-      const nextRotation = snapRotationValue(dragState.startShape.rotation + rotationDelta, ROTATION_SNAP_STEP);
+      const nextRotation = snapRotationValue(dragState.startShape.rotation + rotationDelta, DRAW_TOOL_ROTATION_SNAP_STEP);
       const nextPosition = getShapePositionForRotation(dragState.startShape, nextRotation);
 
       selectedNode.position(nextPosition);
@@ -810,7 +815,7 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
   }
 
   function addText (text: string, fill: string, fontId: string) {
-    const dimensions = measureTextShapeDimensions(text, fontId, TEXT_FONT_OPTIONS);
+    const dimensions = measureTextShapeDimensions(text, fontId, DRAW_TOOL_TEXT_FONT_OPTIONS);
     const textShape: TextShape = {
       id: createShapeId(),
       type: 'text',
@@ -823,7 +828,7 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
       ...dimensions
     };
 
-    textDraftValue.value = DEFAULT_TEXT_VALUE;
+    textDraftValue.value = DRAW_TOOL_DEFAULT_TEXT_VALUE;
     textDraftColor.value = fill;
     textDraftFontId.value = fontId;
     shapes.value.push(textShape);
@@ -836,7 +841,7 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
     fileName: string,
     options: { pixelArt?: boolean } = {}
   ) {
-    const height = WORKSPACE_HEIGHT;
+    const height = DRAW_TOOL_WORKSPACE_HEIGHT;
     const pixelArt = options.pixelArt ?? isPixelArtImageSource(image);
     const nextHeight = pixelArt ? image.height : height;
     const nextWidth = pixelArt ? image.width : Math.max(1, Math.round((image.width / image.height) * nextHeight));
@@ -1029,10 +1034,10 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
     shapes.value = [];
     selectedShapeId.value = null;
     backgroundColor.value = DEFAULT_BACKGROUND_COLOR;
-    borderColor.value = DEFAULT_BORDER_COLOR;
-    borderGapSize.value = DEFAULT_BORDER_GAP_SIZE;
-    borderDashSize.value = DEFAULT_BORDER_DASH_SIZE;
-    borderGapOffset.value = DEFAULT_BORDER_GAP_OFFSET;
+    borderColor.value = DRAW_TOOL_DEFAULT_BORDER_COLOR;
+    borderGapSize.value = DRAW_TOOL_DEFAULT_BORDER_GAP_SIZE;
+    borderDashSize.value = DRAW_TOOL_DEFAULT_BORDER_DASH_SIZE;
+    borderGapOffset.value = DRAW_TOOL_DEFAULT_BORDER_GAP_OFFSET;
     pushHistorySnapshot();
   }
 
@@ -1046,11 +1051,11 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
     selectionHandlePosition.value = null;
     activeSelectionHandleDrag.value = null;
     backgroundColor.value = DEFAULT_BACKGROUND_COLOR;
-    borderColor.value = DEFAULT_BORDER_COLOR;
-    borderGapSize.value = DEFAULT_BORDER_GAP_SIZE;
-    borderDashSize.value = DEFAULT_BORDER_DASH_SIZE;
-    borderGapOffset.value = DEFAULT_BORDER_GAP_OFFSET;
-    textDraftValue.value = DEFAULT_TEXT_VALUE;
+    borderColor.value = DRAW_TOOL_DEFAULT_BORDER_COLOR;
+    borderGapSize.value = DRAW_TOOL_DEFAULT_BORDER_GAP_SIZE;
+    borderDashSize.value = DRAW_TOOL_DEFAULT_BORDER_DASH_SIZE;
+    borderGapOffset.value = DRAW_TOOL_DEFAULT_BORDER_GAP_OFFSET;
+    textDraftValue.value = DRAW_TOOL_DEFAULT_TEXT_VALUE;
     showImageUploadModal.value = false;
     imageUploadFile.value = null;
     showVideoUploadModal.value = false;
@@ -1103,7 +1108,7 @@ export const useDrawToolEditorStore = defineStore('drawToolEditor', () => {
       return;
     }
 
-    const nextRotation = snapRotationValue(currentShape.rotation + rotationDelta, ROTATION_SNAP_STEP);
+    const nextRotation = snapRotationValue(currentShape.rotation + rotationDelta, DRAW_TOOL_ROTATION_SNAP_STEP);
     const nextPosition = getShapePositionForRotation(currentShape, nextRotation);
 
     selectedNode.position(nextPosition);

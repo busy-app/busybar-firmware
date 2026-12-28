@@ -264,7 +264,7 @@
             size="xl"
             placeholder="Enter SSID"
             variant="subtle"
-            :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+            :ui="UI_GLASS_INPUT"
             @keyup.enter="connectToNetworkIfValid"
           />
         </UFormField>
@@ -287,7 +287,7 @@
             ]"
             size="xl"
             variant="soft"
-            :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+            :ui="UI_GLASS_INPUT"
             class="w-full"
           />
         </UFormField>
@@ -302,7 +302,7 @@
           autocomplete="off"
           size="xl"
           variant="soft"
-          :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+          :ui="UI_GLASS_INPUT"
           :type="showPassword ? 'text' : 'password'"
           :placeholder="connectToExistingNetwork ? 'Password' : ''"
           @keyup.enter="connectToNetworkIfValid"
@@ -350,7 +350,7 @@
                 :items="['dhcp', 'static']"
                 size="xl"
                 variant="soft"
-                :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+                :ui="UI_GLASS_INPUT"
                 class="w-full"
               />
             </UFormField>
@@ -363,7 +363,7 @@
                   placeholder="___.___.___.___"
                   size="xl"
                   variant="soft"
-                  :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+                  :ui="UI_GLASS_INPUT"
                   @keyup.enter="connectToNetworkIfValid"
                 />
               </UFormField>
@@ -375,7 +375,7 @@
                   placeholder="___.___.___.___"
                   size="xl"
                   variant="soft"
-                  :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+                  :ui="UI_GLASS_INPUT"
                   @keyup.enter="connectToNetworkIfValid"
                 />
               </UFormField>
@@ -387,7 +387,7 @@
                   placeholder="___.___.___.___"
                   size="xl"
                   variant="soft"
-                  :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+                  :ui="UI_GLASS_INPUT"
                   @keyup.enter="connectToNetworkIfValid"
                 />
               </UFormField>
@@ -670,11 +670,11 @@ async function init () {
 
 onMounted(async () => {
   await init();
-  window.addEventListener('device-reconnected', init);
+  window.addEventListener(EVENTS_DEVICE_RECONNECTED, init);
 
   if (reconnecting.value) {
     setReconnectTimeout();
   }
 });
-onBeforeUnmount(() => window.removeEventListener('device-reconnected', init));
+onBeforeUnmount(() => window.removeEventListener(EVENTS_DEVICE_RECONNECTED, init));
 </script>

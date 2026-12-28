@@ -165,9 +165,9 @@ export const useStateStreamStore = defineStore('stateStream', () => {
 
     if (previousState !== nextWifiState.state) {
       if (nextWifiState.state === 'connected') {
-        window.dispatchEvent(new Event('wifi-reconnected'));
+        window.dispatchEvent(new Event(EVENTS_WIFI_RECONNECTED));
       } else if (previousState === 'connected') {
-        window.dispatchEvent(new Event('wifi-disconnected'));
+        window.dispatchEvent(new Event(EVENTS_WIFI_DISCONNECTED));
       }
     }
   }

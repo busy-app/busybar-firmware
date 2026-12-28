@@ -3,15 +3,15 @@
     data-id="page-index"
     class="flex w-full flex-col gap-4"
   >
-    <TabNetwork v-if="tabStore.currentTab === 'network'" />
-    <TabFirmware v-if="tabStore.currentTab === 'firmware'" />
-    <TabSettings v-if="tabStore.currentTab === 'settings'" />
-    <TabDrawTool v-if="tabStore.currentTab === 'draw-tool'" />
-    <TabApps v-if="tabStore.currentTab === 'apps'" />
+    <TabNetwork v-if="tabStore.currentTab === TABS_IDS.Network" />
+    <TabFirmware v-if="tabStore.currentTab === TABS_IDS.Firmware" />
+    <TabSettings v-if="tabStore.currentTab === TABS_IDS.Settings" />
+    <TabDrawTool v-if="tabStore.currentTab === TABS_IDS.DrawTool" />
+    <TabApps v-if="tabStore.currentTab === TABS_IDS.Apps" />
 
     <template v-if="tabStore.showHiddenTabs">
-      <TabFiles v-if="tabStore.currentTab === 'files'" />
-      <TabAnimations v-if="tabStore.currentTab === 'animations'" />
+      <TabFiles v-if="tabStore.currentTab === TABS_IDS.Files" />
+      <TabAnimations v-if="tabStore.currentTab === TABS_IDS.Animations" />
     </template>
   </div>
 </template>

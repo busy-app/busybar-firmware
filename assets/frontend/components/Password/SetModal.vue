@@ -32,14 +32,14 @@
         >
           <UInput
             v-model="pms.passwordModel.new"
-            v-maska="'##########'"
+            v-maska="getPasswordMask()"
             name="new-password"
             autocomplete="new-password"
-            :passwordrules="PASSWORD_RULES_ATTR"
+            :passwordrules="getPasswordRules()"
             inputmode="numeric"
             size="xl"
             variant="soft"
-            :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+            :ui="UI_GLASS_INPUT"
             :type="pms.passwordModel.showNew ? 'text' : 'password'"
             placeholder="From 4 to 10 digits"
           >

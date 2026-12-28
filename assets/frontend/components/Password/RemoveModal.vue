@@ -30,13 +30,13 @@
         >
           <UInput
             v-model="pms.passwordModel.current"
-            v-maska="'##########'"
+            v-maska="getPasswordMask()"
             name="current-password"
             autocomplete="current-password"
             inputmode="numeric"
             size="xl"
             variant="soft"
-            :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+            :ui="UI_GLASS_INPUT"
             :type="pms.passwordModel.showCurrent ? 'text' : 'password'"
             placeholder="Enter password"
             @update:model-value="pms.passwordModel.currentWrong = false"

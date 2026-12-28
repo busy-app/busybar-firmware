@@ -86,7 +86,7 @@
           <UButton
             variant="link"
             class="shrink-0 gap-1 p-0 whitespace-nowrap"
-            :href="appConfig.links.homeAssistantDocs"
+            :href="LINKS_HOME_ASSISTANT_DOCS"
             target="_blank"
           >
             <span class="underline">How to connect</span>
@@ -212,7 +212,6 @@ let rebootTimeout: ReturnType<typeof setTimeout> | null = null;
 const matterStore = useMatterStore();
 const accessTokensStore = useAccessTokensStore();
 const colorMode = useColorMode();
-const appConfig = useAppConfig();
 
 const matterQrCanvasRef = useTemplateRef<HTMLCanvasElement>('matterQrCanvasRef');
 const showMatterDeleteModal = ref(false);
@@ -293,11 +292,11 @@ watch(
 onMounted(async () => {
   await init();
   renderMatterQrCode();
-  window.addEventListener('device-reconnected', init);
+  window.addEventListener(EVENTS_DEVICE_RECONNECTED, init);
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('device-reconnected', init);
+  window.removeEventListener(EVENTS_DEVICE_RECONNECTED, init);
   clearRebootTimeout();
 });
 </script>

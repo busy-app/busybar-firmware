@@ -9,21 +9,17 @@
     <template #actions>
       <UButton
         data-id="apps-section-catalog-open-button"
-        :to="appConfig.links.appsCatalog"
+        :to="LINKS_APPS_CATALOG"
         target="_blank"
         label="Open catalog"
         trailing-icon="i-ri-arrow-right-up-line"
         color="neutral"
         class="w-fit min-w-20 justify-center"
         :ui="{
-          base: 'px-4 py-2.5 gap-1.5',
+          base: UI_LARGE_BUTTON_CLASS,
           trailingIcon: 'size-5'
         }"
       />
     </template>
   </SectionCard>
 </template>
-
-<script setup lang="ts">
-const appConfig = useAppConfig();
-</script>

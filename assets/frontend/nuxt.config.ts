@@ -9,7 +9,7 @@ export default defineNuxtConfig({
   modules: ['@nuxt/ui', '@nuxt/eslint', '@pinia/nuxt', 'pinia-plugin-persistedstate/nuxt', '@nuxtjs/mdc'],
   ssr: false,
   imports: {
-    dirs: ['./util']
+    dirs: ['./util', './constants']
   },
   devtools: {
     enabled: true,

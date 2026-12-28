@@ -88,7 +88,7 @@
               <ULink
                 data-id="modal-uploader-app-error-docs-link"
                 class="text-primary underline"
-                :to="appConfig.links.appsTroubleshootingDocs"
+                :to="TROUBLESHOOTING_DOCS_LINK"
                 target="_blank"
               >BUSY Bar Docs</ULink>
             </li>
@@ -248,6 +248,8 @@ const emit = defineEmits<{
 
 const open = defineModel<boolean>('open', { default: false });
 
+const TROUBLESHOOTING_DOCS_LINK = 'https://go.busy.app/docs-apps-troubleshooting';
+
 const STEP_REBUILD = 'Rebuild the app — the app file may be corrupted or incomplete';
 const STEP_MANIFEST = 'Check manifest.json — it must include id, name, version, and api_version';
 const STEP_API_VERSION = 'Check the API version — the app must use a supported version';
@@ -285,7 +287,6 @@ let uploadController: AbortController | null = null;
 
 const toast = useToast();
 const appsStore = useAppsStore();
-const appConfig = useAppConfig();
 
 const file = ref<File | null>(null);
 

@@ -65,7 +65,7 @@ const ACTION_ERROR: Record<AppAction, string> = {
   restart: 'Couldn\'t restart the app'
 };
 
-const BUTTON_UI = { base: 'px-4 py-2.5 gap-1.5' };
+const BUTTON_UI = { base: UI_LARGE_BUTTON_CLASS };
 
 const props = defineProps<{
   appId: string;

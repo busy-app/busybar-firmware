@@ -13,7 +13,7 @@
         variant="outline"
         class="w-fit"
         :ui="{
-          base: 'px-4 py-2.5 gap-1.5'
+          base: UI_LARGE_BUTTON_CLASS
         }"
         @click="emit('add')"
       />
