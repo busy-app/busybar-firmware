@@ -44,7 +44,12 @@ static jerry_value_t form_data_set_blob(
 
     char* filename = NULL;
     if(!jerry_value_is_undefined(arg_filename)) {
-        filename = js_value_to_c_string(arg_filename);
+        jerry_value_t filename_str = jerry_value_to_string(arg_filename);
+        if(jerry_value_is_exception(filename_str)) {
+            return filename_str;
+        }
+        filename = js_string_to_c_string(filename_str);
+        jerry_value_free(filename_str);
     }
 
     jerry_value_t result = jerry_undefined();

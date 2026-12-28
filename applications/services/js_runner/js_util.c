@@ -348,6 +348,13 @@ jerry_value_t js_iterate(jerry_value_t iterable, JsIterateCallback callback, voi
                         if(jerry_value_is_exception(callback_result)) {
                             result = callback_result;
                             is_done = true;
+                            jerry_value_t return_method = jerry_object_get_sz(iter, "return");
+                            if(jerry_value_is_function(return_method)) {
+                                jerry_value_t return_result =
+                                    jerry_call(return_method, iter, NULL, 0);
+                                jerry_value_free(return_result);
+                            }
+                            jerry_value_free(return_method);
                         } else {
                             jerry_value_free(callback_result);
                         }
