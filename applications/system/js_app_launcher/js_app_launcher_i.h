@@ -33,6 +33,7 @@
 typedef enum {
     JsAppLauncherShowStatusNone,
     JsAppLauncherShowStatusLoadFailed,
+    JsAppLauncherShowStatusLoadFailedRepl,
     JsAppLauncherShowStatusApiVersionMismatch,
     JsAppLauncherShowStatusSettingsSchemaMissing,
     JsAppLauncherShowStatusSettingsSchemaInvalid,
