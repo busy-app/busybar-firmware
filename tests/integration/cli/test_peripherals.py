@@ -39,7 +39,7 @@ class TestCLIPeripheralCommands:
         # a bare `audio` prints nothing at all; usage only comes with a bad subcommand
         response = persistent_cli_connection.execute_command("audio bogus")
         assert "Invalid command bogus" in response, response
-        assert "audio start <path>" in response and "audio stop" in response, response
+        assert "audio play <path>" in response and "audio stop" in response, response
 
     @allure.title("CLI. Command Display.")
     @pytest.mark.story_commands_check
@@ -49,19 +49,19 @@ class TestCLIPeripheralCommands:
         assert "Usage: display <action>" in response, response
         assert "show <front|back>" in response and "brightness" in response, response
 
-    @allure.title("CLI. Command audio start (missing file).")
+    @allure.title("CLI. Command audio play (missing file).")
     @pytest.mark.regression
     def test_audio_start_missing_file(self, persistent_cli_connection):
-        response = persistent_cli_connection.execute_command("audio start /ext/nope.wav")
+        response = persistent_cli_connection.execute_command("audio play /ext/nope.wav")
         assert "File /ext/nope.wav does not exist" in response, response
 
-    @allure.title("CLI. Command audio start (real sound file).")
+    @allure.title("CLI. Command audio play (real sound file).")
     @pytest.mark.regression
     def test_audio_start_real_file(self, persistent_cli_connection):
         # playback is fire-and-forget (the command returns at once); that the sound
         # is actually audible is checked separately, out of this suite
         response = persistent_cli_connection.execute_command(
-            f"audio start {SOUND_FILE}", timeout=15, slow_command=True
+            f"audio play {SOUND_FILE}", timeout=15, slow_command=True
         )
         assert "does not exist" not in response, response
         assert "Failed to play" not in response, response

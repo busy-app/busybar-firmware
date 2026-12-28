@@ -12,6 +12,7 @@ static const AboutLibInfo about_libs_info[] = {
      .license = "Apache 2.0 or GPLv2+",
      .url = "https://www.trustedfirmware.org/projects/mbed-tls/"},
     {.name = "MicroTar", .license = "MIT", .url = "https://github.com/amachronic/microtar"},
+    {.name = "minimp3", .license = "CC0", .url = "https://github.com/lieff/minimp3"},
     {.name = "M*LIB", .license = "MIT", .url = "https://github.com/P-p-H-d/mlib"},
     {.name = "Mongoose", .license = "GPLv2+", .url = "https://mongoose.ws/"},
     {.name = "Nanopb", .license = "ZLib", .url = "https://jpa.kapsi.fi/nanopb/"},
