@@ -1,13 +1,6 @@
 import type { AnimationElement, DisplayElement, ImageElement, StorageListElement } from '@busy-app/busy-lib';
 import { defineStore } from 'pinia';
-import {
-  DRAW_TOOL_DISPLAY_APPLICATION_NAME,
-  DRAW_TOOL_DISPLAY_PRIORITY,
-  DRAW_TOOL_SAVE_DIR,
-  DRAW_TOOL_TEMP_ANIMATION_FILE_NAME,
-  DRAW_TOOL_TEMP_FILE_NAME,
-  getStatusFileKind
-} from '@/util/drawTool';
+import { getDrawToolSaveDir, getStatusFileKind } from '@/util/drawTool';
 import type { DrawToolStatusKind } from '@/util/drawTool';
 import { decodeAnimation } from '@/util/anim2seq';
 import type { DecodedAnimation } from '@/util/anim2seq';
@@ -29,6 +22,7 @@ type DrawToolStatusGalleryFile = DrawToolStatusDirectoryFile & DrawToolStatusPre
   path: string;
 };
 
+const SAVE_DIR = getDrawToolSaveDir();
 const TEMP_FILE_NAMES = new Set([DRAW_TOOL_TEMP_FILE_NAME, DRAW_TOOL_TEMP_ANIMATION_FILE_NAME]);
 
 function getStatusFileSize (file: StorageListElement): number {
@@ -40,7 +34,7 @@ function getStatusFileSize (file: StorageListElement): number {
 }
 
 function createStatusFilePath (fileName: string) {
-  return `${DRAW_TOOL_SAVE_DIR}/${fileName}`;
+  return `${SAVE_DIR}/${fileName}`;
 }
 
 function hasLoadedPreview (file: DrawToolStatusPreview) {
@@ -97,7 +91,7 @@ export const useDrawToolStore = defineStore('drawTool', () => {
   async function readStatusFile (path: string) {
     const deviceStore = useDeviceStore();
     const file = await deviceStore.busyBar.StorageRead({ path }, { timeout: 0 });
-    const mimeType = getStatusFileKind(path) === 'animation' ? 'application/octet-stream' : 'image/png';
+    const mimeType = getStatusFileKind(path) === 'animation' ? MIME_BINARY : MIME_PNG;
 
     return file instanceof Blob ? file : new Blob([file], { type: mimeType });
   }
@@ -187,14 +181,14 @@ export const useDrawToolStore = defineStore('drawTool', () => {
   }
 
   async function listStatusDirectory () {
-    return listStorageDirectory(DRAW_TOOL_SAVE_DIR);
+    return listStorageDirectory(SAVE_DIR);
   }
 
   async function ensureStatusDirectoryExists () {
     const deviceStore = useDeviceStore();
 
     try {
-      await deviceStore.busyBar.StorageMkdir({ path: DRAW_TOOL_SAVE_DIR });
+      await deviceStore.busyBar.StorageMkdir({ path: SAVE_DIR });
     } catch {
       // Ignore mkdir failure and rely on the follow-up list call.
     }
@@ -215,7 +209,7 @@ export const useDrawToolStore = defineStore('drawTool', () => {
       await syncStatusDirectory(directoryFiles);
     } catch (error) {
       if (!options?.silent) {
-        await handleHTTPError(error, `Couldn't load ${DRAW_TOOL_SAVE_DIR}`, false, 10000);
+        await handleHTTPError(error, `Couldn't load ${SAVE_DIR}`, false, 10000);
       }
     }
   }
@@ -358,7 +352,7 @@ export const useDrawToolStore = defineStore('drawTool', () => {
         if (isDisplayPriorityConflict(error)) {
           notifyDisplayPriorityConflict();
         } else {
-          await handleHTTPError(error, 'Display draw command failed', true);
+          await handleHTTPError(error, DISPLAY_DRAW_ERROR_MESSAGE, true);
         }
 
         throw error;

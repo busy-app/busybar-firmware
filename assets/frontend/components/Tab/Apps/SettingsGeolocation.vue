@@ -263,8 +263,8 @@ function emptyLabel (term: string | undefined) {
     return 'Searching…';
   }
 
-  return (term ?? '').trim().length < MIN_QUERY_LENGTH
-    ? `Type at least ${MIN_QUERY_LENGTH} characters`
+  return (term ?? '').trim().length < GEOCODING_MIN_QUERY_LENGTH
+    ? `Type at least ${GEOCODING_MIN_QUERY_LENGTH} characters`
     : 'No cities found';
 }
 
@@ -273,7 +273,7 @@ async function findCities (query: string) {
 
   const trimmed = query.trim();
 
-  if (trimmed.length < MIN_QUERY_LENGTH) {
+  if (trimmed.length < GEOCODING_MIN_QUERY_LENGTH) {
     suggestions.value = [];
     searching.value = false;
     return;
@@ -297,7 +297,7 @@ async function findCities (query: string) {
 
 watch(searchTerm, query => {
   clearTimeout(searchTimeout);
-  searching.value = query.trim().length >= MIN_QUERY_LENGTH;
+  searching.value = query.trim().length >= GEOCODING_MIN_QUERY_LENGTH;
   searchTimeout = setTimeout(() => findCities(query), SEARCH_DEBOUNCE_MS);
 });
 

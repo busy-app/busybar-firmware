@@ -263,8 +263,7 @@
             autocomplete="off"
             size="xl"
             placeholder="Enter SSID"
-            variant="subtle"
-            :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+            variant="glass"
             @keyup.enter="connectToNetworkIfValid"
           />
         </UFormField>
@@ -286,8 +285,7 @@
               'WPA3 Transition Enterprise'
             ]"
             size="xl"
-            variant="soft"
-            :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+            variant="glass"
             class="w-full"
           />
         </UFormField>
@@ -301,8 +299,7 @@
           name="wifi-password"
           autocomplete="off"
           size="xl"
-          variant="soft"
-          :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+          variant="glass"
           :type="showPassword ? 'text' : 'password'"
           :placeholder="connectToExistingNetwork ? 'Password' : ''"
           @keyup.enter="connectToNetworkIfValid"
@@ -349,8 +346,7 @@
                 name="ip-method"
                 :items="['dhcp', 'static']"
                 size="xl"
-                variant="soft"
-                :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+                variant="glass"
                 class="w-full"
               />
             </UFormField>
@@ -362,8 +358,7 @@
                   name="ip-address"
                   placeholder="___.___.___.___"
                   size="xl"
-                  variant="soft"
-                  :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+                  variant="glass"
                   @keyup.enter="connectToNetworkIfValid"
                 />
               </UFormField>
@@ -374,8 +369,7 @@
                   name="subnet-mask"
                   placeholder="___.___.___.___"
                   size="xl"
-                  variant="soft"
-                  :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+                  variant="glass"
                   @keyup.enter="connectToNetworkIfValid"
                 />
               </UFormField>
@@ -386,8 +380,7 @@
                   name="gateway"
                   placeholder="___.___.___.___"
                   size="xl"
-                  variant="soft"
-                  :ui="{ base: 'ring-1 ring-glass bg-accented/50' }"
+                  variant="glass"
                   @keyup.enter="connectToNetworkIfValid"
                 />
               </UFormField>
@@ -670,11 +663,11 @@ async function init () {
 
 onMounted(async () => {
   await init();
-  window.addEventListener('device-reconnected', init);
+  window.addEventListener(EVENTS_DEVICE_RECONNECTED, init);
 
   if (reconnecting.value) {
     setReconnectTimeout();
   }
 });
-onBeforeUnmount(() => window.removeEventListener('device-reconnected', init));
+onBeforeUnmount(() => window.removeEventListener(EVENTS_DEVICE_RECONNECTED, init));
 </script>

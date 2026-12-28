@@ -6,8 +6,6 @@ const MAX_QUERY_LENGTH = 100;
 const DISPLAY_LANGUAGE = 'en';
 const COORDINATE_TOLERANCE = 0.001;
 
-export const MIN_QUERY_LENGTH = 2;
-
 const QUERY_LANGUAGES: [script: RegExp, language: string][] = [
   [/[ҐґЄєІіЇї]/, 'uk'],
   [/\p{Script=Cyrillic}/u, 'ru'],
@@ -108,7 +106,7 @@ function zoneOffset (timezone?: string) {
 }
 
 export async function resolveByTimezone (zone: TimezoneInfo, signal?: AbortSignal) {
-  if (zone.name.length < MIN_QUERY_LENGTH) {
+  if (zone.name.length < GEOCODING_MIN_QUERY_LENGTH) {
     return undefined;
   }
 

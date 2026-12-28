@@ -36,9 +36,7 @@
           icon="i-ri-add-line"
           color="neutral"
           class="w-fit"
-          :ui="{
-            base: 'px-4 py-2.5 gap-1.5'
-          }"
+          size="action"
           @click="emit('add')"
         />
       </div>

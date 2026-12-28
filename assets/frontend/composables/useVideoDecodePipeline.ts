@@ -1,13 +1,10 @@
 import type { Ref } from 'vue';
+import { VIDEO_MAX_FRAMES, VIDEO_TRIM_STEP_SECONDS } from '@/constants/video';
 import { createAnimationFromFrames } from '@/util/anim2seq';
 import type { DecodedAnimation } from '@/util/anim2seq';
-import { WORKSPACE_HEIGHT, WORKSPACE_WIDTH } from '@/util/drawTool';
 import { renderVideoFrames, sliceFrameCache } from '@/util/videoFrames';
-import { VIDEO_MAX_FRAMES } from '@/util/videoLimits';
 import type { FrameCache, VideoCropRect, VideoFitMode } from '@/util/videoFrames';
 import type { FrameSourceAdapter, FrameSourceHandle } from '@/util/frameSources';
-
-export const TRIM_STEP_SECONDS = 0.1;
 
 const RENDER_DEBOUNCE_MS = 60;
 
@@ -44,8 +41,8 @@ export function useVideoDecodePipeline (options: VideoDecodePipelineOptions) {
     }
 
     return applied.fps !== options.targetFps.value
-      || Math.abs(applied.trimStart - options.trimStart.value) > TRIM_STEP_SECONDS / 2
-      || Math.abs(applied.trimEnd - options.trimEnd.value) > TRIM_STEP_SECONDS / 2;
+      || Math.abs(applied.trimStart - options.trimStart.value) > VIDEO_TRIM_STEP_SECONDS / 2
+      || Math.abs(applied.trimEnd - options.trimEnd.value) > VIDEO_TRIM_STEP_SECONDS / 2;
   });
 
   const needsFirstRender = computed(() => !!options.handle.value
@@ -102,8 +99,8 @@ export function useVideoDecodePipeline (options: VideoDecodePipelineOptions) {
 
     try {
       const frames = renderVideoFrames(cache, {
-        width: WORKSPACE_WIDTH,
-        height: WORKSPACE_HEIGHT,
+        width: DRAW_TOOL_WORKSPACE_WIDTH,
+        height: DRAW_TOOL_WORKSPACE_HEIGHT,
         fit: options.fit.value,
         crop: options.cropRect.value ?? undefined
       });

@@ -14,7 +14,7 @@ export const useApiStore = defineStore('apiStore', () => {
     };
 
     if (apiKey.value) {
-      headers['X-API-Token'] = apiKey.value;
+      headers[API_TOKEN_HEADER] = apiKey.value;
     }
 
     return $fetch(path, {

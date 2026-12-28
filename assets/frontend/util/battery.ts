@@ -1,6 +1,6 @@
 import { BSB_State, type StatusPower } from '@busy-app/busy-lib';
 
-export const BATTERY_STATUS_NAMES: Record<number, StatusPower['state']> = {
+const BATTERY_STATUS_NAMES: Record<number, StatusPower['state']> = {
   [BSB_State.BatteryStatus.DISCHARGING]: 'discharging',
   [BSB_State.BatteryStatus.CHARGING]: 'charging',
   [BSB_State.BatteryStatus.CHARGED]: 'charged'

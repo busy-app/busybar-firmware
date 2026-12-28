@@ -163,7 +163,7 @@ export const useFirmwareStore = defineStore('firmware', () => {
             title: 'Your firmware version is up to date',
             icon: 'i-bi-checkmark-circle-fill',
             color: 'success',
-            duration: Number(configStore.get('notificationDuration'))
+            duration: Number(configStore.get(CONFIG_NOTIFICATION_DURATION_KEY))
           });
         }
 
@@ -445,9 +445,9 @@ export const useFirmwareStore = defineStore('firmware', () => {
   async function uploadFirmware () {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${useRuntimeConfig().public.barUrl || window.location.origin}/api/update`);
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.setRequestHeader('Content-Type', MIME_BINARY);
     if (useApiStore().apiKey) {
-      xhr.setRequestHeader('X-API-Token', useApiStore().apiKey!);
+      xhr.setRequestHeader(API_TOKEN_HEADER, useApiStore().apiKey!);
     }
 
     xhr.upload.onprogress = event => {
@@ -471,7 +471,7 @@ export const useFirmwareStore = defineStore('firmware', () => {
           description: 'The device will reboot to apply the update. Pay attention to the front screen.',
           icon: 'i-bi-checkmark-circle-fill',
           color: 'success',
-          duration: Number(configStore.get('notificationDuration'))
+          duration: Number(configStore.get(CONFIG_NOTIFICATION_DURATION_KEY))
         });
       } else {
         console.error('Upload failed:', xhr.status, xhr.responseText);
@@ -521,7 +521,7 @@ export const useFirmwareStore = defineStore('firmware', () => {
   }
 
   function completeSuccessfulUpdate () {
-    localStorage.setItem('successfulUpdate', 'true');
+    localStorage.setItem(LOCAL_STORAGE_SUCCESSFUL_UPDATE_KEY, 'true');
     window.location.reload();
   }
 

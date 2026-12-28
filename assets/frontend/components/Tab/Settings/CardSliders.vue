@@ -302,15 +302,15 @@ async function init () {
   }
   refreshInterval.value = setInterval(() => {
     refreshSlidersData();
-  }, Number(configStore.get('httpPollingInterval')) * 6);
+  }, Number(configStore.get(CONFIG_HTTP_POLLING_INTERVAL_KEY)) * 6);
 }
 
 onMounted(async () => {
   await init();
-  window.addEventListener('device-reconnected', init);
+  window.addEventListener(EVENTS_DEVICE_RECONNECTED, init);
 });
 onBeforeUnmount(() => {
-  window.removeEventListener('device-reconnected', init);
+  window.removeEventListener(EVENTS_DEVICE_RECONNECTED, init);
   if (refreshInterval.value) {
     clearInterval(refreshInterval.value);
   }

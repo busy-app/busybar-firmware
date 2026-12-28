@@ -1,4 +1,4 @@
-export function getColorAlpha (value: string): number {
+function getColorAlpha (value: string): number {
   const normalizedValue = value.trim();
 
   if (normalizedValue.startsWith('#')) {

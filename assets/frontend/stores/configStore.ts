@@ -26,7 +26,7 @@ export const useConfigStore = defineStore('config', () => {
 
   const items = ref<ConfigStoreItem[]>([
     {
-      name: 'httpPollingInterval',
+      name: CONFIG_HTTP_POLLING_INTERVAL_KEY,
       label: 'HTTP polling interval (ms). Sound and brightness are polled 6x less often',
       type: 'number',
       value: 5000,
@@ -40,7 +40,7 @@ export const useConfigStore = defineStore('config', () => {
       default: 3000
     },
     {
-      name: 'notificationDuration',
+      name: CONFIG_NOTIFICATION_DURATION_KEY,
       label: 'Notification duration (ms). Error notifications never close automatically',
       type: 'number',
       value: 10000,

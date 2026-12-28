@@ -1,3 +1,13 @@
+import {
+  ANIM_FILE_FRAME_HEADER_LENGTH,
+  ANIM_FILE_HEADER_LENGTH,
+  ANIM_FILE_SIGNATURE,
+  ANIM_MASK_ENCODING,
+  ANIM_MASK_LONG_RUN_BITS,
+  ANIM_MASK_SHORT_RUN_BITS,
+  ANIM_PIXEL_ENCODING
+} from '../constants/anim';
+import { MIME_BINARY } from '../constants/mime';
 
 export type ColorMode = 'rgb888' | 'gray4' | 'argb8888';
 
@@ -9,33 +19,12 @@ export interface AnimationMeta {
 
 export type ComposeResult = Blob;
 
-export const ANIM_FILE_SIGNATURE = 'bicycle1';
-export const ANIM_FILE_HEADER_LENGTH = 34;
-export const ANIM_FILE_SECTION_HEADER_LENGTH = 12;
-export const ANIM_FILE_FRAME_HEADER_LENGTH = 5;
-export const ANIM_FILE_MAX_FPS = 255;
-export const ANIM_FILE_MAX_DIMENSION = 255;
-export const ANIM_FILE_MAX_PIXEL_LENGTH = 0xFFFF;
-export const ANIM_FILE_EXTENSION = '.anim';
+const FILE_SECTION_HEADER_LENGTH = 12;
+const FILE_MAX_FPS = 255;
+const FILE_MAX_DIMENSION = 255;
+const FILE_MAX_PIXEL_LENGTH = 0xFFFF;
 
-export const ANIM_MASK_SHORT_RUN_BITS = 3;
-export const ANIM_MASK_LONG_RUN_BITS = 8;
-export const ANIM_MASK_LONG_RUN_MARKER = (1 << ANIM_MASK_SHORT_RUN_BITS) - 1;
-
-export const AnimMaskEncoding = {
-  FullyBlack: 0,
-  FullyWhite: 1,
-  RleFirstBlack: 2,
-  RleFirstWhite: 3,
-  Bitmap: 4
-} as const;
-
-export const AnimPixelEncoding = {
-  Raw: 0,
-  Rle: 1,
-  QoiLike: 2
-} as const;
-
+const MASK_LONG_RUN_MARKER = getAnimMaskLongRunMarker();
 const MASK_LONG_RUN_MAX = (1 << ANIM_MASK_LONG_RUN_BITS) - 1;
 const MASK_RLE_MAX_RATIO = 0.75;
 const RLE_MAX_BLOCKS_PER_BYTE = 127;
@@ -58,6 +47,10 @@ interface FrameDifference {
 }
 
 /** Compose animation from an array of browser `File` objects. */
+export function getAnimMaskLongRunMarker () {
+  return (1 << ANIM_MASK_SHORT_RUN_BITS) - 1;
+}
+
 export async function composeAnimation (
   files: File[],
   meta: AnimationMeta
@@ -119,13 +112,13 @@ export function composeAnimationFromFrames (
   const width = frames[0].width;
   const height = frames[0].height;
 
-  if (width > ANIM_FILE_MAX_DIMENSION || height > ANIM_FILE_MAX_DIMENSION) {
-    throw new Error(`Frame dimensions ${width}x${height} exceed the ${ANIM_FILE_MAX_DIMENSION}px limit`);
+  if (width > FILE_MAX_DIMENSION || height > FILE_MAX_DIMENSION) {
+    throw new Error(`Frame dimensions ${width}x${height} exceed the ${FILE_MAX_DIMENSION}px limit`);
   }
 
   const fps = Math.round(meta.fps);
-  if (!Number.isFinite(fps) || fps < 1 || fps > ANIM_FILE_MAX_FPS) {
-    throw new Error(`FPS must be between 1 and ${ANIM_FILE_MAX_FPS}`);
+  if (!Number.isFinite(fps) || fps < 1 || fps > FILE_MAX_FPS) {
+    throw new Error(`FPS must be between 1 and ${FILE_MAX_FPS}`);
   }
 
   const sections = [
@@ -161,7 +154,7 @@ export function composeAnimationFromFrames (
     const encodedPixels = encodePixels(difference, meta.colorMode);
     const mask = encodeMask(difference.mask);
 
-    if (encodedPixels.data.length > ANIM_FILE_MAX_PIXEL_LENGTH) {
+    if (encodedPixels.data.length > FILE_MAX_PIXEL_LENGTH) {
       throw new Error(`Frame ${index} is too large to encode`);
     }
 
@@ -183,7 +176,7 @@ export function composeAnimationFromFrames (
 
   const textEncoder = new TextEncoder();
   const sectionNames = sections.map(section => textEncoder.encode(section.name));
-  const sectionsChunkLength = sectionNames.reduce((total, name) => total + ANIM_FILE_SECTION_HEADER_LENGTH + name.length + 1, 0);
+  const sectionsChunkLength = sectionNames.reduce((total, name) => total + FILE_SECTION_HEADER_LENGTH + name.length + 1, 0);
 
   const frameOffsets: number[] = [];
   let fileLength = ANIM_FILE_HEADER_LENGTH + sectionsChunkLength;
@@ -216,8 +209,8 @@ export function composeAnimationFromFrames (
     view.setUint32(ptr, section.start, true);
     view.setUint32(ptr + 4, section.end, true);
     view.setUint32(ptr + 8, frameOffsets[section.start], true);
-    output.set(sectionNames[index], ptr + ANIM_FILE_SECTION_HEADER_LENGTH);
-    ptr += ANIM_FILE_SECTION_HEADER_LENGTH + sectionNames[index].length;
+    output.set(sectionNames[index], ptr + FILE_SECTION_HEADER_LENGTH);
+    ptr += FILE_SECTION_HEADER_LENGTH + sectionNames[index].length;
     output[ptr++] = 0;
   });
 
@@ -226,7 +219,7 @@ export function composeAnimationFromFrames (
     ptr += encoded.length;
   }
 
-  return new Blob([output], { type: 'application/octet-stream' });
+  return new Blob([output], { type: MIME_BINARY });
 }
 
 function reduceColor (rgba: Uint8ClampedArray, mode: ColorMode): Uint8Array {
@@ -318,12 +311,12 @@ function packPixels (pixels: Uint8Array, mode: ColorMode): Uint8Array {
 function encodePixels (difference: FrameDifference, mode: ColorMode): EncodedChunk {
   const packed = packPixels(difference.pixels, mode);
   const candidates: EncodedChunk[] = [
-    { data: packed, encoding: AnimPixelEncoding.Raw },
-    { data: compressRle(packed, mode === 'rgb888' ? 3 : 1), encoding: AnimPixelEncoding.Rle }
+    { data: packed, encoding: ANIM_PIXEL_ENCODING.Raw },
+    { data: compressRle(packed, mode === 'rgb888' ? 3 : 1), encoding: ANIM_PIXEL_ENCODING.Rle }
   ];
 
   if (mode === 'rgb888' && difference.previous) {
-    candidates.push({ data: compressQoi(difference.pixels), encoding: AnimPixelEncoding.QoiLike });
+    candidates.push({ data: compressQoi(difference.pixels), encoding: ANIM_PIXEL_ENCODING.QoiLike });
   }
 
   return candidates.reduce((best, candidate) => candidate.data.length < best.data.length ? candidate : best);
@@ -372,7 +365,7 @@ function encodeMask (mask: Uint8Array): EncodedMask {
     return {
       data: new Uint8Array(0),
       bits: 0,
-      encoding: firstIsWhite ? AnimMaskEncoding.FullyWhite : AnimMaskEncoding.FullyBlack
+      encoding: firstIsWhite ? ANIM_MASK_ENCODING.FullyWhite : ANIM_MASK_ENCODING.FullyBlack
     };
   }
 
@@ -381,14 +374,14 @@ function encodeMask (mask: Uint8Array): EncodedMask {
   for (const run of runs) {
     let length = run;
 
-    if (length >= ANIM_MASK_LONG_RUN_MARKER) {
+    if (length >= MASK_LONG_RUN_MARKER) {
       while (length >= MASK_LONG_RUN_MAX) {
-        writer.push(ANIM_MASK_LONG_RUN_MARKER, ANIM_MASK_SHORT_RUN_BITS);
+        writer.push(MASK_LONG_RUN_MARKER, ANIM_MASK_SHORT_RUN_BITS);
         writer.push(MASK_LONG_RUN_MAX, ANIM_MASK_LONG_RUN_BITS);
         length -= MASK_LONG_RUN_MAX;
         writer.push(0, ANIM_MASK_SHORT_RUN_BITS);
       }
-      writer.push(ANIM_MASK_LONG_RUN_MARKER, ANIM_MASK_SHORT_RUN_BITS);
+      writer.push(MASK_LONG_RUN_MARKER, ANIM_MASK_SHORT_RUN_BITS);
       writer.push(length, ANIM_MASK_LONG_RUN_BITS);
     } else {
       writer.push(length, ANIM_MASK_SHORT_RUN_BITS);
@@ -399,7 +392,7 @@ function encodeMask (mask: Uint8Array): EncodedMask {
     return {
       data: writer.toBytes(),
       bits: writer.bitLength(),
-      encoding: firstIsWhite ? AnimMaskEncoding.RleFirstWhite : AnimMaskEncoding.RleFirstBlack
+      encoding: firstIsWhite ? ANIM_MASK_ENCODING.RleFirstWhite : ANIM_MASK_ENCODING.RleFirstBlack
     };
   }
 
@@ -411,7 +404,7 @@ function encodeMask (mask: Uint8Array): EncodedMask {
     }
   });
 
-  return { data: bitmap, bits: mask.length, encoding: AnimMaskEncoding.Bitmap };
+  return { data: bitmap, bits: mask.length, encoding: ANIM_MASK_ENCODING.Bitmap };
 }
 
 function compressQoi (pixels: Uint8Array): Uint8Array {
@@ -549,7 +542,7 @@ function compressRle (source: Uint8Array, blockSize: number): Uint8Array {
   return Uint8Array.from(output);
 }
 
-export async function decodeImageBitmapFromFile (file: File): Promise<ImageBitmap> {
+async function decodeImageBitmapFromFile (file: File): Promise<ImageBitmap> {
   if (typeof window !== 'undefined' && window.createImageBitmap) {
     return await window.createImageBitmap(file);
   }
@@ -573,7 +566,7 @@ export async function decodeImageBitmapFromFile (file: File): Promise<ImageBitma
   });
 }
 
-export function fileToDataURL (file: File): Promise<string> {
+function fileToDataURL (file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
@@ -582,7 +575,7 @@ export function fileToDataURL (file: File): Promise<string> {
   });
 }
 
-export function sortByFilename (a: File, b: File): number {
+function sortByFilename (a: File, b: File): number {
   const ka = extractDigitsAsNumber(a.name);
   const kb = extractDigitsAsNumber(b.name);
   if (ka !== undefined && kb !== undefined) {
@@ -597,7 +590,7 @@ export function sortByFilename (a: File, b: File): number {
   return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 }
 
-export function extractDigitsAsNumber (name: string): number | undefined {
+function extractDigitsAsNumber (name: string): number | undefined {
   const m = name.match(/\d/g);
   if (!m || m.length === 0) {
     return undefined;

@@ -1,37 +1,10 @@
 import Konva from 'konva';
 import type { DropdownMenuItem } from '@nuxt/ui';
 
-export const WORKSPACE_WIDTH = 72;
-export const WORKSPACE_HEIGHT = 16;
-export const STAGE_PADDING_X = 20;
-export const STAGE_PADDING_Y = 28;
-export const MIN_STAGE_WIDTH = 320;
-export const MIN_STAGE_HEIGHT = 400;
-export const HISTORY_LIMIT = 10;
-export const ROTATION_SNAP_STEP = 15;
-export const DEFAULT_WORKSPACE_BACKGROUND = '#181818';
-export const DEFAULT_GRID_COLOR = '#000000';
-export const DEFAULT_GRID_BORDER_COLOR = '#262626';
-export const DEFAULT_BACKGROUND_COLOR = '#00000000';
-export const DEFAULT_BORDER_COLOR = '#00000000';
-export const DEFAULT_BORDER_DASH_SIZE = 4;
-export const DEFAULT_BORDER_GAP_SIZE = 0;
-export const DEFAULT_BORDER_GAP_OFFSET = 0;
-export const MAX_BORDER_GAP_SIZE = 14;
-export const MAX_BORDER_DASH_SIZE = 72;
-export const DEFAULT_TEXT_VALUE = 'text';
-export const DEFAULT_TEXT_COLOR = '#ffffff';
-export const DEFAULT_TEXT_FONT_ID = 'busy_regular_7px';
-export const DEFAULT_STATUS_NAME = 'New status';
-export const DRAW_TOOL_EXPORT_PIXEL_SIZE = 8;
-export const DRAW_TOOL_PIXEL_ART_MAX_DIMENSION = 72;
-export const USER_ASSETS_DIR = '/ext/user_assets';
-export const DRAW_TOOL_DISPLAY_APPLICATION_NAME = 'draw_tool';
-export const DRAW_TOOL_TEMP_FILE_NAME = 'temp.png';
-export const DRAW_TOOL_TEMP_ANIMATION_FILE_NAME = 'temp.anim';
-export const DRAW_TOOL_SAVE_DIR = `${USER_ASSETS_DIR}/${DRAW_TOOL_DISPLAY_APPLICATION_NAME}`;
-export const DRAW_TOOL_DISPLAY_PRIORITY = 55;
-export const DRAW_TOOL_STATUS_NAME_MAX_LENGTH = 32;
+const STAGE_PADDING_X = 20;
+const STAGE_PADDING_Y = 28;
+const MIN_STAGE_HEIGHT = 400;
+const PIXEL_ART_MAX_DIMENSION = 72;
 const STATUS_API_NAME_FALLBACK = 'status';
 export type DrawToolStatusKind = 'image' | 'animation';
 
@@ -176,30 +149,27 @@ export type FontOption = {
   capHeight: number;
 };
 
-export const TEXT_FONT_OPTIONS: FontOption[] = [
-  { id: 'busy_regular_5px', label: 'Small', family: 'busy_regular_5px', fontSize: 16, capHeight: 5 },
-  { id: 'busy_regular_7px', label: 'Basic', family: 'busy_regular_7px', fontSize: 16, capHeight: 7 },
-  { id: 'busy_bold_7px', label: 'Basic bold', family: 'busy_bold_7px', fontSize: 16, capHeight: 7 },
-  { id: 'LanaPixel_regular_11px', label: 'Basic global', family: 'LanaPixel_regular_11px', fontSize: 11, capHeight: 11 },
-  { id: 'busy_regular_9px', label: 'Large', family: 'busy_regular_9px', fontSize: 16, capHeight: 9 },
-  { id: 'busy_bold_10px', label: 'Extra large', family: 'busy_bold_10px', fontSize: 16, capHeight: 10 }
-];
+export function getDrawToolSaveDir () {
+  return `${STORAGE_USER_ASSETS_DIR}/${DRAW_TOOL_DISPLAY_APPLICATION_NAME}`;
+}
 
-export const BORDER_RING_PIXELS: BorderPixel[] = [
-  ...Array.from({ length: WORKSPACE_WIDTH }, (_, x) => ({ x, y: 0 })),
-  ...Array.from({ length: WORKSPACE_HEIGHT - 1 }, (_, index) => ({ x: WORKSPACE_WIDTH - 1, y: index + 1 })),
-  ...Array.from({ length: WORKSPACE_WIDTH - 1 }, (_, index) => ({ x: WORKSPACE_WIDTH - 2 - index, y: WORKSPACE_HEIGHT - 1 })),
-  ...Array.from({ length: WORKSPACE_HEIGHT - 2 }, (_, index) => ({ x: 0, y: WORKSPACE_HEIGHT - 2 - index }))
-];
+export function getBorderRingPixels (): BorderPixel[] {
+  return [
+    ...Array.from({ length: DRAW_TOOL_WORKSPACE_WIDTH }, (_, x) => ({ x, y: 0 })),
+    ...Array.from({ length: DRAW_TOOL_WORKSPACE_HEIGHT - 1 }, (_, index) => ({ x: DRAW_TOOL_WORKSPACE_WIDTH - 1, y: index + 1 })),
+    ...Array.from({ length: DRAW_TOOL_WORKSPACE_WIDTH - 1 }, (_, index) => ({ x: DRAW_TOOL_WORKSPACE_WIDTH - 2 - index, y: DRAW_TOOL_WORKSPACE_HEIGHT - 1 })),
+    ...Array.from({ length: DRAW_TOOL_WORKSPACE_HEIGHT - 2 }, (_, index) => ({ x: 0, y: DRAW_TOOL_WORKSPACE_HEIGHT - 2 - index }))
+  ];
+}
 
 export function getStageMetrics (stageWidth: number): DrawToolStageMetrics {
-  const width = Math.max(MIN_STAGE_WIDTH, stageWidth || MIN_STAGE_WIDTH);
+  const width = Math.max(DRAW_TOOL_MIN_STAGE_WIDTH, stageWidth || DRAW_TOOL_MIN_STAGE_WIDTH);
   const height = MIN_STAGE_HEIGHT;
-  const usableWidth = Math.max(width - (STAGE_PADDING_X * 2), WORKSPACE_WIDTH);
-  const usableHeight = Math.max(height - (STAGE_PADDING_Y * 2), WORKSPACE_HEIGHT);
-  const cellSize = Math.max(1, Math.floor(Math.min(usableWidth / WORKSPACE_WIDTH, usableHeight / WORKSPACE_HEIGHT)));
-  const workspaceWidth = WORKSPACE_WIDTH * cellSize;
-  const workspaceHeight = WORKSPACE_HEIGHT * cellSize;
+  const usableWidth = Math.max(width - (STAGE_PADDING_X * 2), DRAW_TOOL_WORKSPACE_WIDTH);
+  const usableHeight = Math.max(height - (STAGE_PADDING_Y * 2), DRAW_TOOL_WORKSPACE_HEIGHT);
+  const cellSize = Math.max(1, Math.floor(Math.min(usableWidth / DRAW_TOOL_WORKSPACE_WIDTH, usableHeight / DRAW_TOOL_WORKSPACE_HEIGHT)));
+  const workspaceWidth = DRAW_TOOL_WORKSPACE_WIDTH * cellSize;
+  const workspaceHeight = DRAW_TOOL_WORKSPACE_HEIGHT * cellSize;
 
   return {
     width,
@@ -223,20 +193,20 @@ export function normalizeBorderSettings (
   borderGapOffsetMax: number
 ) {
   return {
-    borderGapSize: Math.min(MAX_BORDER_GAP_SIZE, Math.max(0, borderGapSize)),
-    borderDashSize: Math.min(MAX_BORDER_DASH_SIZE, Math.max(1, borderDashSize)),
+    borderGapSize: Math.min(DRAW_TOOL_MAX_BORDER_GAP_SIZE, Math.max(0, borderGapSize)),
+    borderDashSize: Math.min(DRAW_TOOL_MAX_BORDER_DASH_SIZE, Math.max(1, borderDashSize)),
     borderGapOffset: Math.min(borderGapOffsetMax, Math.max(0, borderGapOffset))
   };
 }
 
-export function getFontOption (fontId: string, fontOptions: FontOption[] = TEXT_FONT_OPTIONS): FontOption {
+export function getFontOption (fontId: string, fontOptions: FontOption[] = DRAW_TOOL_TEXT_FONT_OPTIONS): FontOption {
   return fontOptions.find(option => option.id === fontId) || fontOptions[2];
 }
 
 export function measureTextShapeDimensions (
   text: string,
   fontId: string,
-  fontOptions: FontOption[] = TEXT_FONT_OPTIONS
+  fontOptions: FontOption[] = DRAW_TOOL_TEXT_FONT_OPTIONS
 ): Pick<TextShape, 'width' | 'height'> {
   const font = getFontOption(fontId, fontOptions);
   const node = new Konva.Text({
@@ -336,10 +306,10 @@ export function pixelateImageData (sourceImageData: ImageData, pixelSize: number
 }
 
 export function isPixelArtImageSource (image: Pick<HTMLImageElement, 'width' | 'height'>): boolean {
-  return image.width <= DRAW_TOOL_PIXEL_ART_MAX_DIMENSION || image.height <= DRAW_TOOL_PIXEL_ART_MAX_DIMENSION;
+  return image.width <= PIXEL_ART_MAX_DIMENSION || image.height <= PIXEL_ART_MAX_DIMENSION;
 }
 
-export function isPixelArtImageShape (shape: Pick<ImageShape, 'image' | 'pixelArt'>): boolean {
+function isPixelArtImageShape (shape: Pick<ImageShape, 'image' | 'pixelArt'>): boolean {
   if (shape.pixelArt !== undefined) {
     return shape.pixelArt;
   }
@@ -347,7 +317,7 @@ export function isPixelArtImageShape (shape: Pick<ImageShape, 'image' | 'pixelAr
   return isPixelArtImageSource(shape.image);
 }
 
-export function getRenderedImageSource (shape: ImageShape): HTMLImageElement | HTMLCanvasElement {
+function getRenderedImageSource (shape: ImageShape): HTMLImageElement | HTMLCanvasElement {
   if (!isPixelArtImageShape(shape)) {
     return shape.image;
   }
@@ -432,7 +402,7 @@ export function createVideoShapeCanvas (frameWidth: number, frameHeight: number)
   return canvas;
 }
 
-export function getVideoShapeFrameIndex (shape: Pick<VideoShape, 'frames'>, playheadFrame: number): number {
+function getVideoShapeFrameIndex (shape: Pick<VideoShape, 'frames'>, playheadFrame: number): number {
   if (!shape.frames.length) {
     return 0;
   }
@@ -460,7 +430,7 @@ export function blitVideoFrame (shape: Pick<VideoShape, 'frames' | 'canvas'>, pl
   context.drawImage(scratchContext.canvas, 0, 0, shape.canvas.width, shape.canvas.height);
 }
 
-export function isBorderPixelActive (
+function isBorderPixelActive (
   index: number,
   borderDashSize: number,
   borderGapSize: number,
@@ -551,7 +521,7 @@ export function getStageDeltaFromLocalDelta (deltaX: number, deltaY: number, rot
   };
 }
 
-export function getLogicalCenter (shape: ShapeBase) {
+function getLogicalCenter (shape: ShapeBase) {
   const centerOffset = getStageDeltaFromLocalDelta(shape.width / 2, shape.height / 2, shape.rotation);
 
   return {
@@ -574,7 +544,7 @@ export function getRotationHandleAngle (clientX: number, clientY: number, center
   return Math.atan2(clientY - centerY, clientX - centerX);
 }
 
-export function snapRotationValue (rotation: number, rotationSnapStep = ROTATION_SNAP_STEP): number {
+export function snapRotationValue (rotation: number, rotationSnapStep = DRAW_TOOL_ROTATION_SNAP_STEP): number {
   return Math.round(rotation / rotationSnapStep) * rotationSnapStep;
 }
 
@@ -624,7 +594,7 @@ export function getHandleResizeDimensions (
   };
 }
 
-export function getDragBoundPosition (position: Konva.Vector2d): Konva.Vector2d {
+function getDragBoundPosition (position: Konva.Vector2d): Konva.Vector2d {
   return {
     x: snapLogical(position.x),
     y: snapLogical(position.y)
@@ -723,7 +693,7 @@ export function getVideoConfig (shape: VideoShape) {
   };
 }
 
-export function getDisplayTextConfig (shape: TextShape, fontOptions: FontOption[] = TEXT_FONT_OPTIONS) {
+export function getDisplayTextConfig (shape: TextShape, fontOptions: FontOption[] = DRAW_TOOL_TEXT_FONT_OPTIONS) {
   const font = getFontOption(shape.fontId, fontOptions);
   const displayOffsetY = (font.fontSize - font.capHeight) / 2;
 
@@ -776,7 +746,7 @@ export function getImageConfig (shape: ImageShape) {
   };
 }
 
-export function getTextConfig (shape: TextShape, fontOptions: FontOption[] = TEXT_FONT_OPTIONS) {
+export function getTextConfig (shape: TextShape, fontOptions: FontOption[] = DRAW_TOOL_TEXT_FONT_OPTIONS) {
   const font = getFontOption(shape.fontId, fontOptions);
 
   return {
@@ -817,8 +787,8 @@ export async function loadImageFile (file: File): Promise<HTMLImageElement> {
 }
 
 export function createExportStage (
-  width = WORKSPACE_WIDTH,
-  height = WORKSPACE_HEIGHT
+  width = DRAW_TOOL_WORKSPACE_WIDTH,
+  height = DRAW_TOOL_WORKSPACE_HEIGHT
 ): { stage: Konva.Stage; container: HTMLDivElement } {
   const container = document.createElement('div');
 
@@ -839,7 +809,7 @@ export function createExportStage (
   return { stage, container };
 }
 
-export async function loadEditorFonts (fontOptions: FontOption[] = TEXT_FONT_OPTIONS) {
+export async function loadEditorFonts (fontOptions: FontOption[] = DRAW_TOOL_TEXT_FONT_OPTIONS) {
   if (!('fonts' in document)) {
     return;
   }

@@ -120,5 +120,26 @@ export default withNuxt(
       'tailwindcss/no-unnecessary-arbitrary-value': 'error',
       'tailwindcss/enforces-negative-arbitrary-values': 'off'
     }
+  },
+
+  {
+    files: ['constants/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: ':matches(ImportDeclaration, ImportExpression, TSImportEqualsDeclaration, TSImportType)',
+          message: 'Imports are not allowed in constants/. Put values that depend on other modules in util/.'
+        },
+        {
+          selector: ':function',
+          message: 'Functions are not allowed in constants/. Put them in util/.'
+        },
+        {
+          selector: 'Program > :not(ImportDeclaration, FunctionDeclaration, ExportNamedDeclaration[declaration.type="VariableDeclaration"][declaration.kind="const"], ExportNamedDeclaration[declaration.type="FunctionDeclaration"])',
+          message: 'Only `export const CONST_NAME = ...` is allowed in constants/.'
+        }
+      ]
+    }
   }
 );

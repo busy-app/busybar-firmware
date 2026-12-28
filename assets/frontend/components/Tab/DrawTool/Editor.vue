@@ -459,7 +459,7 @@
             >
               <USelect
                 :model-value="activeTextFontId"
-                :items="TEXT_FONT_OPTIONS"
+                :items="DRAW_TOOL_TEXT_FONT_OPTIONS"
                 :value-key="'id'"
                 :ui="{ content: 'draw-tool-preserve-selection' }"
                 color="neutral"
@@ -686,7 +686,7 @@
                   <USlider
                     v-model="es.borderGapSize"
                     :min="0"
-                    :max="MAX_BORDER_GAP_SIZE"
+                    :max="DRAW_TOOL_MAX_BORDER_GAP_SIZE"
                     :step="1"
                     class="min-w-36"
                     @change="es.handleBorderSettingsChange"
@@ -701,7 +701,7 @@
                   <USlider
                     v-model="es.borderDashSize"
                     :min="1"
-                    :max="MAX_BORDER_DASH_SIZE"
+                    :max="DRAW_TOOL_MAX_BORDER_DASH_SIZE"
                     :step="1"
                     @change="es.handleBorderSettingsChange"
                   />
@@ -750,7 +750,7 @@
             square
             :class="toolbarIconButtonClass"
             data-draw-tool-preserve-selection
-            @click="es.addText(DEFAULT_TEXT_VALUE, activeTextColor, activeTextFontId)"
+            @click="es.addText(DRAW_TOOL_DEFAULT_TEXT_VALUE, activeTextColor, activeTextFontId)"
           >
             <UIcon
               name="i-bi-text"
@@ -1065,10 +1065,9 @@ import {
   Transformer as VTransformer
 } from 'vue-konva';
 import drawToolIconsData from '@/generated/drawTool/icons.json';
-import { DRAW_TOOL_DISPLAY_PRIORITY, DRAW_TOOL_EXPORT_PIXEL_SIZE, pixelateImageData } from '@/util/drawTool';
-import { VIDEO_FPS_OPTIONS, VIDEO_MAX_FPS } from '@/util/videoLimits';
+import { pixelateImageData } from '@/util/drawTool';
 import type { TransformerBox } from '@/util/drawTool';
-import { ANIM_FILE_EXTENSION, composeAnimationFromFrames } from '@/util/seq2anim';
+import { composeAnimationFromFrames } from '@/util/seq2anim';
 import { createAnimationFromFrames } from '@/util/anim2seq';
 import { encodeAnimationToGif } from '@/util/anim2gif';
 import type { DisplayDrawParams } from '@busy-app/busy-lib';
@@ -1117,6 +1116,9 @@ const es = useDrawToolEditorStore();
 const esRefs = storeToRefs(es);
 const { statusFileName, hasSavedStatusFile } = esRefs;
 
+const WORKSPACE_BACKGROUND = '#181818';
+const GRID_COLOR = '#000000';
+const GRID_BORDER_COLOR = '#262626';
 const FLOATING_TEXT_MENU_HEIGHT = 40;
 const FLOATING_TEXT_MENU_GAP = 8;
 const TOOLBAR_MAX_CANVAS_GAP = 48;
@@ -1129,6 +1131,7 @@ const BUSY_BAR_SAVE_LABELS: Record<BusyBarSaveState, string> = {
   saving: 'Saving…',
   saved: 'Saved'
 };
+const borderRingPixels = getBorderRingPixels();
 let busyBarSavedStateTimeout: ReturnType<typeof setTimeout> | null = null;
 
 // const toolbarLabeledButtonClass = 'flex flex-col items-center gap-2 p-2 rounded-lg text-xs';
@@ -1349,9 +1352,9 @@ const timelineFpsOptions = computed(() => {
 const workspaceBackgroundConfig = computed(() => ({
   x: 0,
   y: 0,
-  width: WORKSPACE_WIDTH,
-  height: WORKSPACE_HEIGHT,
-  fill: DEFAULT_WORKSPACE_BACKGROUND,
+  width: DRAW_TOOL_WORKSPACE_WIDTH,
+  height: DRAW_TOOL_WORKSPACE_HEIGHT,
+  fill: WORKSPACE_BACKGROUND,
   visible: !hasVisibleBackgroundColor.value,
   listening: false
 }));
@@ -1359,8 +1362,8 @@ const workspaceBackgroundConfig = computed(() => ({
 const workspaceColorLayerConfig = computed(() => ({
   x: 0,
   y: 0,
-  width: WORKSPACE_WIDTH,
-  height: WORKSPACE_HEIGHT,
+  width: DRAW_TOOL_WORKSPACE_WIDTH,
+  height: DRAW_TOOL_WORKSPACE_HEIGHT,
   fill: es.backgroundColor,
   visible: hasVisibleBackgroundColor.value,
   listening: false
@@ -1375,7 +1378,7 @@ const borderPixelConfigs = computed(() => {
 
   return createBorderPixelConfigs(
     es.borderColor,
-    BORDER_RING_PIXELS,
+    borderRingPixels,
     es.borderDashSize,
     es.borderGapSize,
     es.borderGapOffset
@@ -1407,23 +1410,23 @@ const overflowPreviewClipGroups = computed(() => {
     {
       key: 'bottom',
       clipX: stageLeftInCells,
-      clipY: WORKSPACE_HEIGHT,
+      clipY: DRAW_TOOL_WORKSPACE_HEIGHT,
       clipWidth: stageWidthInCells,
-      clipHeight: stageHeightInCells - WORKSPACE_HEIGHT - workspaceOffsetYInCells
+      clipHeight: stageHeightInCells - DRAW_TOOL_WORKSPACE_HEIGHT - workspaceOffsetYInCells
     },
     {
       key: 'left',
       clipX: stageLeftInCells,
       clipY: 0,
       clipWidth: workspaceOffsetXInCells,
-      clipHeight: WORKSPACE_HEIGHT
+      clipHeight: DRAW_TOOL_WORKSPACE_HEIGHT
     },
     {
       key: 'right',
-      clipX: WORKSPACE_WIDTH,
+      clipX: DRAW_TOOL_WORKSPACE_WIDTH,
       clipY: 0,
-      clipWidth: stageWidthInCells - WORKSPACE_WIDTH - workspaceOffsetXInCells,
-      clipHeight: WORKSPACE_HEIGHT
+      clipWidth: stageWidthInCells - DRAW_TOOL_WORKSPACE_WIDTH - workspaceOffsetXInCells,
+      clipHeight: DRAW_TOOL_WORKSPACE_HEIGHT
     }
   ];
 
@@ -1459,10 +1462,10 @@ const displayShapesGroupConfig = computed(() => ({
 }));
 
 const verticalGridLines = computed(() => {
-  return Array.from({ length: WORKSPACE_WIDTH + 1 }, (_, index) => ({
+  return Array.from({ length: DRAW_TOOL_WORKSPACE_WIDTH + 1 }, (_, index) => ({
     key: `vertical-${index}`,
-    points: [index, 0, index, WORKSPACE_HEIGHT],
-    stroke: index === 0 || index === WORKSPACE_WIDTH ? DEFAULT_GRID_BORDER_COLOR : DEFAULT_GRID_COLOR,
+    points: [index, 0, index, DRAW_TOOL_WORKSPACE_HEIGHT],
+    stroke: index === 0 || index === DRAW_TOOL_WORKSPACE_WIDTH ? GRID_BORDER_COLOR : GRID_COLOR,
     strokeWidth: 1,
     strokeScaleEnabled: false,
     listening: false,
@@ -1471,10 +1474,10 @@ const verticalGridLines = computed(() => {
 });
 
 const horizontalGridLines = computed(() => {
-  return Array.from({ length: WORKSPACE_HEIGHT + 1 }, (_, index) => ({
+  return Array.from({ length: DRAW_TOOL_WORKSPACE_HEIGHT + 1 }, (_, index) => ({
     key: `horizontal-${index}`,
-    points: [0, index, WORKSPACE_WIDTH, index],
-    stroke: index === 0 || index === WORKSPACE_HEIGHT ? DEFAULT_GRID_BORDER_COLOR : DEFAULT_GRID_COLOR,
+    points: [0, index, DRAW_TOOL_WORKSPACE_WIDTH, index],
+    stroke: index === 0 || index === DRAW_TOOL_WORKSPACE_HEIGHT ? GRID_BORDER_COLOR : GRID_COLOR,
     strokeWidth: 1,
     strokeScaleEnabled: false,
     listening: false,
@@ -1484,8 +1487,8 @@ const horizontalGridLines = computed(() => {
 
 const transformerConfig = computed(() => ({
   rotateEnabled: !selectedTextShape.value,
-  rotationSnaps: Array.from({ length: 360 / ROTATION_SNAP_STEP }, (_, index) => index * ROTATION_SNAP_STEP),
-  rotationSnapTolerance: ROTATION_SNAP_STEP / 2,
+  rotationSnaps: Array.from({ length: 360 / DRAW_TOOL_ROTATION_SNAP_STEP }, (_, index) => index * DRAW_TOOL_ROTATION_SNAP_STEP),
+  rotationSnapTolerance: DRAW_TOOL_ROTATION_SNAP_STEP / 2,
   flipEnabled: false,
   keepRatio: !isResizeAspectRatioUnlocked.value,
   shiftBehavior: 'inverted',
@@ -1564,11 +1567,11 @@ const selectedShapeSyncKey = computed(() => {
 });
 
 const canResetBorder = computed(() => {
-  return es.borderColor !== DEFAULT_BORDER_COLOR
+  return es.borderColor !== DRAW_TOOL_DEFAULT_BORDER_COLOR
     || (
-      es.borderGapSize !== DEFAULT_BORDER_GAP_SIZE
-      || es.borderDashSize !== DEFAULT_BORDER_DASH_SIZE
-      || es.borderGapOffset !== DEFAULT_BORDER_GAP_OFFSET
+      es.borderGapSize !== DRAW_TOOL_DEFAULT_BORDER_GAP_SIZE
+      || es.borderDashSize !== DRAW_TOOL_DEFAULT_BORDER_DASH_SIZE
+      || es.borderGapOffset !== DRAW_TOOL_DEFAULT_BORDER_GAP_OFFSET
     );
 });
 
@@ -1874,13 +1877,13 @@ function handleWindowKeyDown (event: KeyboardEvent) {
 
   if (normalizedKey === 'q') {
     event.preventDefault();
-    es.rotateSelectedShape(-ROTATION_SNAP_STEP);
+    es.rotateSelectedShape(-DRAW_TOOL_ROTATION_SNAP_STEP);
     return;
   }
 
   if (normalizedKey === 'e') {
     event.preventDefault();
-    es.rotateSelectedShape(ROTATION_SNAP_STEP);
+    es.rotateSelectedShape(DRAW_TOOL_ROTATION_SNAP_STEP);
     return;
   }
 
@@ -1952,7 +1955,7 @@ async function insertImage () {
     return;
   }
 
-  if (es.imageUploadFile.type === 'image/gif' || /\.gif$/i.test(es.imageUploadFile.name)) {
+  if (es.imageUploadFile.type === MIME_GIF || /\.gif$/i.test(es.imageUploadFile.name)) {
     es.pendingVideoUploadFile = es.imageUploadFile;
     es.resetImageUploadModal();
     es.showVideoUploadModal = true;
@@ -2111,8 +2114,8 @@ function buildExportLayer (scale = 1): Konva.Layer {
     layer.add(new Konva.Rect({
       x: 0,
       y: 0,
-      width: WORKSPACE_WIDTH,
-      height: WORKSPACE_HEIGHT,
+      width: DRAW_TOOL_WORKSPACE_WIDTH,
+      height: DRAW_TOOL_WORKSPACE_HEIGHT,
       fill: es.backgroundColor,
       listening: false,
       perfectDrawEnabled: false
@@ -2157,7 +2160,7 @@ function buildExportLayer (scale = 1): Konva.Layer {
   if (hasVisibleBorderColor.value) {
     createBorderPixelConfigs(
       es.borderColor,
-      BORDER_RING_PIXELS,
+      borderRingPixels,
       es.borderDashSize,
       es.borderGapSize,
       es.borderGapOffset
@@ -2172,8 +2175,8 @@ function buildExportLayer (scale = 1): Konva.Layer {
 function createExportRenderer () {
   const exportCellSize = Math.max(1, stageMetrics.value.cellSize);
   const { stage, container } = createExportStage(
-    WORKSPACE_WIDTH * exportCellSize,
-    WORKSPACE_HEIGHT * exportCellSize
+    DRAW_TOOL_WORKSPACE_WIDTH * exportCellSize,
+    DRAW_TOOL_WORKSPACE_HEIGHT * exportCellSize
   );
   const layer = buildExportLayer(exportCellSize);
 
@@ -2202,17 +2205,17 @@ function createExportRenderer () {
 }
 
 function buildLogicalExportImageData (sourceImageData: ImageData) {
-  const logicalImageData = new ImageData(WORKSPACE_WIDTH, WORKSPACE_HEIGHT);
-  const cellWidth = sourceImageData.width / WORKSPACE_WIDTH;
-  const cellHeight = sourceImageData.height / WORKSPACE_HEIGHT;
+  const logicalImageData = new ImageData(DRAW_TOOL_WORKSPACE_WIDTH, DRAW_TOOL_WORKSPACE_HEIGHT);
+  const cellWidth = sourceImageData.width / DRAW_TOOL_WORKSPACE_WIDTH;
+  const cellHeight = sourceImageData.height / DRAW_TOOL_WORKSPACE_HEIGHT;
 
-  for (let y = 0; y < WORKSPACE_HEIGHT; y += 1) {
+  for (let y = 0; y < DRAW_TOOL_WORKSPACE_HEIGHT; y += 1) {
     const sampleY = Math.min(sourceImageData.height - 1, Math.max(0, Math.round(((y + 0.5) * cellHeight) - 0.5)));
 
-    for (let x = 0; x < WORKSPACE_WIDTH; x += 1) {
+    for (let x = 0; x < DRAW_TOOL_WORKSPACE_WIDTH; x += 1) {
       const sampleX = Math.min(sourceImageData.width - 1, Math.max(0, Math.round(((x + 0.5) * cellWidth) - 0.5)));
       const sourcePixelIndex = ((sampleY * sourceImageData.width) + sampleX) * 4;
-      const logicalPixelIndex = ((y * WORKSPACE_WIDTH) + x) * 4;
+      const logicalPixelIndex = ((y * DRAW_TOOL_WORKSPACE_WIDTH) + x) * 4;
 
       logicalImageData.data[logicalPixelIndex] = sourceImageData.data[sourcePixelIndex];
       logicalImageData.data[logicalPixelIndex + 1] = sourceImageData.data[sourcePixelIndex + 1];
@@ -2287,8 +2290,8 @@ function renderExportPngDataUrl () {
   const logicalCanvas = document.createElement('canvas');
   const logicalContext = logicalCanvas.getContext('2d');
 
-  logicalCanvas.width = WORKSPACE_WIDTH;
-  logicalCanvas.height = WORKSPACE_HEIGHT;
+  logicalCanvas.width = DRAW_TOOL_WORKSPACE_WIDTH;
+  logicalCanvas.height = DRAW_TOOL_WORKSPACE_HEIGHT;
 
   if (!logicalContext) {
     throw new Error('Could not create export canvas context');
@@ -2296,7 +2299,7 @@ function renderExportPngDataUrl () {
 
   logicalContext.putImageData(renderExportImageData(), 0, 0);
 
-  return logicalCanvas.toDataURL('image/png');
+  return logicalCanvas.toDataURL(MIME_PNG);
 }
 
 async function createExportPngFile (fileName: string) {
@@ -2304,14 +2307,14 @@ async function createExportPngFile (fileName: string) {
   const response = await fetch(dataUrl);
   const blob = await response.blob();
 
-  return new File([blob], fileName, { type: 'image/png' });
+  return new File([blob], fileName, { type: MIME_PNG });
 }
 
 async function createExportAnimationFile (fileName: string) {
   const frames = await renderExportAnimationFrames();
   const blob = composeAnimationFromFrames(frames, { fps: es.timelineFps, colorMode: 'rgb888' });
 
-  return new File([blob], fileName, { type: 'application/octet-stream' });
+  return new File([blob], fileName, { type: MIME_BINARY });
 }
 
 async function createExportFile (fileName: string) {
@@ -2357,7 +2360,7 @@ async function drawStatusOnBusyBar (fileName: string) {
       if (isDisplayPriorityConflict(error)) {
         notifyDisplayPriorityConflict();
       } else {
-        await handleHTTPError(error, 'Display draw command failed', true);
+        await handleHTTPError(error, DISPLAY_DRAW_ERROR_MESSAGE, true);
       }
 
       throw error;

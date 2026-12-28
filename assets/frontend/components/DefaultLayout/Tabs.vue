@@ -19,7 +19,7 @@
         {{ tab.label }}
 
         <div
-          v-if="firmwareStore.autoUpdate.status === 'available' && tab.value === 'firmware'"
+          v-if="firmwareStore.autoUpdate.status === 'available' && tab.value === TABS_IDS.Firmware"
           class="size-2 rounded-full bg-success"
         />
       </div>
@@ -46,7 +46,7 @@ async function handleTabClick (nextTab: TabOption['value']) {
     return;
   }
 
-  if (tabStore.currentTab !== 'draw-tool') {
+  if (tabStore.currentTab !== TABS_IDS.DrawTool) {
     tabStore.currentTab = nextTab;
     return;
   }

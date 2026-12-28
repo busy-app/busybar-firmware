@@ -36,6 +36,6 @@ function dispatchRestartEvent () {
     location.reload();
     return;
   }
-  window.dispatchEvent(new CustomEvent('protobuf-websocket-restart'));
+  window.dispatchEvent(new CustomEvent(EVENTS_STATE_STREAM_RESTART));
 }
 </script>

@@ -1,6 +1,6 @@
 import type { FrameCache, TimedFrame } from '@/util/videoFrames';
 
-export type FrameSourceKind = 'video' | 'frames';
+type FrameSourceKind = 'video' | 'frames';
 
 export interface FrameSourceHandle {
   kind: FrameSourceKind;

@@ -1,13 +1,12 @@
 import { createFrameScaler, getVideoFrameCacheSize, imageDataToCanvas, resampleTimedFrames } from '@/util/videoFrames';
 import type { FrameCache } from '@/util/videoFrames';
-import { FRAME_SOURCE_MAX_FILE_BYTES, VIDEO_SOURCE_MAX_FRAMES } from '@/util/videoLimits';
 import { decodeAnimationFrames, decodeImageFrames } from './decoderClient';
 import type { DecodedFrameSet } from './decoderClient';
 import { getFileExtension } from './types';
 import type { DecodeFramesOptions, FrameSourceAdapter, FrameSourceHandle } from './types';
 
 const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
-  gif: 'image/gif'
+  gif: MIME_GIF
 };
 
 const SCALE_YIELD_EVERY_FRAMES = 32;
@@ -100,7 +99,7 @@ export const imageAdapter: FrameSourceAdapter = {
   accepts: file => {
     const mime = file.type || IMAGE_MIME_BY_EXTENSION[getFileExtension(file)];
 
-    return mime === 'image/gif';
+    return mime === MIME_GIF;
   },
   open: async file => {
     const mime = file.type || IMAGE_MIME_BY_EXTENSION[getFileExtension(file)];

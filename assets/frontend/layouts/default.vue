@@ -71,8 +71,8 @@ async function init () {
   try {
     await deviceStore.fetchDeviceName(true);
 
-    if (localStorage.getItem('successfulUpdate') === 'true') {
-      localStorage.removeItem('successfulUpdate');
+    if (localStorage.getItem(LOCAL_STORAGE_SUCCESSFUL_UPDATE_KEY) === 'true') {
+      localStorage.removeItem(LOCAL_STORAGE_SUCCESSFUL_UPDATE_KEY);
       firmwareStore.autoUpdate.modals.success = true;
     }
 
@@ -92,7 +92,7 @@ async function init () {
 
     if (hasPathQuery()) {
       tabStore.showHiddenTabs = true;
-      tabStore.currentTab = 'files';
+      tabStore.currentTab = TABS_IDS.Files;
     }
   } catch (error) {
     if ((error as { status: number })?.status === 403) {
@@ -221,9 +221,9 @@ async function handleStateStreamRestart () {
 
 onMounted(async () => {
   await init();
-  window.addEventListener('device-reconnected', handleDeviceReconnected);
-  window.addEventListener('protobuf-websocket-restart', handleStateStreamRestart);
-  window.addEventListener('wifi-reconnected', firmwareStore.requestAutoUpdateCheck);
+  window.addEventListener(EVENTS_DEVICE_RECONNECTED, handleDeviceReconnected);
+  window.addEventListener(EVENTS_STATE_STREAM_RESTART, handleStateStreamRestart);
+  window.addEventListener(EVENTS_WIFI_RECONNECTED, firmwareStore.requestAutoUpdateCheck);
 
   // check if config store is cached in localStorage
   if (localStorage.getItem('configStore') === null) {
@@ -239,8 +239,8 @@ onBeforeUnmount(() => {
   firmwareStore.clearAutoUpdateBackgroundCheckInterval();
   stateStreamStore.stopStream();
   stateStreamStore.streamStatus = null;
-  window.removeEventListener('device-reconnected', handleDeviceReconnected);
-  window.removeEventListener('protobuf-websocket-restart', handleStateStreamRestart);
-  window.removeEventListener('wifi-reconnected', firmwareStore.requestAutoUpdateCheck);
+  window.removeEventListener(EVENTS_DEVICE_RECONNECTED, handleDeviceReconnected);
+  window.removeEventListener(EVENTS_STATE_STREAM_RESTART, handleStateStreamRestart);
+  window.removeEventListener(EVENTS_WIFI_RECONNECTED, firmwareStore.requestAutoUpdateCheck);
 });
 </script>

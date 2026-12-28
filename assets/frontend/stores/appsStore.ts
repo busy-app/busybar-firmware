@@ -50,7 +50,6 @@ export interface AppSettingsSchema {
   fields: Record<string, AppSettingsNode>;
 }
 
-const APPS_PATH = '/ext/user_assets';
 const SETTINGS_SCHEMA_PATH = 'appmeta/settings.json';
 const ICON_EXTENSION = '.png';
 const STORAGE_READ_PATH_MAX_LENGTH = 255;
@@ -108,7 +107,7 @@ export const useAppsStore = defineStore('apps', () => {
 
     try {
       const data = await deviceStore.busyBar.StorageRead({ path: iconPath }, { as_array_buffer: true });
-      return await toDataUrl(new Blob([data], { type: 'image/png' }));
+      return await toDataUrl(new Blob([data], { type: MIME_PNG }));
     } catch {
       return undefined;
     }
@@ -130,9 +129,9 @@ export const useAppsStore = defineStore('apps', () => {
       const xhr = new XMLHttpRequest();
 
       xhr.open('POST', `${useRuntimeConfig().public.barUrl || window.location.origin}/api/apps/stage`);
-      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.setRequestHeader('Content-Type', MIME_BINARY);
       if (apiStore.apiKey) {
-        xhr.setRequestHeader('X-API-Token', apiStore.apiKey);
+        xhr.setRequestHeader(API_TOKEN_HEADER, apiStore.apiKey);
       }
       xhr.responseType = 'json';
 
@@ -208,7 +207,7 @@ export const useAppsStore = defineStore('apps', () => {
 
   async function readSettingsSchema (appId: string) {
     const data = await deviceStore.busyBar.StorageRead(
-      { path: `${APPS_PATH}/${appId}/${SETTINGS_SCHEMA_PATH}` },
+      { path: `${STORAGE_USER_ASSETS_DIR}/${appId}/${SETTINGS_SCHEMA_PATH}` },
       { as_array_buffer: true }
     );
 

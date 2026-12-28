@@ -2,14 +2,14 @@ import {
   ANIM_FILE_FRAME_HEADER_LENGTH,
   ANIM_FILE_HEADER_LENGTH,
   ANIM_FILE_SIGNATURE,
+  ANIM_MASK_ENCODING,
   ANIM_MASK_LONG_RUN_BITS,
-  ANIM_MASK_LONG_RUN_MARKER,
   ANIM_MASK_SHORT_RUN_BITS,
-  AnimMaskEncoding,
-  AnimPixelEncoding
-} from './seq2anim';
+  ANIM_PIXEL_ENCODING
+} from '../constants/anim';
+import { getAnimMaskLongRunMarker } from './seq2anim';
 
-export interface AnimationFrame {
+interface AnimationFrame {
   imageData: ImageData;
   // Ticks at the animation fps, not milliseconds.
   holdFrames: number;
@@ -22,6 +22,7 @@ export interface DecodedAnimation {
   frames: readonly AnimationFrame[];
 }
 
+const MASK_LONG_RUN_MARKER = getAnimMaskLongRunMarker();
 const LEGACY_SIGNATURE = 'bicycle0';
 const LEGACY_HEADER_LENGTH = 36;
 const LEGACY_FRAME_HEADER_LENGTH = 4;
@@ -198,11 +199,11 @@ function iterateMask (
     }
   };
 
-  if (encoding === AnimMaskEncoding.FullyBlack) {
+  if (encoding === ANIM_MASK_ENCODING.FullyBlack) {
     return;
   }
 
-  if (encoding === AnimMaskEncoding.FullyWhite) {
+  if (encoding === ANIM_MASK_ENCODING.FullyWhite) {
     place(0, pixelCount);
     return;
   }
@@ -210,7 +211,7 @@ function iterateMask (
   const reader = createBitReader(data, bitLength);
   let index = 0;
 
-  if (encoding === AnimMaskEncoding.Bitmap) {
+  if (encoding === ANIM_MASK_ENCODING.Bitmap) {
     while (!reader.done()) {
       if (reader.read(1)) {
         placeClipped(index, 1);
@@ -220,16 +221,16 @@ function iterateMask (
     return;
   }
 
-  if (encoding !== AnimMaskEncoding.RleFirstBlack && encoding !== AnimMaskEncoding.RleFirstWhite) {
+  if (encoding !== ANIM_MASK_ENCODING.RleFirstBlack && encoding !== ANIM_MASK_ENCODING.RleFirstWhite) {
     throw new Error(`Unsupported mask encoding ${encoding}`);
   }
 
-  let isWhite = encoding === AnimMaskEncoding.RleFirstWhite;
+  let isWhite = encoding === ANIM_MASK_ENCODING.RleFirstWhite;
 
   while (!reader.done()) {
     let runLength = reader.read(ANIM_MASK_SHORT_RUN_BITS);
 
-    if (runLength === ANIM_MASK_LONG_RUN_MARKER) {
+    if (runLength === MASK_LONG_RUN_MARKER) {
       runLength = reader.read(ANIM_MASK_LONG_RUN_BITS);
     }
 
@@ -243,15 +244,15 @@ function iterateMask (
 }
 
 function decodeFramePixels (data: Uint8Array, encoding: number, colorFormat: ColorFormat, pixelCount: number): Uint8Array {
-  if (encoding === AnimPixelEncoding.QoiLike) {
+  if (encoding === ANIM_PIXEL_ENCODING.QoiLike) {
     return decompressQoi(data, pixelCount);
   }
 
-  if (encoding === AnimPixelEncoding.Rle) {
+  if (encoding === ANIM_PIXEL_ENCODING.Rle) {
     return unpackPixels(decompressRle(data, getBlockSize(colorFormat), getPackedLength(colorFormat, pixelCount)), colorFormat);
   }
 
-  if (encoding === AnimPixelEncoding.Raw) {
+  if (encoding === ANIM_PIXEL_ENCODING.Raw) {
     return unpackPixels(data, colorFormat);
   }
 
@@ -445,7 +446,7 @@ function decodeLegacyAnimation (bytes: Uint8Array, maxFrames: number): DecodedAn
     const encoded = bytes.subarray(ptr, ptr + encodedLength);
     ptr += encodedLength;
 
-    const packed = encoding === AnimPixelEncoding.Rle
+    const packed = encoding === ANIM_PIXEL_ENCODING.Rle
       ? decompressRle(encoded, getBlockSize(colorFormat), getPackedLength(colorFormat, pixelCount))
       : encoded;
     const rgba = new Uint8ClampedArray(pixelCount * 4);

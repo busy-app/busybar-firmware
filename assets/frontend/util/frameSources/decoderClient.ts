@@ -85,7 +85,7 @@ function decodeAnimOnMainThread (buffer: ArrayBuffer, maxFrames?: number): Decod
   };
 }
 
-export function decodeFramesInWorker (request: DecodeRequest): Promise<DecodedFrameSet> {
+function decodeFramesInWorker (request: DecodeRequest): Promise<DecodedFrameSet> {
   const activeWorker = getWorker();
 
   if (!activeWorker) {

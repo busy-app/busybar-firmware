@@ -116,7 +116,7 @@ async function init () {
 
 onMounted(async () => {
   await init();
-  window.addEventListener('device-reconnected', init);
+  window.addEventListener(EVENTS_DEVICE_RECONNECTED, init);
 });
-onBeforeUnmount(() => window.removeEventListener('device-reconnected', init));
+onBeforeUnmount(() => window.removeEventListener(EVENTS_DEVICE_RECONNECTED, init));
 </script>

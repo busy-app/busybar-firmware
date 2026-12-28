@@ -1,9 +1,7 @@
-import {
-  VIDEO_CROP_MIN_SCALE,
-  VIDEO_FRAME_CACHE_MAX_WIDTH,
-  VIDEO_FRAME_CACHE_MEMORY_BUDGET,
-  VIDEO_SEEK_TIMEOUT_MS
-} from './videoLimits';
+import { VIDEO_CROP_MIN_SCALE, VIDEO_SEEK_TIMEOUT_MS } from '../constants/video';
+
+const FRAME_CACHE_MEMORY_BUDGET = 64 * 1024 * 1024;
+const FRAME_CACHE_MAX_WIDTH = 720;
 
 // Grid times and summed frame durations drift apart in floating point (5/15*1000 < 5*(1000/15)).
 const FRAME_TIME_EPSILON_MS = 1e-6;
@@ -47,7 +45,7 @@ export interface RenderVideoFramesOptions {
 }
 
 // A single drawImage downscale to 72x16 looks mushy, so render through a 4x canvas first.
-export const VIDEO_FRAME_SUPERSAMPLE = 4;
+const VIDEO_FRAME_SUPERSAMPLE = 4;
 
 export function getCoverCropRect (
   sourceWidth: number,
@@ -78,10 +76,10 @@ export function getVideoFrameCacheSize (
   frameCount: number
 ) {
   const aspect = sourceWidth / Math.max(1, sourceHeight);
-  const budgetPerFrame = VIDEO_FRAME_CACHE_MEMORY_BUDGET / Math.max(1, frameCount);
+  const budgetPerFrame = FRAME_CACHE_MEMORY_BUDGET / Math.max(1, frameCount);
   const budgetWidth = Math.sqrt((budgetPerFrame * aspect) / 4);
   // Budget wins over VIDEO_FRAME_SUPERSAMPLE: long clips cache below 4x (about 257px wide at 450 frames).
-  const affordableWidth = Math.min(VIDEO_FRAME_CACHE_MAX_WIDTH, budgetWidth);
+  const affordableWidth = Math.min(FRAME_CACHE_MAX_WIDTH, budgetWidth);
   const width = Math.max(1, Math.floor(Math.min(sourceWidth, affordableWidth)));
 
   return {
