@@ -1,3 +1,5 @@
+const GLASS_VARIANT = 'text-highlighted ring-1 ring-glass bg-accented/50 hover:bg-elevated focus:bg-elevated disabled:bg-elevated/50';
+
 export default defineAppConfig({
   ui: {
     icons: {
@@ -43,6 +45,12 @@ export default defineAppConfig({
           },
           xl: {
             base: 'py-3'
+          },
+          action: {
+            base: 'px-4 py-2.5 text-sm gap-1.5',
+            leadingIcon: 'size-5',
+            leadingAvatarSize: '2xs',
+            trailingIcon: 'size-5'
           }
         }
       },
@@ -76,8 +84,18 @@ export default defineAppConfig({
             base: 'py-2.5'
           }
         },
+        variant: {
+          glass: GLASS_VARIANT
+        },
         type: {
           file: 'cursor-pointer'
+        }
+      }
+    },
+    select: {
+      variants: {
+        variant: {
+          glass: GLASS_VARIANT
         }
       }
     },

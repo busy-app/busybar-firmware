@@ -32,7 +32,7 @@
         class="justify-center"
         :loading="pending === 'restart'"
         :disabled="settingsSaving || pending !== undefined"
-        :ui="BUTTON_UI"
+        size="action"
         @click="run('restart')"
       />
 
@@ -45,7 +45,7 @@
         class="justify-center"
         :loading="pending === 'stop' || pending === 'start'"
         :disabled="pending === 'restart' || (!running && settingsSaving)"
-        :ui="BUTTON_UI"
+        size="action"
         @click="run(running ? 'stop' : 'start')"
       />
     </template>
@@ -64,8 +64,6 @@ const ACTION_ERROR: Record<AppAction, string> = {
   stop: 'Couldn\'t stop the app',
   restart: 'Couldn\'t restart the app'
 };
-
-const BUTTON_UI = { base: UI_LARGE_BUTTON_CLASS };
 
 const props = defineProps<{
   appId: string;

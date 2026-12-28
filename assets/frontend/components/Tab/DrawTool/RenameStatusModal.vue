@@ -30,9 +30,8 @@
         name="status-name"
         aria-label="Status name"
         size="xl"
-        variant="soft"
+        variant="glass"
         autofocus
-        :ui="UI_GLASS_INPUT"
         :disabled="isRenaming"
         @keyup.enter="renameStatus"
       >

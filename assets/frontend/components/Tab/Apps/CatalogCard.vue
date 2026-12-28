@@ -15,10 +15,7 @@
         trailing-icon="i-ri-arrow-right-up-line"
         color="neutral"
         class="w-fit min-w-20 justify-center"
-        :ui="{
-          base: UI_LARGE_BUTTON_CLASS,
-          trailingIcon: 'size-5'
-        }"
+        size="action"
       />
     </template>
   </SectionCard>

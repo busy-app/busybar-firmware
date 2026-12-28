@@ -38,8 +38,7 @@
             :passwordrules="getPasswordRules()"
             inputmode="numeric"
             size="xl"
-            variant="soft"
-            :ui="UI_GLASS_INPUT"
+            variant="glass"
             :type="pms.passwordModel.showNew ? 'text' : 'password'"
             placeholder="From 4 to 10 digits"
           >

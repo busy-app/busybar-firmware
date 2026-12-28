@@ -141,8 +141,7 @@
             :maxlength="maxNameLength"
             name="new-name"
             size="xl"
-            variant="soft"
-            :ui="UI_GLASS_INPUT"
+            variant="glass"
             :disabled="loading.rename"
             @keyup.enter="updateDeviceName"
           >

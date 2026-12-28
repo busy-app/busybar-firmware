@@ -237,8 +237,7 @@
             v-model="mkdirNameModel"
             name="mkdir"
             size="xl"
-            variant="soft"
-            :ui="UI_GLASS_INPUT"
+            variant="glass"
             :disabled="loading.mkdir"
             @keyup.enter="mkdir"
           />

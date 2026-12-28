@@ -12,9 +12,7 @@
         color="neutral"
         variant="outline"
         class="w-fit"
-        :ui="{
-          base: UI_LARGE_BUTTON_CLASS
-        }"
+        size="action"
         @click="emit('add')"
       />
     </template>
