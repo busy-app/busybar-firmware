@@ -21,7 +21,7 @@ static jerry_value_t
         return value_str;
     }
     SizedBuffer value;
-    js_string_to_buffer(value_arg, &value);
+    js_string_to_buffer(value_str, &value);
     jerry_value_t result;
     if(http_form_data_add_string(
            instance->form_data, key, sized_buffer_to_const(value), FORM_DATA_TEXT_MIME)) {

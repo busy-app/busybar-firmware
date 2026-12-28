@@ -61,7 +61,7 @@ static void http_form_data_add(HttpFormData* instance, const HttpFormDataEntry* 
 
 static bool http_form_data_check_parameter(const char* param) {
     return strchr(param, '\r') == NULL && strchr(param, '\n') == NULL &&
-           strchr(param, '"') == NULL;
+           strchr(param, '"') == NULL && strchr(param, '\\') == NULL;
 }
 
 static bool http_form_data_check_content_type(const char* param) {

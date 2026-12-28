@@ -45,9 +45,27 @@ static jerry_value_t blob_each_part_callback(jerry_value_t part, void* context) 
         jerry_size_t byte_offset = 0;
         jerry_size_t byte_length = 0;
         jerry_value_t arraybuffer = jerry_typedarray_buffer(part, &byte_offset, &byte_length);
-        furi_check(jerry_value_is_arraybuffer(arraybuffer));
-        blob_append_arraybuffer(dst, arraybuffer, &byte_offset, &byte_length);
+        furi_check(
+            jerry_value_is_arraybuffer(arraybuffer) ||
+            jerry_value_is_shared_arraybuffer(arraybuffer));
+        jerry_value_t result =
+            blob_append_arraybuffer(dst, arraybuffer, &byte_offset, &byte_length);
         jerry_value_free(arraybuffer);
+        return result;
+    } else if(jerry_value_is_dataview(part)) {
+        jerry_size_t byte_offset = 0;
+        jerry_size_t byte_length = 0;
+        jerry_value_t arraybuffer = jerry_dataview_buffer(part, &byte_offset, &byte_length);
+        if(jerry_value_is_exception(arraybuffer)) {
+            return arraybuffer;
+        }
+        furi_check(
+            jerry_value_is_arraybuffer(arraybuffer) ||
+            jerry_value_is_shared_arraybuffer(arraybuffer));
+        jerry_value_t result =
+            blob_append_arraybuffer(dst, arraybuffer, &byte_offset, &byte_length);
+        jerry_value_free(arraybuffer);
+        return result;
     } else if(jerry_value_is_string(part)) {
         SizedBuffer buffer = {0};
         js_string_to_buffer(part, &buffer);
