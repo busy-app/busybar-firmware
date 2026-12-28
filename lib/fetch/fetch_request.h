@@ -7,7 +7,7 @@
 #include <toolbox/sized_buffer.h>
 
 /** Maximum number of additional request headers. */
-#define FETCH_HEADERS_COUNT_MAX (12)
+#define FETCH_HEADERS_COUNT_MAX (13)
 
 #ifdef __cplusplus
 extern "C" {

@@ -12,13 +12,16 @@ typedef struct BlobNative {
 static void blob_free_cb(void* native_p, jerry_object_native_info_t* info_p);
 static const jerry_object_native_info_t blob_native_info = {.free_cb = blob_free_cb};
 
-static void blob_append_arraybuffer(
+static jerry_value_t blob_append_arraybuffer(
     struct ByteArray_s* dst,
     jerry_value_t arraybuffer,
     const jerry_size_t* byte_offset,
     const jerry_size_t* byte_length) {
     jerry_size_t size = jerry_arraybuffer_size(arraybuffer);
     uint8_t* data = jerry_arraybuffer_data(arraybuffer);
+    if(data == NULL) {
+        return jerry_throw_sz(JERRY_ERROR_TYPE, "Out of memory");
+    }
     if(byte_offset) {
         data += *byte_offset;
     }
@@ -30,13 +33,14 @@ static void blob_append_arraybuffer(
         .buffer = data,
     };
     byte_array_append_buffer(dst, buffer);
+    return jerry_undefined();
 }
 
 static jerry_value_t blob_each_part_callback(jerry_value_t part, void* context) {
     struct ByteArray_s* dst = context;
 
-    if(jerry_value_is_arraybuffer(part)) {
-        blob_append_arraybuffer(dst, part, NULL, NULL);
+    if(jerry_value_is_arraybuffer(part) || jerry_value_is_shared_arraybuffer(part)) {
+        return blob_append_arraybuffer(dst, part, NULL, NULL);
     } else if(jerry_value_is_typedarray(part)) {
         jerry_size_t byte_offset = 0;
         jerry_size_t byte_length = 0;

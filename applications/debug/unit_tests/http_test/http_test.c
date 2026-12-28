@@ -332,7 +332,8 @@ MU_TEST(http_form_data_test_empty) {
 
 MU_TEST(http_form_data_test_string) {
     HttpFormData* form_data = http_form_data_alloc();
-    mu_check(http_form_data_add_string(form_data, "key", "value", "text/plain"));
+    mu_check(http_form_data_add_string(
+        form_data, "key", (SizedBufferConst){.buffer = "value", .size = 5}, "text/plain"));
     ByteArray_t ba;
     ByteArray_init(ba);
     http_form_data_serialize(form_data, "BOUNDARY", ba);
@@ -371,8 +372,10 @@ MU_TEST(http_form_data_test_file) {
 
 MU_TEST(http_form_data_test_multivalue) {
     HttpFormData* form_data = http_form_data_alloc();
-    mu_check(http_form_data_add_string(form_data, "key", "value1", "text/plain"));
-    mu_check(http_form_data_add_string(form_data, "key", "value2", "text/plain"));
+    mu_check(http_form_data_add_string(
+        form_data, "key", (SizedBufferConst){.buffer = "value1", .size = 6}, "text/plain"));
+    mu_check(http_form_data_add_string(
+        form_data, "key", (SizedBufferConst){.buffer = "value2", .size = 6}, "text/plain"));
     ByteArray_t ba;
     ByteArray_init(ba);
     http_form_data_serialize(form_data, "BOUNDARY", ba);
@@ -393,8 +396,10 @@ MU_TEST(http_form_data_test_multivalue) {
 
 MU_TEST(http_form_data_test_multikey) {
     HttpFormData* form_data = http_form_data_alloc();
-    mu_check(http_form_data_add_string(form_data, "key1", "value", "text/plain"));
-    mu_check(http_form_data_add_string(form_data, "key2", "value", "text/plain"));
+    mu_check(http_form_data_add_string(
+        form_data, "key1", (SizedBufferConst){.buffer = "value", .size = 5}, "text/plain"));
+    mu_check(http_form_data_add_string(
+        form_data, "key2", (SizedBufferConst){.buffer = "value", .size = 5}, "text/plain"));
     ByteArray_t ba;
     ByteArray_init(ba);
     http_form_data_serialize(form_data, "BOUNDARY", ba);

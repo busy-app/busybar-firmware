@@ -51,9 +51,11 @@ static void fetch_request_headers_append_unique(
     const uint32_t headers_count = headers->count;
     furi_check(headers_count < FETCH_HEADERS_COUNT_MAX);
 
+    size_t key_len = strlen(key);
+
     bool found = false;
     for(size_t i = 0; i != headers->count; ++i) {
-        if(strcasestr(headers->data[i], key) == headers->data[i]) {
+        if(strncasecmp(headers->data[i], key, key_len) == 0 && headers->data[i][key_len] == ':') {
             free((void*)headers->data[i]);
             fetch_request_headers_set(headers, i, key, value);
             found = true;
@@ -367,9 +369,12 @@ static jerry_value_t parse_request_body_form_data(jerry_value_t body, FetchReque
 }
 
 static jerry_value_t parse_request_body_blob(jerry_value_t body, FetchRequest* request) {
-    request->body = js_blob_get_buffer(body);
-
     const FuriString* content_type = js_blob_get_mime(body);
+    if(!parse_request_header_value_is_valid(furi_string_get_cstr(content_type))) {
+        return jerry_throw_sz(JERRY_ERROR_TYPE, "Invalid MIME value");
+    }
+    request->body = sized_buffer_to_const(sized_buffer_const_copy(js_blob_get_buffer(body)));
+
     fetch_request_headers_append_unique(
         &request->headers, "Content-Type", furi_string_get_cstr(content_type));
 

@@ -20,14 +20,16 @@ static jerry_value_t
     if(jerry_value_is_exception(value_str)) {
         return value_str;
     }
-    char* value = js_string_to_c_string(value_str);
+    SizedBuffer value;
+    js_string_to_buffer(value_arg, &value);
     jerry_value_t result;
-    if(http_form_data_add_string(instance->form_data, key, value, FORM_DATA_TEXT_MIME)) {
+    if(http_form_data_add_string(
+           instance->form_data, key, sized_buffer_to_const(value), FORM_DATA_TEXT_MIME)) {
         result = jerry_undefined();
     } else {
         result = jerry_throw_sz(JERRY_ERROR_TYPE, "Invalid parameter");
     }
-    free(value);
+    free(value.buffer);
     jerry_value_free(value_str);
     return result;
 }

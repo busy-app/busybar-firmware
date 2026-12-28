@@ -25,7 +25,7 @@ typedef struct HttpFormDataEntry {
     HttpFormDataValueType type;
     FuriString* content_type;
     union {
-        FuriString* string;
+        SizedBuffer string;
         HttpFormDataValueFile file;
     } value;
 } HttpFormDataEntry;
@@ -48,7 +48,7 @@ static void http_form_data_entry_clear(HttpFormDataEntry* instance) {
     furi_string_free(instance->key);
     furi_string_free(instance->content_type);
     if(instance->type == HttpFormDataValueTypeString) {
-        furi_string_free(instance->value.string);
+        free(instance->value.string.buffer);
     } else if(instance->type == HttpFormDataValueTypeFile) {
         furi_string_free(instance->value.file.filename);
         free(instance->value.file.data.buffer);
@@ -82,11 +82,10 @@ void http_form_data_free(HttpFormData* instance) {
 bool http_form_data_add_string(
     HttpFormData* instance,
     const char* key,
-    const char* value,
+    SizedBufferConst value,
     const char* content_type) {
     furi_check(instance);
     furi_check(key);
-    furi_check(value);
 
     if(!http_form_data_check_parameter(key)) {
         return false;
@@ -100,7 +99,7 @@ bool http_form_data_add_string(
         .key = furi_string_alloc_set(key),
         .content_type = furi_string_alloc_set(
             content_type ? content_type : HTTP_FORM_DATA_DEFAULT_TEXT_CONTENT_TYPE),
-        .value.string = furi_string_alloc_set(value),
+        .value.string = sized_buffer_const_copy(value),
     };
 
     http_form_data_add(instance, &form_data_value);
@@ -163,7 +162,7 @@ void http_form_data_serialize(const HttpFormData* instance, const char* boundary
         furi_string_free(headers);
 
         if(entry->type == HttpFormDataValueTypeString) {
-            byte_array_append_string(dst, entry->value.string);
+            byte_array_append_buffer(dst, sized_buffer_to_const(entry->value.string));
         } else if(entry->type == HttpFormDataValueTypeFile) {
             byte_array_append_buffer(dst, sized_buffer_to_const(entry->value.file.data));
         }

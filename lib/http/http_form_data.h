@@ -28,7 +28,7 @@ void http_form_data_free(HttpFormData* instance);
 bool http_form_data_add_string(
     HttpFormData* instance,
     const char* key,
-    const char* value,
+    SizedBufferConst value,
     const char* content_type);
 
 /**
