@@ -54,6 +54,7 @@ const APPS_PATH = '/ext/user_assets';
 const SETTINGS_SCHEMA_PATH = 'appmeta/settings.json';
 const ICON_EXTENSION = '.png';
 const STORAGE_READ_PATH_MAX_LENGTH = 255;
+const HTTP_STATUS_NOT_FOUND = 404;
 
 function toDataUrl (blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -81,7 +82,7 @@ export const useAppsStore = defineStore('apps', () => {
     loading.value = true;
 
     try {
-      const result = await deviceStore.busyBar.AppsList();
+      const result = await deviceStore.busyBar.appsList();
       const loadedIcons: Record<string, string> = {};
 
       for (const app of result.apps) {
@@ -107,7 +108,7 @@ export const useAppsStore = defineStore('apps', () => {
     }
 
     try {
-      const data = await deviceStore.busyBar.StorageRead({ path: iconPath }, { as_array_buffer: true });
+      const data = await deviceStore.busyBar.storageRead({ path: iconPath }, { as_array_buffer: true });
       return await toDataUrl(new Blob([data], { type: 'image/png' }));
     } catch {
       return undefined;
@@ -160,7 +161,7 @@ export const useAppsStore = defineStore('apps', () => {
 
   function installApp (installKey: number) {
     return whileDeviceIsBusy(async () => {
-      await deviceStore.busyBar.AppsInstall({ install_key: installKey }, { timeout: 0 });
+      await deviceStore.busyBar.appsInstall({ install_key: installKey }, { timeout: 0 });
       await fetchApps();
     });
   }
@@ -176,6 +177,18 @@ export const useAppsStore = defineStore('apps', () => {
     }
     settingsSavedByApp.value[appId] = false;
     runningAppId.value = appId;
+  }
+
+  async function fetchRunningApp () {
+    try {
+      const result = await deviceStore.busyBar.appsRunningGet();
+      runningAppId.value = result.app_id;
+    } catch (error) {
+      // 404 means no app is running; other errors keep the last known state until the next check.
+      if (httpErrorStatus(error) === HTTP_STATUS_NOT_FOUND) {
+        runningAppId.value = undefined;
+      }
+    }
   }
 
   async function quitApp () {
@@ -200,14 +213,14 @@ export const useAppsStore = defineStore('apps', () => {
 
   function removeApp (appId: string) {
     return whileDeviceIsBusy(async () => {
-      await deviceStore.busyBar.AppsRemove({ app_id: appId }, { timeout: 0 });
+      await deviceStore.busyBar.appsRemove({ app_id: appId }, { timeout: 0 });
       settingsSavedByApp.value[appId] = false;
       await fetchApps();
     });
   }
 
   async function readSettingsSchema (appId: string) {
-    const data = await deviceStore.busyBar.StorageRead(
+    const data = await deviceStore.busyBar.storageRead(
       { path: `${APPS_PATH}/${appId}/${SETTINGS_SCHEMA_PATH}` },
       { as_array_buffer: true }
     );
@@ -216,11 +229,11 @@ export const useAppsStore = defineStore('apps', () => {
   }
 
   function getSettings (appId: string) {
-    return deviceStore.busyBar.AppsSettingsGet({ app_id: appId });
+    return deviceStore.busyBar.appsSettingsGet({ app_id: appId });
   }
 
   async function setSettings (appId: string, settings: AppSettingsDocument) {
-    const result = await deviceStore.busyBar.AppsSettingsSet({ app_id: appId, settings });
+    const result = await deviceStore.busyBar.appsSettingsSet({ app_id: appId, settings });
     settingsSavedByApp.value[appId] = true;
     return result;
   }
@@ -231,6 +244,7 @@ export const useAppsStore = defineStore('apps', () => {
     loading,
     loaded,
     runningAppId,
+    fetchRunningApp,
     settingsSavedByApp,
     fetchApps,
     readIcon,

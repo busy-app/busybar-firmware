@@ -105,4 +105,6 @@ async function run (action: AppAction) {
     pending.value = undefined;
   }
 }
+
+onMounted(appsStore.fetchRunningApp);
 </script>
