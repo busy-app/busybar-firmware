@@ -68,6 +68,10 @@ function hasPathQuery (): boolean {
 }
 
 async function init () {
+  if (isSettingsSectionId(route.query[SETTINGS_SECTION_QUERY_KEY])) {
+    tabStore.currentTab = 'settings';
+  }
+
   try {
     await deviceStore.fetchDeviceName(true);
 

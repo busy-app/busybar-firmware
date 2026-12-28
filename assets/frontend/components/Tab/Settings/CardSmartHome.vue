@@ -55,7 +55,7 @@
             trailing-icon="i-bi-chevron-right"
             class="w-full gap-2 rounded-none p-4 text-left text-base font-normal"
             :ui="{ trailingIcon: 'size-6 text-muted' }"
-            @click="emit('openHomeAssistant')"
+            @click="openSection('home-assistant')"
           >
             <span class="flex min-w-0 grow flex-col gap-1">
               <span class="flex items-center gap-2">
@@ -202,10 +202,6 @@
 <script setup lang="ts">
 import { drawQrCodeOnCanvas } from '../../../util/qrCode';
 
-const emit = defineEmits<{
-  openHomeAssistant: [];
-}>();
-
 const REBOOT_TIMEOUT_MS = 60_000;
 let rebootTimeout: ReturnType<typeof setTimeout> | null = null;
 
@@ -213,6 +209,7 @@ const matterStore = useMatterStore();
 const accessTokensStore = useAccessTokensStore();
 const colorMode = useColorMode();
 const appConfig = useAppConfig();
+const { openSection } = useSettingsSection();
 
 const matterQrCanvasRef = useTemplateRef<HTMLCanvasElement>('matterQrCanvasRef');
 const showMatterDeleteModal = ref(false);
