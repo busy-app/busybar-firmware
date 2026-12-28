@@ -148,11 +148,7 @@ bool http_form_data_add_file(
         return false;
     }
 
-    SizedBuffer own_data = {
-        .size = data.size,
-        .buffer = malloc(data.size),
-    };
-    memcpy(own_data.buffer, data.buffer, data.size);
+    SizedBuffer own_data = sized_buffer_const_copy(data);
 
     HttpFormDataValue form_data_value = {
         .type = HttpFormDataValueTypeFile,
@@ -214,7 +210,7 @@ void http_form_data_serialize(const HttpFormData* instance, const char* boundary
 
 FuriString* http_form_data_gen_boundary(void) {
     static const char boundary_charset[] =
-        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'()+_-,./:=?";
+        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
     FuriString* result = furi_string_alloc();
     for(size_t i = 0; i != HTTP_FORM_DATA_GENERATED_BOUNDARY_LENGTH; ++i) {
         furi_string_push_back(result, boundary_charset[rand() % (sizeof(boundary_charset) - 1)]);

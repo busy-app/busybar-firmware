@@ -67,6 +67,7 @@ static jerry_value_t form_data_append(
     FormDataNative* instance =
         jerry_object_get_native_ptr(call_info->this_value, &form_data_native_info);
     JS_CHECK_INSTANCE();
+    JS_CHECK_ARGS_COUNT(2);
 
     jerry_value_t str_key = jerry_value_to_string(JS_ARG(0));
     if(jerry_value_is_exception(str_key)) {

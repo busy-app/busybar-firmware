@@ -15,7 +15,7 @@
 
 #define TAG "JsFetchRequest"
 
-#define JS_FETCH_HEADER_COUNT_MAX (FETCH_HEADERS_COUNT_MAX - 1)
+#define JS_FETCH_HEADER_COUNT_MAX (FETCH_HEADERS_COUNT_MAX - 2) // 1 for FormData's content-type, 2 for JS_FETCH_EXTRA_HEADER
 
 #define JS_FETCH_HEADER_KEY_TOKEN_CHARS "!#$%&'*+-.^_`|~"
 
@@ -336,9 +336,18 @@ static jerry_value_t parse_request_body_form_data(jerry_value_t body, FetchReque
     return jerry_undefined();
 }
 
+static jerry_value_t parse_request_body_blob(jerry_value_t body, FetchRequest* request) {
+    request->body = js_blob_get_buffer(body);
+
+    const FuriString* content_type = js_blob_get_mime(body);
+    fetch_request_headers_append(
+        &request->headers, "Content-Type", furi_string_get_cstr(content_type));
+
+    return jerry_undefined();
+}
+
 static jerry_value_t parse_request_body_string(jerry_value_t body, FetchRequest* request) {
     const jerry_value_t body_val_str = jerry_value_to_string(body);
-    jerry_value_free(body);
 
     if(jerry_value_is_exception(body_val_str)) {
         return body_val_str;
@@ -376,9 +385,12 @@ static jerry_value_t parse_request_body(jerry_value_t obj, FetchRequest* request
 
         if(js_is_instance_of(body_val, JS_FORM_DATA_CLASS_NAME)) {
             result = parse_request_body_form_data(body_val, request);
+        } else if(js_is_instance_of(body_val, JS_BLOB_CLASS_NAME)) {
+            result = parse_request_body_blob(body_val, request);
         } else {
             result = parse_request_body_string(body_val, request);
         }
+        jerry_value_free(body_val);
     } while(false);
 
     return result;

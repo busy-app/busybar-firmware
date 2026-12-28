@@ -142,6 +142,22 @@ FuriString* js_string_to_furi_string(jerry_value_t value) {
     return result;
 }
 
+bool js_string_to_buffer(jerry_value_t value, SizedBuffer* dst) {
+    if(!jerry_value_is_string(value)) {
+        return false;
+    }
+
+    size_t length = jerry_string_size(value, JERRY_ENCODING_UTF8);
+    dst->size = length;
+    if(length != 0) {
+        dst->buffer = malloc(length);
+        jerry_string_to_buffer(value, JERRY_ENCODING_UTF8, (jerry_char_t*)dst->buffer, length);
+    } else {
+        dst->buffer = NULL;
+    }
+    return true;
+}
+
 bool js_exception_is_null(jerry_value_t exception) {
     furi_check(jerry_value_is_exception(exception));
     jerry_value_t val = jerry_exception_value(exception, false);

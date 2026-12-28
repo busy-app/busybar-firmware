@@ -2,6 +2,8 @@
 
 #include <toolbox/byte_array.h>
 
+#define JS_BLOB_DEFAULT_MIME "application/octet-stream"
+
 typedef struct BlobNative {
     ByteArray_t data;
     FuriString* mime;
@@ -43,18 +45,36 @@ static jerry_value_t blob_each_part_callback(jerry_value_t part, void* context) 
         blob_append_arraybuffer(dst, arraybuffer, &byte_offset, &byte_length);
         jerry_value_free(arraybuffer);
     } else if(jerry_value_is_string(part)) {
-        FuriString* string = js_string_to_furi_string(part);
-        byte_array_append_string(dst, string);
-        furi_string_free(string);
+        SizedBuffer buffer = {0};
+        js_string_to_buffer(part, &buffer);
+        byte_array_append_buffer(dst, sized_buffer_to_const(buffer));
+        if(buffer.buffer) {
+            free(buffer.buffer);
+        }
     } else if(js_is_instance_of(part, JS_BLOB_CLASS_NAME)) {
         SizedBufferConst buffer = js_blob_get_buffer(part);
         byte_array_append_buffer(dst, buffer);
+    } else {
+        jerry_value_t string_value = jerry_value_to_string(part);
+        if(jerry_value_is_exception(string_value)) {
+            return string_value;
+        }
+        SizedBuffer buffer = {0};
+        js_string_to_buffer(string_value, &buffer);
+        jerry_value_free(string_value);
+        byte_array_append_buffer(dst, sized_buffer_to_const(buffer));
+        if(buffer.buffer) {
+            free(buffer.buffer);
+        }
     }
     return jerry_undefined();
 }
 
 static jerry_value_t blob_parse_parts(ByteArray_t dst, jerry_value_t parts_arg) {
     ByteArray_init(dst);
+    if(jerry_value_is_undefined(parts_arg)) {
+        return jerry_undefined();
+    }
     jerry_value_t result = js_iterate(parts_arg, blob_each_part_callback, dst);
     if(jerry_value_is_exception(result)) {
         ByteArray_clear(dst);
@@ -66,11 +86,13 @@ static FuriString* blob_parse_mime(jerry_value_t options_arg) {
     FuriString* result = NULL;
     if(js_object_has_property(options_arg, "type")) {
         jerry_value_t type = jerry_object_get_sz(options_arg, "type");
-        result = js_value_to_furi_string(type);
+        if(!jerry_value_is_undefined(type)) {
+            result = js_value_to_furi_string(type);
+        }
         jerry_value_free(type);
     }
     if(result == NULL) {
-        result = furi_string_alloc();
+        result = furi_string_alloc_set(JS_BLOB_DEFAULT_MIME);
     }
     return result;
 }

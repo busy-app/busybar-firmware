@@ -30,10 +30,14 @@ void byte_array_append_c_str(ByteArray_t dst, const char* src) {
 }
 
 SizedBufferConst byte_array_get_buffer(const ByteArray_t src) {
-    return (SizedBufferConst){
-        .buffer = ByteArray_cget(src, 0),
-        .size = ByteArray_size(src),
-    };
+    if(ByteArray_size(src) != 0) {
+        return (SizedBufferConst){
+            .buffer = ByteArray_cget(src, 0),
+            .size = ByteArray_size(src),
+        };
+    } else {
+        return (SizedBufferConst){ 0 };
+    }
 }
 
 #if M_CORE_VERSION_MAJOR != 0 || M_CORE_VERSION_MINOR != 7 || M_CORE_VERSION_PATCHLEVEL != 0
