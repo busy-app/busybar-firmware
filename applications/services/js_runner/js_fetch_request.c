@@ -22,18 +22,47 @@
 
 typedef jerry_value_t (*ParseRequestStep)(jerry_value_t obj, FetchRequest* request);
 
-static void
-    fetch_request_headers_append(FetchRequestHeaders* headers, const char* key, const char* value) {
-    const uint32_t headers_count = headers->count;
-    furi_check(headers_count < FETCH_HEADERS_COUNT_MAX);
-
+static void fetch_request_headers_set(
+    FetchRequestHeaders* headers,
+    size_t index,
+    const char* key,
+    const char* value) {
     const size_t buf_size = strlen(key) + strlen(value) + sizeof(": ");
 
     char* header = malloc(buf_size);
     sprintf(header, "%s: %s", key, value);
 
-    headers->data[headers_count] = header;
+    headers->data[index] = header;
+}
+
+static void
+    fetch_request_headers_append(FetchRequestHeaders* headers, const char* key, const char* value) {
+    const uint32_t headers_count = headers->count;
+    furi_check(headers_count < FETCH_HEADERS_COUNT_MAX);
+
+    fetch_request_headers_set(headers, headers_count, key, value);
     headers->count = headers_count + 1;
+}
+
+static void fetch_request_headers_append_unique(
+    FetchRequestHeaders* headers,
+    const char* key,
+    const char* value) {
+    const uint32_t headers_count = headers->count;
+    furi_check(headers_count < FETCH_HEADERS_COUNT_MAX);
+
+    bool found = false;
+    for(size_t i = 0; i != headers->count; ++i) {
+        if(strcasestr(headers->data[i], key) == headers->data[i]) {
+            free((void*)headers->data[i]);
+            fetch_request_headers_set(headers, i, key, value);
+            found = true;
+            break;
+        }
+    }
+    if(!found) {
+        fetch_request_headers_append(headers, key, value);
+    }
 }
 
 static void fetch_request_headers_append_extra(FetchRequestHeaders* headers) {
@@ -318,7 +347,7 @@ static jerry_value_t parse_request_body_form_data(jerry_value_t body, FetchReque
 
     FuriString* content_type = furi_string_alloc_printf(
         "multipart/form-data; boundary=%s", furi_string_get_cstr(boundary));
-    fetch_request_headers_append(
+    fetch_request_headers_append_unique(
         &request->headers, "Content-Type", furi_string_get_cstr(content_type));
     furi_string_free(content_type);
 
@@ -341,7 +370,7 @@ static jerry_value_t parse_request_body_blob(jerry_value_t body, FetchRequest* r
     request->body = js_blob_get_buffer(body);
 
     const FuriString* content_type = js_blob_get_mime(body);
-    fetch_request_headers_append(
+    fetch_request_headers_append_unique(
         &request->headers, "Content-Type", furi_string_get_cstr(content_type));
 
     return jerry_undefined();
