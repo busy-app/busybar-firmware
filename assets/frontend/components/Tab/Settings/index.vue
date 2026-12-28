@@ -8,6 +8,7 @@
     <TabSettingsCardTimezone />
     <TabSettingsCardSmartHome @open-home-assistant="showHomeAssistant = true" />
     <TabSettingsCardAbout />
+    <TabSettingsCardOffBehavior />
     <TabSettingsCardDebug />
   </template>
 </template>
