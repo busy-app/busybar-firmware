@@ -336,7 +336,7 @@ jerry_value_t js_iterate(jerry_value_t iterable, JsIterateCallback callback, voi
                     is_done = true;
                     break;
                 }
-                if(jerry_value_is_true(done)) {
+                if(jerry_value_to_boolean(done)) {
                     is_done = true;
                 } else {
                     jerry_value_t value = jerry_object_get_sz(next_result, "value");

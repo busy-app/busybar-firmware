@@ -4,7 +4,6 @@
 #include <toolbox/sized_buffer.h>
 
 #include <m-array.h>
-#include <m-dict.h>
 
 #define HTTP_FORM_DATA_DEFAULT_TEXT_CONTENT_TYPE "text/plain"
 #define HTTP_FORM_DATA_DEFAULT_FILE_CONTENT_TYPE "application/octet-stream"
@@ -21,49 +20,32 @@ typedef struct HttpFormDataValueFile {
     SizedBuffer data;
 } HttpFormDataValueFile;
 
-typedef struct HttpFormDataValue {
+typedef struct HttpFormDataEntry {
+    FuriString* key;
     HttpFormDataValueType type;
     FuriString* content_type;
     union {
         FuriString* string;
         HttpFormDataValueFile file;
     } value;
-} HttpFormDataValue;
+} HttpFormDataEntry;
 
-static void http_form_data_value_init(HttpFormDataValue* instance);
-static void http_form_data_value_clear(HttpFormDataValue* instance);
+static void http_form_data_entry_clear(HttpFormDataEntry* instance);
 
-#define HTTP_FORM_DATA_VALUE_OPLIST             \
-    M_OPEXTEND(                                 \
-        M_POD_OPLIST,                           \
-        INIT(API_2(http_form_data_value_init)), \
-        CLEAR(API_2(http_form_data_value_clear)))
+#define HTTP_FORM_DATA_VALUE_OPLIST \
+    M_OPEXTEND(M_POD_OPLIST, CLEAR(API_2(http_form_data_entry_clear)))
 
-ARRAY_DEF(HttpFormDataValueArray, HttpFormDataValue, HTTP_FORM_DATA_VALUE_OPLIST);
+ARRAY_DEF(HttpFormDataEntryArray, HttpFormDataEntry, HTTP_FORM_DATA_VALUE_OPLIST);
 
 #define HTTP_FORM_DATA_VALUE_ARRAY_OPLIST \
-    ARRAY_OPLIST(HttpFormDataValueArray, HTTP_FORM_DATA_VALUE_OPLIST)
-
-DICT_DEF2(
-    HttpFormDataValueDict,
-    FuriString*,
-    FURI_STRING_OPLIST,
-    HttpFormDataValueArray_t,
-    HTTP_FORM_DATA_VALUE_ARRAY_OPLIST);
+    ARRAY_OPLIST(HttpFormDataEntryArray, HTTP_FORM_DATA_VALUE_OPLIST)
 
 typedef struct HttpFormData {
-    HttpFormDataValueDict_t values;
+    HttpFormDataEntryArray_t values;
 } HttpFormData;
 
-static void http_form_data_value_init(HttpFormDataValue* instance) {
-    *instance = (HttpFormDataValue){
-        .type = HttpFormDataValueTypeString,
-        .content_type = furi_string_alloc(),
-        .value.string = furi_string_alloc(),
-    };
-}
-
-static void http_form_data_value_clear(HttpFormDataValue* instance) {
+static void http_form_data_entry_clear(HttpFormDataEntry* instance) {
+    furi_string_free(instance->key);
     furi_string_free(instance->content_type);
     if(instance->type == HttpFormDataValueTypeString) {
         furi_string_free(instance->value.string);
@@ -73,12 +55,8 @@ static void http_form_data_value_clear(HttpFormDataValue* instance) {
     }
 }
 
-static void
-    http_form_data_add(HttpFormData* instance, const char* key, const HttpFormDataValue* value) {
-    FuriString* own_key = furi_string_alloc_set(key);
-    HttpFormDataValueArray_t* values = HttpFormDataValueDict_safe_get(instance->values, own_key);
-    furi_string_free(own_key);
-    HttpFormDataValueArray_push_back(*values, *value);
+static void http_form_data_add(HttpFormData* instance, const HttpFormDataEntry* value) {
+    HttpFormDataEntryArray_push_back(instance->values, *value);
 }
 
 static bool http_form_data_check_parameter(const char* param) {
@@ -92,12 +70,12 @@ static bool http_form_data_check_content_type(const char* param) {
 
 HttpFormData* http_form_data_alloc(void) {
     HttpFormData* instance = malloc(sizeof(HttpFormData));
-    HttpFormDataValueDict_init(instance->values);
+    HttpFormDataEntryArray_init(instance->values);
     return instance;
 }
 
 void http_form_data_free(HttpFormData* instance) {
-    HttpFormDataValueDict_clear(instance->values);
+    HttpFormDataEntryArray_clear(instance->values);
     free(instance);
 }
 
@@ -117,14 +95,15 @@ bool http_form_data_add_string(
         return false;
     }
 
-    HttpFormDataValue form_data_value = {
+    HttpFormDataEntry form_data_value = {
         .type = HttpFormDataValueTypeString,
+        .key = furi_string_alloc_set(key),
         .content_type = furi_string_alloc_set(
             content_type ? content_type : HTTP_FORM_DATA_DEFAULT_TEXT_CONTENT_TYPE),
         .value.string = furi_string_alloc_set(value),
     };
 
-    http_form_data_add(instance, key, &form_data_value);
+    http_form_data_add(instance, &form_data_value);
     return true;
 }
 
@@ -150,58 +129,46 @@ bool http_form_data_add_file(
 
     SizedBuffer own_data = sized_buffer_const_copy(data);
 
-    HttpFormDataValue form_data_value = {
+    HttpFormDataEntry form_data_value = {
         .type = HttpFormDataValueTypeFile,
+        .key = furi_string_alloc_set(key),
         .content_type = furi_string_alloc_set(
             content_type ? content_type : HTTP_FORM_DATA_DEFAULT_FILE_CONTENT_TYPE),
         .value.file.data = own_data,
         .value.file.filename = furi_string_alloc_set(filename)};
 
-    http_form_data_add(instance, key, &form_data_value);
+    http_form_data_add(instance, &form_data_value);
     return true;
 }
 
 void http_form_data_serialize(const HttpFormData* instance, const char* boundary, ByteArray_t dst) {
-    HttpFormDataValueDict_it_t key_iter;
-    HttpFormDataValueDict_it(key_iter, instance->values);
-    while(!HttpFormDataValueDict_end_p(key_iter)) {
-        const HttpFormDataValueDict_itref_t* entry = HttpFormDataValueDict_cref(key_iter);
-        const FuriString* key = entry->key;
+    HttpFormDataEntryArray_it_t value_iter;
+    HttpFormDataEntryArray_it(value_iter, instance->values);
+    while(!HttpFormDataEntryArray_end_p(value_iter)) {
+        byte_array_append_c_str(dst, "--");
+        byte_array_append_c_str(dst, boundary);
+        byte_array_append_c_str(dst, "\r\n");
 
-        HttpFormDataValueArray_it_t value_iter;
-        HttpFormDataValueArray_it(value_iter, entry->value);
-        while(!HttpFormDataValueArray_end_p(value_iter)) {
-            byte_array_append_c_str(dst, "--");
-            byte_array_append_c_str(dst, boundary);
-            byte_array_append_c_str(dst, "\r\n");
-
-            const HttpFormDataValue* value = HttpFormDataValueArray_cref(value_iter);
-            FuriString* headers = furi_string_alloc_printf(
-                "Content-Disposition: form-data; name=\"%s\"", furi_string_get_cstr(key));
-            if(value->type == HttpFormDataValueTypeFile) {
-                furi_string_cat_printf(
-                    headers,
-                    "; filename=\"%s\"",
-                    furi_string_get_cstr(value->value.file.filename));
-            }
+        const HttpFormDataEntry* entry = HttpFormDataEntryArray_cref(value_iter);
+        FuriString* headers = furi_string_alloc_printf(
+            "Content-Disposition: form-data; name=\"%s\"", furi_string_get_cstr(entry->key));
+        if(entry->type == HttpFormDataValueTypeFile) {
             furi_string_cat_printf(
-                headers,
-                "\r\nContent-Type: %s\r\n\r\n",
-                furi_string_get_cstr(value->content_type));
-
-            byte_array_append_string(dst, headers);
-            furi_string_free(headers);
-
-            if(value->type == HttpFormDataValueTypeString) {
-                byte_array_append_string(dst, value->value.string);
-            } else if(value->type == HttpFormDataValueTypeFile) {
-                byte_array_append_buffer(dst, sized_buffer_to_const(value->value.file.data));
-            }
-            byte_array_append_c_str(dst, "\r\n");
-            HttpFormDataValueArray_next(value_iter);
+                headers, "; filename=\"%s\"", furi_string_get_cstr(entry->value.file.filename));
         }
+        furi_string_cat_printf(
+            headers, "\r\nContent-Type: %s\r\n\r\n", furi_string_get_cstr(entry->content_type));
 
-        HttpFormDataValueDict_next(key_iter);
+        byte_array_append_string(dst, headers);
+        furi_string_free(headers);
+
+        if(entry->type == HttpFormDataValueTypeString) {
+            byte_array_append_string(dst, entry->value.string);
+        } else if(entry->type == HttpFormDataValueTypeFile) {
+            byte_array_append_buffer(dst, sized_buffer_to_const(entry->value.file.data));
+        }
+        byte_array_append_c_str(dst, "\r\n");
+        HttpFormDataEntryArray_next(value_iter);
     }
     byte_array_append_c_str(dst, "--");
     byte_array_append_c_str(dst, boundary);

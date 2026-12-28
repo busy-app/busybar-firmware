@@ -15,7 +15,8 @@
 
 #define TAG "JsFetchRequest"
 
-#define JS_FETCH_HEADER_COUNT_MAX (FETCH_HEADERS_COUNT_MAX - 2) // 1 for FormData's content-type, 2 for JS_FETCH_EXTRA_HEADER
+#define JS_FETCH_HEADER_COUNT_MAX \
+    (FETCH_HEADERS_COUNT_MAX - 2) // 1 for FormData's content-type, 2 for JS_FETCH_EXTRA_HEADER
 
 #define JS_FETCH_HEADER_KEY_TOKEN_CHARS "!#$%&'*+-.^_`|~"
 

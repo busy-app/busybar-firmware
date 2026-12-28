@@ -391,73 +391,24 @@ MU_TEST(http_form_data_test_multivalue) {
     http_form_data_free(form_data);
 }
 
-#define HTTP_FORM_DATA_TEST_PART(str) {.buffer = (str), .size = sizeof(str) - 1}
-
 MU_TEST(http_form_data_test_multikey) {
-    // Order of the keys is undefined, but values of the same key must stay together and in order
-    static const SizedBufferConst expected_parts[] = {
-        HTTP_FORM_DATA_TEST_PART("--BOUNDARY\r\n"
-                                 "Content-Disposition: form-data; name=\"text\"\r\n"
-                                 "Content-Type: text/plain\r\n\r\n"
-                                 "value\r\n"),
-        HTTP_FORM_DATA_TEST_PART(
-            "--BOUNDARY\r\n"
-            "Content-Disposition: form-data; name=\"file\"; filename=\"data.bin\"\r\n"
-            "Content-Type: application/octet-stream\r\n\r\n"
-            "\x00\xFF\r\n\r\n"),
-        HTTP_FORM_DATA_TEST_PART("--BOUNDARY\r\n"
-                                 "Content-Disposition: form-data; name=\"multi\"\r\n"
-                                 "Content-Type: text/plain\r\n\r\n"
-                                 "value1\r\n"
-                                 "--BOUNDARY\r\n"
-                                 "Content-Disposition: form-data; name=\"multi\"\r\n"
-                                 "Content-Type: text/html\r\n\r\n"
-                                 "value2\r\n"),
-    };
-    static const SizedBufferConst expected_end = HTTP_FORM_DATA_TEST_PART("--BOUNDARY--");
-    static const SizedBufferConst file_data = HTTP_FORM_DATA_TEST_PART("\x00\xFF\r\n");
-
     HttpFormData* form_data = http_form_data_alloc();
-    mu_check(http_form_data_add_string(form_data, "multi", "value1", "text/plain"));
-    mu_check(http_form_data_add_string(form_data, "text", "value", "text/plain"));
-    mu_check(http_form_data_add_file(
-        form_data, "file", file_data, "application/octet-stream", "data.bin"));
-    mu_check(http_form_data_add_string(form_data, "multi", "value2", "text/html"));
-
+    mu_check(http_form_data_add_string(form_data, "key1", "value", "text/plain"));
+    mu_check(http_form_data_add_string(form_data, "key2", "value", "text/plain"));
     ByteArray_t ba;
     ByteArray_init(ba);
     http_form_data_serialize(form_data, "BOUNDARY", ba);
-
-    size_t expected_size = expected_end.size;
-    for(size_t i = 0; i < COUNT_OF(expected_parts); ++i) {
-        expected_size += expected_parts[i].size;
-    }
-    mu_assert_int_eq(expected_size, ByteArray_size(ba));
-
-    const uint8_t* remaining = ByteArray_cget(ba, 0);
-    size_t remaining_size = ByteArray_size(ba);
-    bool is_found[COUNT_OF(expected_parts)] = {};
-
-    for(size_t found_count = 0; found_count < COUNT_OF(expected_parts); ++found_count) {
-        size_t index = 0;
-        while(index < COUNT_OF(expected_parts)) {
-            const SizedBufferConst* part = &expected_parts[index];
-            if(!is_found[index] && (part->size <= remaining_size) &&
-               (memcmp(remaining, part->buffer, part->size) == 0)) {
-                break;
-            }
-            ++index;
-        }
-        mu_assert(index < COUNT_OF(expected_parts), "unexpected or duplicate part");
-
-        is_found[index] = true;
-        remaining += expected_parts[index].size;
-        remaining_size -= expected_parts[index].size;
-    }
-
-    mu_assert_int_eq(expected_end.size, remaining_size);
-    mu_assert_mem_eq(expected_end.buffer, remaining, expected_end.size);
-
+    CHECK_BYTE_ARRAY(
+        "--BOUNDARY\r\n"
+        "Content-Disposition: form-data; name=\"key1\"\r\n"
+        "Content-Type: text/plain\r\n\r\n"
+        "value\r\n"
+        "--BOUNDARY\r\n"
+        "Content-Disposition: form-data; name=\"key2\"\r\n"
+        "Content-Type: text/plain\r\n\r\n"
+        "value\r\n"
+        "--BOUNDARY--",
+        ba);
     ByteArray_clear(ba);
     http_form_data_free(form_data);
 }

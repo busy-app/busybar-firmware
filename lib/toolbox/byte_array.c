@@ -36,7 +36,7 @@ SizedBufferConst byte_array_get_buffer(const ByteArray_t src) {
             .size = ByteArray_size(src),
         };
     } else {
-        return (SizedBufferConst){ 0 };
+        return (SizedBufferConst){0};
     }
 }
 
