@@ -187,7 +187,7 @@ static void furi_hal_sai_init_pins(FuriHalSaiPinDriver driver) {
 
 bool furi_hal_sai_init(void) {
     // Init the low level hardware : GPIO, CLOCK, NVIC and DMA
-    LL_RCC_SetSAIClockSource(LL_RCC_SAI1_CLKSOURCE_PLL1);
+    LL_RCC_SetSAIClockSource(LL_RCC_SAI1_CLKSOURCE_PLL2);
 
     // Enable SAI peripheral clock
     furi_hal_bus_enable(FuriHalBusSAI1);
@@ -223,9 +223,9 @@ bool furi_hal_sai_init(void) {
             mckdiv += 1U;
         }
 
-        uint32_t real_freq = (freq * 10U) / (tmposr * mckdiv * 256U);
+        uint32_t real_freq = freq / (tmposr * mckdiv * 256U);
         FURI_LOG_I(TAG, "mckdiv: %lu, real_freq: %lu", mckdiv, real_freq);
-        float error = (real_freq - 44100.0f) / 44100.0f;
+        float error = (real_freq - 44100.0f) / 44100.0f * 100.0f;
         FURI_LOG_I(TAG, "error: %.2f%%", error);
     }
 
