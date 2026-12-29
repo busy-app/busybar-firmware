@@ -61,6 +61,22 @@ static int16_t* audio_output_get_buffer_part(
     return part;
 }
 
+/* The audio goes on after an underrun from an arbitrary sample, so it has to be faded in again */
+static void
+    audio_output_update_underrun(AudioOutput* instance, const AudioDecoderReadResult* result) {
+    const bool is_underrun = result->status == AudioDecoderReadStatusUnderrun;
+
+    if(is_underrun && !instance->is_underrun) {
+        FURI_LOG_W(TAG, "Decoder underrun");
+    } else if(
+        !is_underrun && instance->is_underrun &&
+        instance->fade_direction == AudioOutputFadeDirectionIn) {
+        instance->fade_position = 0;
+    }
+
+    instance->is_underrun = is_underrun;
+}
+
 static AudioDecoderReadResult
     audio_output_read_samples(AudioOutput* instance, int16_t* destination, size_t samples_count) {
     const AudioDecoderReadResult result =
@@ -69,11 +85,9 @@ static AudioDecoderReadResult
 
     if(read_count < samples_count) {
         memset(&destination[read_count], 0, (samples_count - read_count) * sizeof(destination[0]));
-
-        if(result.status == AudioDecoderReadStatusUnderrun) {
-            FURI_LOG_W(TAG, "Decoder underrun: %zu of %zu samples", read_count, samples_count);
-        }
     }
+
+    audio_output_update_underrun(instance, &result);
 
     return result;
 }
@@ -171,6 +185,7 @@ static void
 
     instance->fade_position = 0;
     instance->fade_direction = AudioOutputFadeDirectionIn;
+    instance->is_underrun = false;
 
     const bool is_started = audio_output_load_samples(instance, AudioOutputBufferPartWhole);
 

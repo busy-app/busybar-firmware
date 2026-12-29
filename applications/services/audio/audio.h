@@ -1,7 +1,7 @@
 /**
  * @file audio.h
  *
- * @brief APIs for playing audio (e.g. files from MMC storage).
+ * @brief APIs for playing audio (files from MMC storage and network streams).
  *
  */
 #pragma once
@@ -16,6 +16,9 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** Maximum length of a stream URL, in characters. */
+#define AUDIO_URL_LEN_MAX (2048)
 
 /** Audio opaque type declaration. */
 typedef struct Audio Audio;
@@ -32,6 +35,38 @@ typedef struct {
     bool is_success; /**< Whether the playback was accepted */
     AudioPlaybackId playback_id; /**< Identifier of the new playback, only valid on success */
 } AudioPlayResult;
+
+/**
+ * @brief What is being played now.
+ */
+typedef enum {
+    AudioStateIdle, /**< Nothing is played */
+    AudioStateConnecting, /**< A stream is being started or reconnected */
+    AudioStatePlaying, /**< A file or a stream is being played */
+    AudioStateError, /**< Nothing is played, the last playback was a stream that has failed */
+    AudioStateMax, /**< Number of states */
+} AudioState;
+
+/**
+ * @brief The reasons why a stream can fail.
+ */
+typedef enum {
+    AudioErrorNone, /**< No error */
+    AudioErrorConnection, /**< Could not connect to the server, or no valid response */
+    AudioErrorRedirect, /**< The server responded with a redirect, which is not supported */
+    AudioErrorHttpStatus, /**< The server responded with an error */
+    AudioErrorFormat, /**< The data is invalid or its format is not supported */
+    AudioErrorInterrupted, /**< The connection was lost before the end of the data */
+    AudioErrorMax, /**< Number of reasons */
+} AudioError;
+
+/**
+ * @brief Playback status.
+ */
+typedef struct {
+    AudioState state; /**< Current state */
+    AudioError error; /**< Reason of the failure, only valid for AudioStateError */
+} AudioStatus;
 
 /**
  * @brief The types of events that can occur.
@@ -93,6 +128,39 @@ FuriPubSub* audio_get_pubsub(Audio* instance);
  *          cleared if it could not be opened, is being written to, or is not supported
  */
 AudioPlayResult audio_play_file(Audio* instance, const char* file_name);
+
+/**
+ * @brief Play an audio stream (or a remote file) from an HTTP(S) server.
+ *
+ * The format is selected by the content type, or by the extension if the type is not known:
+ * - `audio/wav`, `.wav`: 16-bit PCM, mono or stereo, 44100 Hz
+ * - `audio/mpeg`, `.mp3`: MPEG-1 Layer III, mono or stereo, 44100 Hz
+ *
+ * Redirects are not followed. A live stream (one with `icy-*` response headers) is reconnected
+ * if it was interrupted.
+ *
+ * Returns before the connection is made: whether the stream can be played becomes known later,
+ * see audio_get_status().
+ *
+ * Replaces the current playback right away, and is itself replaced by any newer one. Publishes
+ * exactly one AudioEventTypePlayEnd event, like audio_play_file(), including on failure.
+ *
+ * @param[in,out] instance pointer to the Audio instance
+ * @param[in] url zero-terminated URL, starting with `http://` or `https://`,
+ *                not longer than AUDIO_URL_LEN_MAX. Can be discarded after this call.
+ * @returns result with @c is_success cleared if the URL is not valid, set otherwise
+ */
+AudioPlayResult audio_play_url(Audio* instance, const char* url);
+
+/**
+ * @brief Get the playback status.
+ *
+ * The error is kept until the next playback is started or audio_stop() is called.
+ *
+ * @param[in,out] instance pointer to the Audio instance
+ * @returns current status
+ */
+AudioStatus audio_get_status(Audio* instance);
 
 /**
  * @brief Stop the current playback and drop the one that is waiting to start, if any.

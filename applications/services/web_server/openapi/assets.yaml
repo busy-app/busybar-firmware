@@ -167,18 +167,43 @@ paths:
                 $ref: "#/components/schemas/Error"
 
   /api/audio/play:
+    get:
+      tags:
+        - Assets
+      summary: Get audio playback status
+      description: |
+        Returns what is being played now. Use it to find out whether a stream could be started.
+      operationId: getAudioStatus
+      responses:
+        "200":
+          description: Information retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AudioPlaybackStatus"
+
     post:
       tags:
         - Assets
-      summary: Play audio file
+      summary: Play audio file or stream
       description: |
-        Plays an audio file from the assets directory.
-        The format is selected by the file extension:
+        Plays an audio file from the assets directory, or a stream from a remote HTTP(S) server.
+        Any audio that is already playing, including a stream, is stopped and not resumed.
+
+        The format of a file is selected by the file extension:
         - `.snd`: raw 16-bit little-endian mono samples without a header, 44100 Hz
         - `.wav`: 16-bit PCM, mono or stereo, 44100 Hz
         - `.mp3`: MPEG-1 Layer III, mono or stereo, 44100 Hz
 
         Stereo files are mixed down to mono. Files with other extensions or parameters are rejected.
+
+        The format of a stream is selected by its `Content-Type`, or by the extension if the type
+        is not known. The `.wav` and `.mp3` formats above are supported. Redirects and playlists
+        are not supported.
+
+        A stream plays until it ends or is stopped with `DELETE /api/audio/play`, even if the
+        application that has started it exits. A live stream (one with `icy-*` response headers)
+        is reconnected if it was interrupted.
       operationId: playAudio
       requestBody:
         required: true
@@ -188,13 +213,15 @@ paths:
               $ref: "#/components/schemas/PlayAudio"
       responses:
         "200":
-          description: Audio playback started successfully
+          description: >-
+            Audio playback started successfully. For a stream: the request was accepted,
+            the connection to the server is made later, see `GET /api/audio/play`.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/SuccessResponse"
         "400":
-          description: Invalid file path
+          description: Invalid file path or URL
           content:
             application/json:
               schema:
@@ -233,6 +260,32 @@ paths:
                 $ref: "#/components/schemas/Error"
 
 schemas:
+  AudioPlaybackStatus:
+    type: object
+    required:
+      - state
+    properties:
+      state:
+        type: string
+        enum: ["idle", "connecting", "playing", "error"]
+        description: |
+          - `idle`: nothing is played
+          - `connecting`: a stream is being started, or reconnected after an interruption
+          - `playing`: a file or a stream is being played
+          - `error`: nothing is played, the last stream has failed. Kept until the next playback
+            is started or `DELETE /api/audio/play` is called
+        example: "playing"
+      error:
+        type: string
+        enum: ["connection", "redirect", "http_status", "format", "interrupted"]
+        description: |
+          Reason of the failure, only present in the `error` state:
+          - `connection`: could not connect to the server, or no valid response
+          - `redirect`: the server responded with a redirect, which is not supported
+          - `http_status`: the server responded with an error
+          - `format`: the data is invalid or its format is not supported
+          - `interrupted`: the connection was lost before the end of the data
+
   ApplicationName:
     type: string
     maxLength: 63
@@ -621,6 +674,16 @@ schemas:
                 - "shared/calendar_event_starts.snd"
           required:
               - stock_path
+        - properties:
+            url:
+              type: string
+              format: uri
+              maxLength: 2048
+              pattern: "^[hH][tT][tT][pP][sS]?://.+"
+              description: URL of an audio stream or a remote audio file.
+              example: "https://example.com/stream.mp3"
+          required:
+              - url
 
   DeletionParameters:
     type: object

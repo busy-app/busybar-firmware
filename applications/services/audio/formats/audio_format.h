@@ -57,6 +57,7 @@ typedef size_t (
 
 typedef struct {
     const char* extension; /**< File extension, including the dot */
+    const char* const* content_types; /**< NULL-terminated list, or NULL if cannot be streamed */
     AudioFormatAllocCallback alloc;
     AudioFormatFreeCallback free;
     AudioFormatOpenCallback open;
@@ -70,3 +71,16 @@ typedef struct {
  * @returns pointer to a statically allocated format, @c NULL if the extension is not supported
  */
 const AudioFormatInterface* audio_format_find(const char* path);
+
+/**
+ * @brief Find a format suitable for a network stream.
+ *
+ * The content type is tried first, then the extension at the end of the path. The formats that
+ * cannot be recognised by their data (`.snd`) are never returned.
+ *
+ * @param[in] content_type pointer to a zero-terminated `Content-Type` header value, may be empty
+ * @param[in] path pointer to a zero-terminated URL path, without the query
+ * @returns pointer to a statically allocated format, @c NULL if the format is not supported
+ */
+const AudioFormatInterface*
+    audio_format_find_for_stream(const char* content_type, const char* path);

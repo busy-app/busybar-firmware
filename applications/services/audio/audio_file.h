@@ -6,6 +6,8 @@
  */
 #pragma once
 
+#include "formats/audio_format.h"
+
 #include <storage/storage.h>
 
 typedef struct AudioFile AudioFile;
@@ -20,6 +22,17 @@ typedef struct AudioFile AudioFile;
  *          Must be closed with audio_file_close().
  */
 AudioFile* audio_file_open(Storage* storage, const char* path);
+
+/**
+ * @brief Open and validate audio data from an arbitrary source.
+ *
+ * @param[in,out] source pointer to the source, still owned by the caller. Must be at the beginning
+ *                       of the data and outlive the returned instance.
+ * @param[in] interface pointer to the interface of the data format
+ * @returns pointer to the opened instance, or @c NULL if the data is invalid or not supported.
+ *          Must be closed with audio_file_close().
+ */
+AudioFile* audio_file_open_source(AudioSource* source, const AudioFormatInterface* interface);
 
 /**
  * @brief Close the file and free the instance.

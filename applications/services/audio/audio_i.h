@@ -3,6 +3,7 @@
 #include "audio.h"
 #include "audio_decoder.h"
 #include "audio_file.h"
+#include "audio_stream.h"
 
 #include "output/audio_output.h"
 
@@ -34,17 +35,22 @@
 
 typedef enum {
     AudioCustomEventOutputFinished = 1UL << 0,
+    AudioCustomEventStreamReady = 1UL << 1,
+    AudioCustomEventStreamFinished = 1UL << 2,
 } AudioCustomEvent;
 
 typedef enum {
     AudioPlaybackStateIdle, /**< No current playback, the output is stopped */
     AudioPlaybackStatePriming, /**< The decoder is filling up, the output is stopped */
     AudioPlaybackStatePlaying, /**< The output plays the decoded samples until it reports finished */
+    AudioPlaybackStateStopping, /**< The output is stopped, the stream has yet to finish */
     AudioPlaybackStateMax,
 } AudioPlaybackState;
 
 typedef enum {
     AudioMessageTypePlayFile,
+    AudioMessageTypePlayUrl,
+    AudioMessageTypeGetStatus,
     AudioMessageTypeStop,
     AudioMessageTypeUpdateVolume,
     AudioMessageTypeMax,
@@ -56,6 +62,15 @@ typedef struct {
 } AudioMessagePlayFile;
 
 typedef struct {
+    char* url; /**< Owned by the service once the message is sent */
+    AudioPlayResult* out_result;
+} AudioMessagePlayUrl;
+
+typedef struct {
+    AudioStatus* out_status;
+} AudioMessageGetStatus;
+
+typedef struct {
     bool* out_is_playing;
 } AudioMessageStop;
 
@@ -64,12 +79,16 @@ typedef struct {
     FuriApiLock lock;
     union {
         AudioMessagePlayFile play_file;
+        AudioMessagePlayUrl play_url;
+        AudioMessageGetStatus get_status;
         AudioMessageStop stop;
     };
 } AudioMessage;
 
+/* Either a file or a stream. The stream is only started when it becomes the current playback. */
 typedef struct {
     AudioFile* file;
+    char* url;
     AudioPlaybackId id;
 } AudioPlayback;
 
@@ -82,6 +101,9 @@ struct Audio {
     AudioPlayback current;
     AudioPlayback queued;
     AudioPlaybackId last_playback_id;
+    AudioStream* stream;
+    bool is_stream_finished;
+    AudioError last_error;
     AudioDecoder* decoder;
     AudioOutput* output;
 
@@ -92,5 +114,5 @@ struct Audio {
     _Atomic float volume;
     AudioPlaybackState playback_state;
     bool is_amplifier_enabled;
-    bool should_drop_queued;
+    bool is_stop_requested; /**< The queued playback ends together with the current one */
 };

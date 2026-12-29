@@ -1,5 +1,10 @@
 #include "audio_i.h"
 
+#include <toolbox/url.h>
+
+#define AUDIO_URL_PREFIX_HTTP  "http://"
+#define AUDIO_URL_PREFIX_HTTPS "https://"
+
 static void audio_send_message(Audio* instance, const AudioMessage* message) {
     furi_check(
         furi_message_queue_put(instance->message_queue, message, FuriWaitForever) == FuriStatusOk);
@@ -28,6 +33,81 @@ AudioPlayResult audio_play_file(Audio* instance, const char* file_name) {
     audio_send_message(instance, &msg);
 
     return result;
+}
+
+/* Returns an owned normalised URL, or NULL if it is not valid */
+static char* audio_parse_url(const char* url) {
+    char* parsed_url = NULL;
+
+    Url* parser = url_alloc();
+
+    do {
+        if(strnlen(url, AUDIO_URL_LEN_MAX + 1) > AUDIO_URL_LEN_MAX) {
+            FURI_LOG_E(TAG, "URL is too long");
+            break;
+        }
+
+        if(!url_parse(parser, url)) {
+            FURI_LOG_E(TAG, "Invalid URL");
+            break;
+        }
+
+        parsed_url = string_slice_to_owned_cstr(url_get_part(parser, UrlPartIdRequest));
+
+        if(strncasecmp(parsed_url, AUDIO_URL_PREFIX_HTTP, strlen(AUDIO_URL_PREFIX_HTTP)) != 0 &&
+           strncasecmp(parsed_url, AUDIO_URL_PREFIX_HTTPS, strlen(AUDIO_URL_PREFIX_HTTPS)) != 0) {
+            FURI_LOG_E(TAG, "Unsupported URL protocol");
+            free(parsed_url);
+            parsed_url = NULL;
+        }
+    } while(false);
+
+    url_free(parser);
+
+    return parsed_url;
+}
+
+AudioPlayResult audio_play_url(Audio* instance, const char* url) {
+    furi_check(instance);
+    furi_check(url);
+
+    AudioPlayResult result = {0};
+    char* parsed_url = audio_parse_url(url);
+
+    if(parsed_url) {
+        const AudioMessage msg = {
+            .type = AudioMessageTypePlayUrl,
+            .lock = api_lock_alloc_locked(),
+            .play_url =
+                {
+                    .url = parsed_url,
+                    .out_result = &result,
+                },
+        };
+
+        audio_send_message(instance, &msg);
+    }
+
+    return result;
+}
+
+AudioStatus audio_get_status(Audio* instance) {
+    furi_check(instance);
+
+    AudioStatus status;
+
+    const AudioMessage msg = {
+        .type = AudioMessageTypeGetStatus,
+        .lock = api_lock_alloc_locked(),
+        .get_status =
+            {
+                .out_status = &status,
+            },
+    };
+
+    audio_send_message(instance, &msg);
+
+    return status;
 }
 
 bool audio_stop(Audio* instance) {

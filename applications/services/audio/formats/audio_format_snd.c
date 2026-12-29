@@ -24,7 +24,9 @@ static bool audio_format_snd_open(AudioFormat* _instance) {
     furi_assert(_instance);
     AudioFormatSnd* instance = _instance;
 
-    const bool has_samples = audio_source_get_size(instance->source) >= AUDIO_FORMAT_SAMPLE_SIZE;
+    uint64_t source_size;
+    const bool has_samples = !audio_source_get_size(instance->source, &source_size) ||
+                             source_size >= AUDIO_FORMAT_SAMPLE_SIZE;
 
     if(!has_samples) {
         FURI_LOG_E(TAG, "File is empty");

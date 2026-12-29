@@ -104,6 +104,54 @@ static void audio_stop_handler(struct mg_connection* conn) {
         ctx);
 }
 
+static void api_audio_status_handler(struct mg_connection* conn) {
+    static const char* const state_names[] = {
+        [AudioStateIdle] = "idle",
+        [AudioStateConnecting] = "connecting",
+        [AudioStatePlaying] = "playing",
+        [AudioStateError] = "error",
+    };
+
+    static_assert(COUNT_OF(state_names) == AudioStateMax);
+
+    static const char* const error_names[] = {
+        [AudioErrorNone] = "none",
+        [AudioErrorConnection] = "connection",
+        [AudioErrorRedirect] = "redirect",
+        [AudioErrorHttpStatus] = "http_status",
+        [AudioErrorFormat] = "format",
+        [AudioErrorInterrupted] = "interrupted",
+    };
+
+    static_assert(COUNT_OF(error_names) == AudioErrorMax);
+
+    Audio* audio = furi_record_open(RECORD_AUDIO);
+    const AudioStatus status = audio_get_status(audio);
+    furi_record_close(RECORD_AUDIO);
+
+    if(status.state == AudioStateError) {
+        MG_REPLY_OK_BODY(
+            conn,
+            "{\"state\":\"%s\",\"error\":\"%s\"}\n",
+            state_names[status.state],
+            error_names[status.error]);
+    } else {
+        MG_REPLY_OK_BODY(conn, "{\"state\":\"%s\"}\n", state_names[status.state]);
+    }
+}
+
+static void api_audio_play_url(struct mg_connection* conn, const char* url) {
+    Audio* audio = furi_record_open(RECORD_AUDIO);
+    const bool success = audio_play_url(audio, url).is_success;
+    furi_record_close(RECORD_AUDIO);
+
+    if(success) {
+        MG_REPLY_OK(conn);
+    } else {
+        MG_REPLY_ERROR(conn, 400, "Invalid url");
+    }
+}
+
 static bool api_audio_play_handler(
     FuriString* path,
     HttpMethod method,
@@ -114,6 +162,11 @@ static bool api_audio_play_handler(
 
     if(!IS_HTTP_ENDPOINT(path)) return false;
 
+    if(method == HttpMethodGet) {
+        api_audio_status_handler(conn);
+        return true;
+    }
+
     if(method == HttpMethodDelete) {
         audio_stop_handler(conn);
         return true;
@@ -123,6 +176,7 @@ static bool api_audio_play_handler(
     char* app_name = NULL;
     char* uploaded_path = NULL;
     char* stock_path = NULL;
+    char* url = NULL;
     bool success = false;
 
     do {
@@ -139,12 +193,21 @@ static bool api_audio_play_handler(
 
         uploaded_path = mg_json_get_str(msg->body, "$.path");
         stock_path = mg_json_get_str(msg->body, "$.stock_path");
-        if(uploaded_path && stock_path) {
-            MG_REPLY_ERROR(conn, 400, "Both path and stock_path are defined");
+        url = mg_json_get_str(msg->body, "$.url");
+
+        const size_t sources_count =
+            (uploaded_path != NULL) + (stock_path != NULL) + (url != NULL);
+        if(sources_count > 1) {
+            MG_REPLY_ERROR(conn, 400, "Only one of path, stock_path and url can be defined");
             break;
         }
-        if(!uploaded_path && !stock_path) {
-            MG_REPLY_ERROR(conn, 400, "Missing path or stock_path");
+        if(sources_count == 0) {
+            MG_REPLY_ERROR(conn, 400, "Missing path, stock_path or url");
+            break;
+        }
+
+        if(url) {
+            api_audio_play_url(conn, url);
             break;
         }
 
@@ -193,6 +256,7 @@ static bool api_audio_play_handler(
     if(app_name) free(app_name);
     if(uploaded_path) free(uploaded_path);
     if(stock_path) free(stock_path);
+    if(url) free(url);
     if(file_path) furi_string_free(file_path);
 
     return true;
@@ -272,7 +336,7 @@ static bool api_audio_volume_handler(
 static const HttpHandler api_audio_handlers[] = {
     {
         .uri = "play",
-        .method = HttpMethodPost | HttpMethodDelete,
+        .method = HttpMethodGet | HttpMethodPost | HttpMethodDelete,
         .type = HttpHandlerCustom,
         .on_request = api_audio_play_handler,
     },

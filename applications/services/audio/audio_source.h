@@ -25,6 +25,8 @@ AudioSource* audio_source_alloc_file(Storage* storage, const char* path);
 /**
  * @brief Close the underlying data and free the source.
  *
+ * Applies to the sources of all types.
+ *
  * @param[in] instance pointer to the AudioSource instance
  */
 void audio_source_free(AudioSource* instance);
@@ -52,6 +54,7 @@ bool audio_source_skip(AudioSource* instance, size_t data_size);
  * @brief Get the total size of the data, independent of the current read position.
  *
  * @param[in] instance pointer to the AudioSource instance
- * @returns size of the data in bytes
+ * @param[out] size size of the data in bytes, left unchanged if it is not known
+ * @returns @c true on success, @c false if the size is not known in advance (e.g. a live stream)
  */
-uint64_t audio_source_get_size(AudioSource* instance);
+bool audio_source_get_size(AudioSource* instance, uint64_t* size);

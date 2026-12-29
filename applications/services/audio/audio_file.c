@@ -3,49 +3,23 @@
 #include <core/check.h>
 #include <core/log.h>
 
-#include "formats/audio_format.h"
-
 #define TAG "AudioFile"
 
 struct AudioFile {
-    AudioSource* source;
+    AudioSource* owned_source;
     const AudioFormatInterface* interface;
     AudioFormat* format;
 };
 
-AudioFile* audio_file_open(Storage* storage, const char* path) {
-    furi_check(storage);
-    furi_check(path);
+AudioFile* audio_file_open_source(AudioSource* source, const AudioFormatInterface* interface) {
+    furi_check(source);
+    furi_check(interface);
 
     AudioFile* instance = malloc(sizeof(AudioFile));
+    instance->interface = interface;
+    instance->format = interface->alloc(source);
 
-    bool success = false;
-
-    do {
-        instance->interface = audio_format_find(path);
-
-        if(!instance->interface) {
-            FURI_LOG_E(TAG, "Unsupported file extension: %s", path);
-            break;
-        }
-
-        instance->source = audio_source_alloc_file(storage, path);
-
-        if(!instance->source) {
-            break;
-        }
-
-        instance->format = instance->interface->alloc(instance->source);
-
-        if(!instance->interface->open(instance->format)) {
-            FURI_LOG_E(TAG, "Invalid or unsupported file: %s", path);
-            break;
-        }
-
-        success = true;
-    } while(false);
-
-    if(!success) {
+    if(!interface->open(instance->format)) {
         audio_file_close(instance);
         instance = NULL;
     }
@@ -53,15 +27,47 @@ AudioFile* audio_file_open(Storage* storage, const char* path) {
     return instance;
 }
 
+AudioFile* audio_file_open(Storage* storage, const char* path) {
+    furi_check(storage);
+    furi_check(path);
+
+    AudioFile* instance = NULL;
+
+    do {
+        const AudioFormatInterface* interface = audio_format_find(path);
+
+        if(!interface) {
+            FURI_LOG_E(TAG, "Unsupported file extension: %s", path);
+            break;
+        }
+
+        AudioSource* source = audio_source_alloc_file(storage, path);
+
+        if(!source) {
+            break;
+        }
+
+        instance = audio_file_open_source(source, interface);
+
+        if(!instance) {
+            FURI_LOG_E(TAG, "Invalid or unsupported file: %s", path);
+            audio_source_free(source);
+            break;
+        }
+
+        instance->owned_source = source;
+    } while(false);
+
+    return instance;
+}
+
 void audio_file_close(AudioFile* instance) {
     furi_check(instance);
 
-    if(instance->format) {
-        instance->interface->free(instance->format);
-    }
+    instance->interface->free(instance->format);
 
-    if(instance->source) {
-        audio_source_free(instance->source);
+    if(instance->owned_source) {
+        audio_source_free(instance->owned_source);
     }
 
     free(instance);
