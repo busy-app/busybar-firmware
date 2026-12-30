@@ -21,7 +21,7 @@ static void audio_stop_event_callback(const void* message, void* context) {
     const AudioEvent* audio_event = (const AudioEvent*)message;
     furi_assert(audio_event);
 
-    if(audio_event->type == AudioEventPlayEnd) {
+    if(audio_event->type == AudioEventTypePlayEnd) {
         mg_wakeup(web_srv_get_mgr(), ctx->conn->id, NULL, 0);
     }
 }
@@ -94,7 +94,7 @@ static void audio_stop_handler(struct mg_connection* conn) {
 
     furi_record_close(RECORD_AUDIO);
 
-    // Hold connection until AudioEventPlayEnd fires or timeout expires
+    // Hold connection until AudioEventTypePlayEnd fires or timeout expires
     mg_timer_init(
         &web_srv_get_mgr()->timers,
         &ctx->timeout_timer,
@@ -129,6 +129,11 @@ static bool api_audio_play_handler(
         app_name = mg_json_get_str(msg->body, "$.application_name");
         if(!app_name) {
             MG_REPLY_ERROR(conn, 400, "Missing application_name");
+            break;
+        }
+
+        if(strnlen(app_name, APP_NAME_MAX_LENGTH + 1) > APP_NAME_MAX_LENGTH) {
+            MG_REPLY_ERROR(conn, 400, "application_name is too long");
             break;
         }
 
@@ -174,7 +179,7 @@ static bool api_audio_play_handler(
 
         if(success) {
             Audio* audio = furi_record_open(RECORD_AUDIO);
-            success = audio_play_file(audio, furi_string_get_cstr(file_path));
+            success = audio_play_file(audio, furi_string_get_cstr(file_path)).is_success;
             furi_record_close(RECORD_AUDIO);
         }
 

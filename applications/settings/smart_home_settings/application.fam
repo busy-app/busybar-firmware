@@ -1,0 +1,10 @@
+App(
+    appid="smart_home_settings",
+    name="Smart home settings",
+    apptype=FlipperAppType.SETTINGS,
+    entry_point="smart_home_settings_entry",
+    requires=["gui", "front_display", "back_display", "wifi_settings"],
+    stack_size=4 * 1024,
+    order=20,
+    targets=["f20", "f21", "f22"],
+)

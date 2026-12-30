@@ -43,6 +43,7 @@ DICT_DEF2(CanvasWidgetsDict, const char*, M_CSTR_DUP_OPLIST, CanvasWidget, M_POD
 
 static void canvas_screen_open(CanvasSrv* canvas);
 static void canvas_screen_close(CanvasSrv* canvas);
+static void canvas_screen_close_if_empty(CanvasSrv* canvas);
 static void canvas_loader_pubsub_callback(const void* message, void* context);
 
 struct CanvasSrv {
@@ -70,8 +71,9 @@ struct CanvasSrv {
     bool is_clear_on_back;
 };
 
-static void canvas_check_back_screen_empty(CanvasSrv* canvas) {
-    if(!canvas->gui) return;
+// Must be called from `with_gui` section
+static void canvas_update_mirror_visibility(CanvasSrv* canvas) {
+    furi_assert(canvas->gui);
     bool back_empty = true;
     CanvasWidgetsDict_it_t it;
     for(CanvasWidgetsDict_it(it, canvas->widgets); !CanvasWidgetsDict_end_p(it);
@@ -83,38 +85,34 @@ static void canvas_check_back_screen_empty(CanvasSrv* canvas) {
             break;
         }
     }
-    with_gui(canvas->gui, {
-        widget_set_visible(mirror_card_get_base(canvas->display_mirror), back_empty);
-    });
+    widget_set_visible(mirror_card_get_base(canvas->display_mirror), back_empty);
 }
 
 static void canvas_element_timeout(void* context) {
     furi_assert(context);
-    CanvasSrv* canvas = ((CanvasWidgetTimeoutContext*)context)->canvas;
+    const CanvasWidgetTimeoutContext* ctx = context;
 
-    char* id = ((CanvasWidgetTimeoutContext*)context)->id;
+    CanvasSrv* canvas = ctx->canvas;
+    char* id = ctx->id;
 
     CanvasWidget* widget = CanvasWidgetsDict_get(canvas->widgets, id);
     furi_assert(widget);
 
     furi_event_loop_timer_free(widget->timeout_timer);
 
-    with_gui(canvas->gui, { canvas_widget_delete(widget); });
+    with_gui(canvas->gui, {
+        canvas_widget_delete(widget);
+        CanvasWidgetsDict_erase(canvas->widgets, id);
+        canvas_update_mirror_visibility(canvas);
+    });
 
-    CanvasWidgetsDict_erase(canvas->widgets, id);
     free(id);
     free(context);
-    context = NULL;
 
-    canvas_check_back_screen_empty(canvas);
-
-    bool no_more_widgets = CanvasWidgetsDict_empty_p(canvas->widgets);
-
-    if(no_more_widgets) {
-        canvas_screen_close(canvas);
-    }
+    canvas_screen_close_if_empty(canvas);
 }
 
+// Must be called from `with_gui` section
 static void canvas_element_destroy(CanvasSrv* canvas, CanvasWidget* widget) {
     furi_assert(canvas);
     furi_assert(widget);
@@ -127,7 +125,7 @@ static void canvas_element_destroy(CanvasSrv* canvas, CanvasWidget* widget) {
         free(widget->timeout_context);
     }
 
-    with_gui(canvas->gui, { canvas_widget_delete(widget); });
+    canvas_widget_delete(widget);
 }
 
 static CanvasResult
@@ -142,21 +140,25 @@ static CanvasResult
 
         iterator = element_ids;
         element_id = NULL;
-        while((element_id = *(iterator++))) {
-            CanvasWidget* widget = CanvasWidgetsDict_get(canvas->widgets, element_id);
-            if(!widget) continue;
-            canvas_element_destroy(canvas, widget);
-            CanvasWidgetsDict_erase(canvas->widgets, element_id);
-        }
+        with_gui(canvas->gui, {
+            while((element_id = *(iterator++))) {
+                CanvasWidget* widget = CanvasWidgetsDict_get(canvas->widgets, element_id);
+                if(!widget) continue;
+                canvas_element_destroy(canvas, widget);
+                CanvasWidgetsDict_erase(canvas->widgets, element_id);
+            }
+        });
 
     } else {
-        CanvasWidgetsDict_it_t it;
-        for(CanvasWidgetsDict_it(it, canvas->widgets); !CanvasWidgetsDict_end_p(it);
-            CanvasWidgetsDict_next(it)) {
-            CanvasWidgetsDict_itref_t* itref = CanvasWidgetsDict_ref(it);
-            CanvasWidget* widget = &itref->value;
-            canvas_element_destroy(canvas, widget);
-        }
+        with_gui(canvas->gui, {
+            CanvasWidgetsDict_it_t it;
+            for(CanvasWidgetsDict_it(it, canvas->widgets); !CanvasWidgetsDict_end_p(it);
+                CanvasWidgetsDict_next(it)) {
+                CanvasWidgetsDict_itref_t* itref = CanvasWidgetsDict_ref(it);
+                CanvasWidget* widget = &itref->value;
+                canvas_element_destroy(canvas, widget);
+            }
+        });
         CanvasWidgetsDict_reset(canvas->widgets);
     }
 
@@ -188,15 +190,13 @@ static CanvasResult canvas_srv_clear(CanvasSrv* canvas, const char* const* eleme
     if((result = canvas_element_destroy_multi(canvas, element_ids)) != CanvasResultOk)
         return result;
 
-    canvas_check_back_screen_empty(canvas);
+    with_gui(canvas->gui, { canvas_update_mirror_visibility(canvas); });
 
-    if(CanvasWidgetsDict_empty_p(canvas->widgets)) {
-        canvas_screen_close(canvas);
-    }
-
+    canvas_screen_close_if_empty(canvas);
     return result;
 }
 
+// Must be called from `with_gui` section
 static bool canvas_element_update(CanvasSrv* canvas, const CanvasElement* element) {
     CanvasWidget* widget_old = CanvasWidgetsDict_get(canvas->widgets, element->id);
     CanvasWidget widget = {0};
@@ -226,13 +226,11 @@ static bool canvas_element_update(CanvasSrv* canvas, const CanvasElement* elemen
             return true;
         }
     } else {
-        with_gui(canvas->gui, {
-            widget.type = element->type;
-            widget.display = element->display;
-            furi_assert(element->display < GuiDisplayIdMax);
-            Widget* root = canvas->display[element->display];
-            canvas_widget_update(&widget, root, element);
-        });
+        widget.type = element->type;
+        widget.display = element->display;
+        furi_assert(element->display < GuiDisplayIdMax);
+        Widget* root = canvas->display[element->display];
+        canvas_widget_update(&widget, root, element);
 
         if((effective_timeout > 0) || (widget.timeout_timer)) {
             if(!widget.timeout_context) {
@@ -262,6 +260,41 @@ static bool canvas_element_update(CanvasSrv* canvas, const CanvasElement* elemen
     return true;
 }
 
+static bool canvas_is_display_ordered(
+    CanvasWidget* const* sorted_widgets,
+    size_t widgets_count,
+    GuiDisplayId display) {
+    bool is_ordered = true;
+    CanvasWidget* previous = NULL;
+
+    for(size_t i = 0; (i < widgets_count) && is_ordered; i++) {
+        CanvasWidget* current = sorted_widgets[i];
+        if(current->display != display) {
+            continue;
+        }
+        if(previous) {
+            is_ordered = canvas_widget_get_index(previous) < canvas_widget_get_index(current);
+        }
+        previous = current;
+    }
+
+    return is_ordered;
+}
+
+// Must be called from `with_gui` section
+static int canvas_compare_widget_z_index(const void* a, const void* b) {
+    CanvasWidget* widget_a = *(CanvasWidget**)a;
+    CanvasWidget* widget_b = *(CanvasWidget**)b;
+
+    int result = widget_a->z_index - widget_b->z_index;
+    if(result == 0) {
+        // Keep the current order of widgets with equal z-index, qsort() is not stable
+        result = canvas_widget_get_index(widget_a) - canvas_widget_get_index(widget_b);
+    }
+    return result;
+}
+
+// Must be called from `with_gui` section
 static void canvas_reorder_elements(CanvasSrv* canvas) {
     furi_assert(canvas);
 
@@ -275,43 +308,45 @@ static void canvas_reorder_elements(CanvasSrv* canvas) {
         widgets[i++] = &item->value;
     }
 
-    int compare_z_index(const void* untyped_a, const void* untyped_b) {
-        CanvasWidget* const* a = untyped_a;
-        CanvasWidget* const* b = untyped_b;
-        return (*a)->z_index - (*b)->z_index;
-    }
-    qsort(widgets, COUNT_OF(widgets), sizeof(widgets[0]), compare_z_index);
+    qsort(widgets, COUNT_OF(widgets), sizeof(widgets[0]), canvas_compare_widget_z_index); // NOLINT
 
-    with_gui(canvas->gui, {
-        for(size_t i = 0; i < COUNT_OF(widgets); i++) {
-            canvas_widget_to_front(widgets[i]);
+    // Moving a widget invalidates the whole display, so only displays out of order are touched
+    for(GuiDisplayId display = 0; display < GuiDisplayIdMax; display++) {
+        if(!canvas_is_display_ordered(widgets, COUNT_OF(widgets), display)) {
+            for(size_t i = 0; i < COUNT_OF(widgets); i++) {
+                if(widgets[i]->display == display) {
+                    canvas_widget_to_front(widgets[i]);
+                }
+            }
         }
-    });
+    }
 }
 
 static CanvasResult canvas_update_all(CanvasSrv* canvas, CanvasElementsArray_t elements) {
     CanvasResult result = CanvasResultOk;
-
-    CanvasElementsArray_it_t it;
-    for(CanvasElementsArray_it(it, elements); !CanvasElementsArray_end_p(it);
-        CanvasElementsArray_next(it)) {
-        const CanvasElement* item = CanvasElementsArray_cref(it);
-        if(!canvas_element_update(canvas, item)) {
-            result = CanvasResultBadParameters;
-            break;
+    // All elements are updated inside a single GUI lock to improve
+    // performance and prevent showing partially drawn frames
+    with_gui(canvas->gui, {
+        CanvasElementsArray_it_t it;
+        for(CanvasElementsArray_it(it, elements); !CanvasElementsArray_end_p(it);
+            CanvasElementsArray_next(it)) {
+            const CanvasElement* item = CanvasElementsArray_cref(it);
+            if(!canvas_element_update(canvas, item)) {
+                result = CanvasResultBadParameters;
+                break;
+            }
+            if(CanvasWidgetsDict_size(canvas->widgets) > CANVAS_MAX_ELEMENTS) {
+                result = CanvasResultTooManyElements;
+                break;
+            }
         }
-        if(CanvasWidgetsDict_size(canvas->widgets) > CANVAS_MAX_ELEMENTS) {
-            result = CanvasResultTooManyElements;
-            break;
-        }
-    }
 
-    canvas_reorder_elements(canvas);
-    canvas_check_back_screen_empty(canvas);
+        canvas_reorder_elements(canvas);
+        canvas_update_mirror_visibility(canvas);
+    });
 
-    if(CanvasWidgetsDict_empty_p(canvas->widgets)) {
-        canvas_screen_close(canvas);
-    }
+    gui_request_refresh(canvas->gui);
+    canvas_screen_close_if_empty(canvas);
     return result;
 }
 
@@ -325,15 +360,7 @@ static bool canvas_draw_rejected(CanvasSrv* canvas, const char* app_id, size_t p
                                                (priority <= current_priority);
 }
 
-static CanvasResult canvas_srv_do_draw(
-    CanvasSrv* canvas,
-    const char* app_id,
-    size_t priority,
-    CanvasElementsArray_t elements) {
-    if(canvas->gui == NULL) {
-        if(!canvas_srv_check_elements_visible(elements)) return CanvasResultEmptyScreen;
-        canvas_screen_open(canvas);
-    }
+static void canvas_set_app_id(CanvasSrv* canvas, const char* app_id) {
     if(canvas->app_id) {
         if(strcmp(app_id, canvas->app_id) != 0) {
             canvas_element_destroy_multi(canvas, NULL);
@@ -343,7 +370,24 @@ static CanvasResult canvas_srv_do_draw(
     } else {
         canvas->app_id = strdup(app_id);
     }
+}
+
+static CanvasResult canvas_srv_do_draw(
+    CanvasSrv* canvas,
+    const char* app_id,
+    size_t priority,
+    CanvasElementsArray_t elements) {
+    if(canvas->gui == NULL) {
+        if(!canvas_srv_check_elements_visible(elements)) {
+            return CanvasResultEmptyScreen;
+        }
+
+        canvas_screen_open(canvas);
+    }
+
+    canvas_set_app_id(canvas, app_id);
     canvas->priority = priority;
+
     return canvas_update_all(canvas, elements);
 }
 
@@ -542,6 +586,9 @@ static void canvas_screen_open(CanvasSrv* canvas) {
         widget_set_align(mirror_base, AlignCenter);
         widget_set_margin(mirror_base, 0, 0, 2, 2);
         widget_set_visible(mirror_base, false);
+
+        // Canvas covers the Main layer completely, don't render it
+        gui_layer_set_visible(gui_get_layer(canvas->gui, GuiLayerIdMain), false);
     });
 
     low_power_lock(canvas->low_power);
@@ -552,6 +599,8 @@ static void canvas_screen_close(CanvasSrv* canvas) {
     with_gui(canvas->gui, {
         GuiLayer* input_layer = gui_get_layer(canvas->gui, GuiLayerIdSystem);
         gui_layer_remove_input_callback(input_layer, canvas_srv_input_callback);
+
+        gui_layer_set_visible(gui_get_layer(canvas->gui, GuiLayerIdMain), true);
 
         mirror_card_free(canvas->display_mirror);
         canvas->display_mirror = NULL;
@@ -566,6 +615,12 @@ static void canvas_screen_close(CanvasSrv* canvas) {
     canvas->gui = NULL;
     canvas->priority = 0;
     low_power_unlock(canvas->low_power);
+}
+
+static void canvas_screen_close_if_empty(CanvasSrv* canvas) {
+    if(CanvasWidgetsDict_empty_p(canvas->widgets)) {
+        canvas_screen_close(canvas);
+    }
 }
 
 static void canvas_loader_pubsub_callback(const void* message, void* context) {

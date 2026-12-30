@@ -875,6 +875,11 @@ static void api_display_canvas_draw(struct mg_connection* conn, struct mg_http_m
             break;
         }
 
+        if(strnlen(app_name, APP_NAME_MAX_LENGTH + 1) > APP_NAME_MAX_LENGTH) {
+            MG_REPLY_ERROR(conn, 400, "application_name is too long");
+            break;
+        }
+
         if(mg_json_get_num(msg->body, "$.priority", &json_num)) {
             priority = json_num;
         }

@@ -8,7 +8,7 @@ App(
         "sound_settings",
         "debug_app_list",
         "firmware_settings",
-        "matter_settings",
+        "smart_home_settings",
         "ble_settings",
         "wifi_settings",
         "account_settings",

@@ -2,7 +2,9 @@
 
 #include <setting_provider.h>
 
-#define APPS_MENU_ACTIVE_APPLICATION_MAX_LEN  (32)
+#include <js_app/js_app_common.h>
+
+#define APPS_MENU_ACTIVE_APPLICATION_MAX_LEN  (JS_APP_ID_LEN_MAX)
 #define APPS_MENU_ACTIVE_APPLICATION_MAX_SIZE (APPS_MENU_ACTIVE_APPLICATION_MAX_LEN + 1)
 
 typedef struct {

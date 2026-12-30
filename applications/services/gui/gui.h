@@ -80,6 +80,19 @@ void gui_lock(Gui* instance);
 void gui_unlock(Gui* instance);
 
 /**
+ * @brief Tell the GUI to check its timers now instead of waiting for the next GUI tick.
+ *
+ * Calling this function is entirely optional. It can be useful in latency-critical
+ * paths right after or inside the GUI lock section. It does not force a render,
+ * only minimises the wait time before the next frame will be rendered (on average).
+ *
+ * @note May be called from any thread, with or without the GUI lock held.
+ *
+ * @param[in,out] instance pointer to the Gui instance
+ */
+void gui_request_refresh(Gui* instance);
+
+/**
  * @brief Get a GUI layer by its identifier.
  *
  * @param[in,out] instance pointer to the Gui instance
@@ -115,6 +128,23 @@ void gui_layer_add_input_callback(GuiLayer* layer, GuiInputCallback callback, vo
  * @param[in] callback pointer to the function to be unregistered
  */
 void gui_layer_remove_input_callback(GuiLayer* layer, GuiInputCallback callback);
+
+/**
+ * @brief Show or hide everything on a layer, on all displays.
+ *
+ * Widgets on a hidden layer are not rendered and therefore don't slow down the
+ * rendering of the widgets above.
+ *
+ * Useful when the upper layer covers a lower one completely. The widgets are kept
+ * and still get input events, and the layer will be redrawn when it is shown again.
+ *
+ * @warning Currently, only @c GuiLayerIdMain can be hidden.
+ *          Hiding other layers will crash due to implementation specifics.
+ *
+ * @param[in,out] layer pointer to the layer to be modified
+ * @param[in] is_visible true to show the layer, false to hide it
+ */
+void gui_layer_set_visible(GuiLayer* layer, bool is_visible);
 
 /**
  * @brief Returns pointer to frame buffer for requested display

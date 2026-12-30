@@ -151,7 +151,7 @@ const TimerIndicatorPreset busy_timer_indicator_presets[BusyTimerIndicatorTypeMa
         {
             .background_config =
                 {
-                    .anim_path = BUSY_ANIM_PATH("indicator_busy_72x16.anim"),
+                    .anim_path = SHARED_ANIM_PATH("indicator_busy_72x16.anim"),
                 },
         },
     [BusyTimerIndicatorTypeRestBig] = {},

@@ -19,6 +19,11 @@ def _instantiate_vars():
             help="Enable SiLabs SDK debug logs",
             default=False
         ),
+        BoolVariable(
+            "JS_DEBUG",
+            help="Enable JerryScript internal assertions (slow, for debugging purposes only)",
+            default=False,
+        ),
     )
     return vars
 
