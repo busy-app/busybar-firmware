@@ -56,8 +56,6 @@ static void fetch_request_headers_append_unique(
     bool found = false;
     for(size_t i = 0; i != headers->count; ++i) {
         if(strncasecmp(headers->data[i], key, key_len) == 0 && headers->data[i][key_len] == ':') {
-            free((void*)headers->data[i]);
-            fetch_request_headers_set(headers, i, key, value);
             found = true;
             break;
         }
