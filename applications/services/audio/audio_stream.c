@@ -106,8 +106,7 @@ static AudioStreamError audio_stream_play_connected(AudioStream* instance) {
     AudioStreamError error = AudioStreamErrorFormat;
 
     const char* content_type = audio_source_network_get_content_type(instance->source);
-    const AudioFormatInterface* interface =
-        audio_format_find_for_stream(content_type, instance->url_path);
+    const AudioFormatInterface* interface = audio_format_find(instance->url_path, content_type);
 
     if(interface) {
         AudioFile* file =

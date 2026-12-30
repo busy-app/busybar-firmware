@@ -13,30 +13,20 @@ static const AudioFormatInterface* const audio_formats[] = {
     &audio_format_mp3,
 };
 
-static const AudioFormatInterface* audio_format_find_by_ext(const char* ext) {
+static const AudioFormatInterface* audio_format_find_by_extension(const char* path) {
     const AudioFormatInterface* format = NULL;
+    const char* extension = strrchr(path, '.');
 
-    for(size_t i = 0; i < COUNT_OF(audio_formats); ++i) {
-        const AudioFormatInterface* candidate_format = audio_formats[i];
-        if(strcasecmp(ext, candidate_format->extension) == 0) {
-            format = candidate_format;
-            break;
+    if(extension != NULL) {
+        for(size_t i = 0; i < COUNT_OF(audio_formats); ++i) {
+            if(strcasecmp(extension, audio_formats[i]->extension) == 0) {
+                format = audio_formats[i];
+                break;
+            }
         }
     }
 
     return format;
-}
-
-const AudioFormatInterface* audio_format_find(const char* path) {
-    furi_check(path);
-
-    const char* file_ext = strrchr(path, '.');
-
-    if(file_ext != NULL) {
-        return audio_format_find_by_ext(file_ext);
-    }
-
-    return NULL;
 }
 
 /* The type may be followed by parameters, e.g. "audio/mpeg; charset=utf-8" */
@@ -63,11 +53,7 @@ static bool
     return has_content_type;
 }
 
-const AudioFormatInterface*
-    audio_format_find_for_stream(const char* content_type, const char* path) {
-    furi_check(content_type);
-    furi_check(path);
-
+static const AudioFormatInterface* audio_format_find_by_content_type(const char* content_type) {
     const AudioFormatInterface* format = NULL;
 
     for(size_t i = 0; i < COUNT_OF(audio_formats); ++i) {
@@ -77,15 +63,32 @@ const AudioFormatInterface*
         }
     }
 
-    if(format == NULL) {
-        const AudioFormatInterface* candidate_format = audio_format_find(path);
+    return format;
+}
 
-        if(candidate_format != NULL && candidate_format->content_types != NULL) {
-            format = candidate_format;
-        }
+/* Raw samples cannot be told from any other data, so a wrong response would play as noise */
+static const AudioFormatInterface*
+    audio_format_reject_unstreamable(const AudioFormatInterface* format, const char* content_type) {
+    const bool is_stream = content_type != NULL;
+    const bool is_rejected = is_stream && format != NULL && format->content_types == NULL;
+
+    return is_rejected ? NULL : format;
+}
+
+const AudioFormatInterface* audio_format_find(const char* path, const char* content_type) {
+    furi_check(path);
+
+    const AudioFormatInterface* format = NULL;
+
+    if(content_type != NULL) {
+        format = audio_format_find_by_content_type(content_type);
     }
 
-    return format;
+    if(format == NULL) {
+        format = audio_format_find_by_extension(path);
+    }
+
+    return audio_format_reject_unstreamable(format, content_type);
 }
 
 void audio_format_mix_to_mono(const int16_t* stereo, int16_t* mono, size_t frames_count) {

@@ -36,7 +36,7 @@ AudioFile* audio_file_open(Storage* storage, const char* path, AudioError* out_e
     AudioError error = AudioErrorFormat;
 
     do {
-        const AudioFormatInterface* interface = audio_format_find(path);
+        const AudioFormatInterface* interface = audio_format_find(path, NULL);
 
         if(!interface) {
             FURI_LOG_E(TAG, "Unsupported file extension: %s", path);

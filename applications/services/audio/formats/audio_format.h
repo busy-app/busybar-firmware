@@ -65,22 +65,17 @@ typedef struct {
 } AudioFormatInterface;
 
 /**
- * @brief Find a format suitable for a file by its extension (case-insensitive).
+ * @brief Find a format suitable for a file or a network stream.
  *
- * @param[in] path pointer to a zero-terminated file path
- * @returns pointer to a statically allocated format, @c NULL if the extension is not supported
- */
-const AudioFormatInterface* audio_format_find(const char* path);
-
-/**
- * @brief Find a format suitable for a network stream.
+ * The content type is tried first, then the extension at the end of the path. Both are
+ * case-insensitive.
  *
- * The content type is tried first, then the extension at the end of the path. The formats that
- * cannot be recognised by their data (`.snd`) are never returned.
+ * @note For a stream without a content type, pass an empty string and not @c NULL. The formats
+ *       that cannot be recognised by their data (`.snd`) are only returned for files.
  *
- * @param[in] content_type pointer to a zero-terminated `Content-Type` header value, may be empty
- * @param[in] path pointer to a zero-terminated URL path, without the query
+ * @param[in] path pointer to a zero-terminated file path, or a URL path without the query
+ * @param[in] content_type pointer to a zero-terminated `Content-Type` header value of a stream,
+ *                         @c NULL for a file
  * @returns pointer to a statically allocated format, @c NULL if the format is not supported
  */
-const AudioFormatInterface*
-    audio_format_find_for_stream(const char* content_type, const char* path);
+const AudioFormatInterface* audio_format_find(const char* path, const char* content_type);
