@@ -54,7 +54,7 @@ struct AudioSourceNetwork {
     FetchHandle* handle;
     FetchRequest request;
 
-    atomic_bool is_disconnecting; /**< The received data is dropped */
+    atomic_bool should_drop_data;
     atomic_bool has_failed;
     bool is_refilling;
 
@@ -134,7 +134,7 @@ static void
     const uint8_t* bytes = data;
     size_t sent_size = 0;
 
-    while(sent_size < data_size && !atomic_load(&instance->is_disconnecting)) {
+    while(sent_size < data_size && !atomic_load(&instance->should_drop_data)) {
         sent_size += furi_stream_buffer_send(
             instance->stream_buffer,
             &bytes[sent_size],
@@ -310,7 +310,7 @@ static void audio_source_network_reset(AudioSourceNetwork* instance) {
         .content_type = instance->response.content_type,
     };
 
-    atomic_store(&instance->is_disconnecting, false);
+    atomic_store(&instance->should_drop_data, false);
     atomic_store(&instance->has_failed, false);
 
     instance->is_refilling = true;
@@ -382,7 +382,7 @@ void audio_source_network_disconnect(AudioSourceNetwork* instance) {
     furi_check(instance);
 
     if(instance->fetch) {
-        atomic_store(&instance->is_disconnecting, true);
+        atomic_store(&instance->should_drop_data, true);
 
         fetch_stop(instance->handle);
         fetch_join(instance->handle, FuriWaitForever);
