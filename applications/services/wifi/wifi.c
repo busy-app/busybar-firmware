@@ -176,8 +176,13 @@ static void wifi_process_request(Wifi* instance) {
 
 static void
     wifi_followup_request(Wifi* instance, WifiRequestType request_type, WifiStatus prev_status) {
-    instance->api_message.request_type = request_type;
-    *instance->api_message.status = prev_status;
+    WifiMessage* message = &instance->api_message;
+
+    message->request_type = request_type;
+
+    if(message->status) {
+        *message->status = prev_status;
+    }
 
     wifi_process_request(instance);
 }

@@ -5,6 +5,7 @@
 #include <cli/cli_command.h>
 #include <cli/args.h>
 #include <toolbox/property.h>
+#include <toolbox/value_index.h>
 #include <power/power_service/power.h>
 
 #ifndef POWER_CLI_DEBUG
@@ -108,30 +109,42 @@ static void power_cli_charger_on_off(PipeSide* pipe, FuriString* args) {
 static void power_cli_charger_limit(PipeSide* pipe, FuriString* args) {
     UNUSED(pipe);
 
-    bool debug_enabled = furi_hal_nvm_is_flag_set(FuriHalNvmFlagDebug);
+    static const char* const charge_limit_names[] = {
+        [PowerChargeLimitFull] = "full",
+        [PowerChargeLimitLimited] = "limited",
+        [PowerChargeLimitDebug] = "debug",
+    };
 
-    bool args_error = true;
-    int value = 0;
-    int lower_bound = debug_enabled ? 30 : 50;
+    static_assert(COUNT_OF(charge_limit_names) == PowerChargeLimitMax);
+
+    const bool is_debug_enabled = furi_hal_nvm_is_flag_set(FuriHalNvmFlagDebug);
 
     Power* power = furi_record_open(RECORD_POWER);
+    FuriString* name = furi_string_alloc();
 
-    if(args_read_int_and_trim(args, &value)) {
-        if((value >= lower_bound) && (value <= 100)) {
-            args_error = false;
-            power_set_charge_limit(power, value);
-        }
-    }
+    args_read_string_and_trim(args, name);
 
-    furi_record_close(RECORD_POWER);
+    const PowerChargeLimit charge_limit = value_index_string(
+        furi_string_get_cstr(name), charge_limit_names, COUNT_OF(charge_limit_names));
+    const bool is_allowed = (charge_limit != PowerChargeLimitDebug) || is_debug_enabled;
 
-    if(args_error) {
-        cli_print_usage("power ch_limit", "<percentage>", furi_string_get_cstr(args));
+    if((charge_limit < PowerChargeLimitMax) && is_allowed) {
+        power_set_charge_limit(power, charge_limit);
+    } else {
+        const PowerChargeLimit current_limit = power_get_charge_limit(power);
+
+        cli_print_usage(
+            "power ch_limit",
+            is_debug_enabled ? "<full|limited|debug>" : "<full|limited>",
+            furi_string_get_cstr(name));
         printf(
-            "\r\n    percentage: %d..100%s",
-            lower_bound,
-            debug_enabled ? "" : " (enable debug to extend range)");
+            "\r\n    current value: %s (%u%%)",
+            charge_limit_names[current_limit],
+            power_charge_limit_to_percent(current_limit));
     }
+
+    furi_string_free(name);
+    furi_record_close(RECORD_POWER);
 }
 
 static void power_cli_charger_current(PipeSide* pipe, FuriString* args) {
@@ -334,7 +347,7 @@ static void power_cli_command_print_usage(void) {
     printf("\tboot\t - reboot to DFU bootloader\r\n");
     printf("\tch\t - charge on/off\r\n");
     printf("\tch_current\t - charge current limit\r\n");
-    printf("\tch_limit\t - charge percentage limit\r\n");
+    printf("\tch_limit\t - charge level limit\r\n");
     printf("\tpd_info\t - USB PD info\r\n");
     printf("\tpd_set\t - Request USB PD profile\r\n");
 }

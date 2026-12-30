@@ -33,6 +33,7 @@ App(
     requires=[
         "intercom",
         "network",
+        "power_srv",
     ],
     sources=[
         "wifi_backend.c",

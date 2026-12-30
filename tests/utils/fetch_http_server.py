@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 KNOWN_PAYLOAD = b"busybar-fetch-test\n" * 10
 TEXT_PAYLOAD = b"busybar-js-fetch-text\n"
+GC_READER_PAYLOAD = b"0123456789abcdef" * 160
 UNICODE_TEXT = "\u041f\u0440\u0438\u0432\u0435\u0442, BusyBar\n"
 UNICODE_TEXT_PAYLOAD = UNICODE_TEXT.encode("utf-8")
 NON_BMP_UNICODE_TEXT = "\u041f\u0440\u0438\u0432\u0435\u0442, BusyBar \U0001f44b\n"
@@ -57,6 +58,9 @@ HTTP11_INCOMPLETE_TRAILER_CASES = frozenset(
     }
 )
 CHUNKED_BINARY_PAYLOAD = bytes(range(256)) * 4
+LARGE_PAYLOAD = bytes(range(256)) * 256
+LARGE_CLOSE_PAYLOAD = bytes(range(256)) * (512 * 1024 // 256)
+LARGE_CHUNK_SIZE = 4096
 CHUNKED_JSON_PAYLOAD = json.dumps(
     {"message": NON_BMP_UNICODE_TEXT, "value": 42}, ensure_ascii=False
 ).encode("utf-8")
@@ -151,6 +155,27 @@ HTTP11_SUCCESS_RESPONSES = {
     ),
     "close-delimited": FetchHTTP11Response(
         (UNKNOWN_LENGTH_PAYLOAD,), UNKNOWN_LENGTH_PAYLOAD, headers=()
+    ),
+}
+
+HTTP11_LARGE_RESPONSES = {
+    "large-length": FetchHTTP11Response(
+        (LARGE_PAYLOAD,),
+        LARGE_PAYLOAD,
+        headers=(("Content-Length", str(len(LARGE_PAYLOAD))),),
+    ),
+    "large-chunked": FetchHTTP11Response(
+        (
+            _encode_chunks(
+                LARGE_PAYLOAD[offset : offset + LARGE_CHUNK_SIZE]
+                for offset in range(0, len(LARGE_PAYLOAD), LARGE_CHUNK_SIZE)
+            ),
+        ),
+        LARGE_PAYLOAD,
+    ),
+    "large-close": FetchHTTP11Response((LARGE_PAYLOAD,), LARGE_PAYLOAD, headers=()),
+    "large-close-512k": FetchHTTP11Response(
+        (LARGE_CLOSE_PAYLOAD,), LARGE_CLOSE_PAYLOAD, headers=()
     ),
 }
 
@@ -291,6 +316,7 @@ class FetchRequestHandler(http.server.BaseHTTPRequestHandler):
                 "headers": headers,
                 "header_items": header_items,
                 "peer_certificate": peer_certificate,
+                "peer_ip": self.client_address[0],
                 "tls_version": tls_version,
             }
         )
@@ -312,6 +338,7 @@ class FetchRequestHandler(http.server.BaseHTTPRequestHandler):
             name = request_path.removeprefix("/http11/")
             response = {
                 **HTTP11_SUCCESS_RESPONSES,
+                **HTTP11_LARGE_RESPONSES,
                 **HTTP11_ERROR_RESPONSES,
                 **HTTP11_HEADER_ERROR_RESPONSES,
                 **HTTP11_INFORMATIONAL_RESPONSES,
@@ -330,6 +357,8 @@ class FetchRequestHandler(http.server.BaseHTTPRequestHandler):
             self.server.release_stall.wait(timeout=15)
         elif request_path == "/text":
             self._send_payload(200, TEXT_PAYLOAD, "text/plain")
+        elif request_path == "/gc-reader":
+            self._send_payload(200, GC_READER_PAYLOAD)
         elif request_path == "/unicode":
             self._send_payload(200, UNICODE_TEXT_PAYLOAD, "text/plain; charset=utf-8")
         elif request_path == "/unicode-non-bmp":

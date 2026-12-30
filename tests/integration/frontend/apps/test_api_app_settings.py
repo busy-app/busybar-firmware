@@ -466,6 +466,7 @@ class TestAppSettingsAPI:
                 )
 
     @allure.title("Settings endpoints reject uninstalled asset directories")
+    @pytest.mark.regression
     def test_settings_reject_uninstalled_asset_directory(
         self,
         apps_api: AppsAPI,
@@ -528,6 +529,7 @@ class TestAppSettingsAPI:
             )
 
     @allure.title("GET heals incomplete and corrupted stored settings")
+    @pytest.mark.regression
     def test_get_heals_stored_document(
         self,
         apps_api: AppsAPI,
@@ -613,12 +615,21 @@ class TestAppSettingsAPI:
             assert reset.model_dump() == _document(defaults_v8, 8)
 
     @allure.title("Settings endpoints report identifier and schema errors")
+    @pytest.mark.regression
     def test_settings_errors(
         self,
         apps_api: AppsAPI,
         storage_api: StorageAPI,
     ):
-        invalid_ids = (None, ".hidden", "bad/id", "x" * 33)
+        invalid_ids = (
+            None,
+            ".test.app.id",
+            "test.app.id/",
+            "test.app",
+            "test..app.id",
+            "test.app.id.",
+            "a.b." + "x" * 60,
+        )
         for app_id in invalid_ids:
             with allure.step(f"Reject app_id={app_id!r}"):
                 response = apps_api.get_settings_raw(app_id)

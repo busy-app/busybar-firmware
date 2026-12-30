@@ -389,7 +389,7 @@ static void audio_pubsub_callback(const void* message, void* context) {
     StatePublisher* instance = context;
     const AudioEvent* event = message;
 
-    if(event->type == AudioEventVolumeUpdate) {
+    if(event->type == AudioEventTypeVolumeUpdate) {
         // dispatch because audio_get_volume cannot be called from audio task
         furi_event_flag_set(instance->fetch_flags, FetchFlagAudioEvent);
     }

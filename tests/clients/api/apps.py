@@ -9,10 +9,16 @@ from pydantic import BaseModel, Field, model_validator
 from .base import BaseAPI
 
 
+AppId = Annotated[
+    str,
+    Field(min_length=5, max_length=63, pattern=r"^[a-z0-9_-]+(\.[a-z0-9_-]+){2,}$"),
+]
+
+
 class AppInfo(BaseModel):
     """Metadata returned for a staged or installed JavaScript app."""
 
-    id: str = Field(min_length=1, max_length=32)
+    id: AppId
     name: str
     version: str
     author: str
@@ -39,11 +45,7 @@ class AppListResponse(BaseModel):
 class AppRunningResponse(BaseModel):
     """Response from GET /api/apps/running."""
 
-    app_id: str = Field(
-        min_length=1,
-        max_length=32,
-        pattern=r"^[a-zA-Z0-9_\-][a-zA-Z0-9_\-.]{0,31}$",
-    )
+    app_id: AppId
 
 
 class AppsResultResponse(BaseModel):
@@ -59,7 +61,7 @@ class AppSettingsDocument(BaseModel):
     values: dict[str, Any]
 
 
-AppQueueAppId = Annotated[str, Field(pattern=r"^[a-z0-9_\-][a-z0-9_\-.]{0,31}$")]
+AppQueueAppId = AppId
 AppQueueItemId = Annotated[int, Field(strict=True, ge=0, le=(1 << 32) - 1)]
 AppQueueOperationType = Literal["install", "remove"]
 AppQueueError = Literal["timeout", "queue_full", "skipped"]

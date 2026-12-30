@@ -13,12 +13,9 @@
 
 #define RECORD_APPS_MENU_CONTROL "apps_menu_control"
 
-typedef enum {
-    AppsMenuControlFlagResetCurrentApp = (1UL << 0),
-} AppsMenuControlFlag;
-
 typedef struct {
-    FuriEventFlag* flags;
+    FuriMutex* mutex;
+    bool do_show_menu;
 } AppsMenuControl;
 
 typedef enum {
@@ -40,8 +37,6 @@ typedef struct {
     FlexLayout* back_container;
     NavBar* back_nav_bar;
     Widget* back_scene_window;
-
-    AppsMenuSettings settings;
 } AppsMenu;
 
 typedef enum {
@@ -53,5 +48,3 @@ typedef enum {
 void apps_menu_send_custom_event(AppsMenu* app, uint32_t event);
 
 bool apps_menu_start_application(const char* app_id, AppsMenuMode mode);
-
-void apps_menu_set_active_application(AppsMenuSettings* settings, const char* app_id);

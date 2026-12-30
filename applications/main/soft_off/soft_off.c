@@ -7,6 +7,8 @@
 #include <gui/modules/anim_player.h>
 #include <low_power/low_power.h>
 
+#define TAG "SoftOff"
+
 typedef enum {
     SoftOffThreadFlagExit = 1 << 0,
     SoftOffThreadFlagAnimationCompleted = 1 << 1,
@@ -40,6 +42,23 @@ static void soft_off_animation_finished_callback(
     }
 }
 
+static const char* soft_off_get_anim_path(LowPower* low_power) {
+    static const char* const soft_off_anim_path_map[] = {
+        [LowPowerModeSleepAfterHoldoff] = SOFT_OFF_ANIM_PATH("turn_off_72x16.anim"),
+        [LowPowerModeDisabled] = SOFT_OFF_ANIM_PATH("screen_off_72x16.anim"),
+    };
+
+    static_assert(COUNT_OF(soft_off_anim_path_map) == LowPowerModeMAX);
+
+    LowPowerSleepSettings sleep_settings;
+    if(low_power_get_sleep_settings(low_power, &sleep_settings) != LowPowerStatusOk) {
+        sleep_settings.mode = LowPowerModeSleepAfterHoldoff;
+        FURI_LOG_E(TAG, "Failed to get sleep settings");
+    }
+
+    return soft_off_anim_path_map[sleep_settings.mode];
+}
+
 int32_t soft_off_app(void* arg) {
     UNUSED(arg);
     Loader* loader = furi_record_open(RECORD_LOADER);
@@ -54,12 +73,14 @@ int32_t soft_off_app(void* arg) {
     furi_thread_set_signal_callback(thread, soft_off_signal_callback, thread_id);
 
     AnimPlayer* anim_player;
+    const char* anim_path = soft_off_get_anim_path(low_power);
+
     with_gui(gui, {
         GuiLayer* layer = gui_get_layer(gui, GuiLayerIdMain);
         Widget* root = gui_layer_get_root_widget(layer, GuiDisplayIdFront);
 
         anim_player = anim_player_alloc(root);
-        anim_player_set_source(anim_player, SOFT_OFF_ANIM_PATH("turn_off_72x16.anim"));
+        anim_player_set_source(anim_player, anim_path);
         anim_player_set_frame_callback(
             anim_player, soft_off_animation_finished_callback, thread_id);
 

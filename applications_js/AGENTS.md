@@ -69,9 +69,10 @@ my-app/
 - The entry point is executed top to bottom, nothing is imported or called. It must start the app itself
   (the template calls `main()` at the end) and **must not export anything**, or the build fails. Imported
   modules may use exports normally.
-- The manifest `id` must match the package root directory name: at most 32 characters, lowercase ASCII letters,
-  digits, `_`, `-` and `.`, not starting with `.`. Use a reverse-domain id (`app.<author>.<app>`), and
-  replace a placeholder `app.example` before publishing.
+- The manifest `id` must match the package root directory name: at most 63 characters, lowercase ASCII
+  letters, digits, `_`, `-` and `.`, with at least two dots. No leading, trailing or consecutive dots.
+  Use a reverse-domain id (`app.<author>.<app>`), and replace the `app.example` placeholder namespace
+  with your own before publishing.
 - `api_version` is the minimum HTTP API version the app needs. Installing or launching on firmware with an
   older API fails.
 - Raise `heap_size_kib` (default 128, max 512) if the app runs out of memory.
@@ -80,7 +81,9 @@ my-app/
 - Handle input with `listen("input", handler)`, which returns an unbind function. A long press of Back is
   reserved by the firmware to force-quit the app.
 - The app ends once nothing keeps it alive: clear timers and call the unbind function to exit cleanly.
-- Resources in other formats (`.jpg`, `.svg`, `.wav`, `.mp3`, ...) end up in `resources/` and the device
+- `.wav` (16-bit PCM) and `.mp3` sounds end up in `resources/`. The device can play them from there
+  if they are mono or stereo with a sample rate of 44100 Hz, other sounds are rejected.
+- Resources in other formats (`.jpg`, `.svg`, `.ogg`, ...) also end up in `resources/` and the device
   cannot decode them. Convert them to `.png`, `.anim` or `.snd`.
 - Type-check with `npm run typecheck`.
 

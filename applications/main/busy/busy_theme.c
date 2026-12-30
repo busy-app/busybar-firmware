@@ -1,5 +1,4 @@
 #include "busy_theme.h"
-#include "storage_macros.h"
 
 #include <json_helper.h>
 
@@ -166,7 +165,7 @@ void busy_theme_set_default(BusyTheme* instance) {
     furi_assert(instance);
 
     furi_string_set(instance->name, DEFAULT_NAME);
-    furi_string_set(instance->bg_path, BUSY_ANIM_PATH("indicator_busy_72x16.anim"));
+    furi_string_set(instance->bg_path, SHARED_ANIM_PATH("indicator_busy_72x16.anim"));
     instance->bg_type = BusyThemeFileTypeAnim;
     instance->order = 0;
 }

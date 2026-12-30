@@ -18,6 +18,9 @@ JsRunnerStaticContext js_runner_static_context = {
     .is_running = ATOMIC_FLAG_INIT,
 };
 
+static bool js_runner_process_orphans(JsRunnerApp* app);
+static void js_runner_free_orphans(JsRunnerApp* app);
+
 size_t js_runner_thread_context_alloc(size_t context_size) {
     size_t alloc_size = 0;
     WITH_JS_RUNNER_APP(app, {
@@ -141,6 +144,10 @@ void js_run_jobs(void) {
 
         jerry_value_free(jobs_result);
 
+        if(js_runner_process_orphans(app)) {
+            should_continue = true;
+        }
+
         if(!should_continue) {
             break;
         }
@@ -258,6 +265,7 @@ static void js_runner_app_init(JsRunnerApp* app, const AppThreadParams* params) 
 
     app->app_id = params->app_id;
     app->thread = furi_thread_get_current();
+    app->fetch_service = NULL;
     app->command_queue = params->command_queue;
     app->script_evaluation_done = false;
     app->should_terminate = false;
@@ -286,6 +294,7 @@ static void js_runner_app_init(JsRunnerApp* app, const AppThreadParams* params) 
     furi_event_loop_subscribe_message_queue(
         app->event_loop, app->command_queue, FuriEventLoopEventIn, command_queue_callback, app);
 
+    OrphanedList_init(app->orphaned);
     DeferredList_init(app->deferred);
 }
 
@@ -303,8 +312,15 @@ static void js_runner_app_deinit(JsRunnerApp* app) {
     js_runner_app_fetch_deinit(&app->fetch);
     furi_event_flag_free(app->is_idle);
 
+    furi_assert(OrphanedList_empty_p(app->orphaned));
+    OrphanedList_clear(app->orphaned);
+
     furi_assert(DeferredList_empty_p(app->deferred));
     DeferredList_clear(app->deferred);
+
+    if(app->fetch_service) {
+        fetch_free(app->fetch_service);
+    }
 }
 
 static void js_runner_app_set_root_path(JsRunnerApp* app, const char* script_path) {
@@ -371,8 +387,8 @@ static bool parser_halt_callback(void* user_p) {
     }
 }
 
-void js_runner_add_fetch_thread(JsRunnerApp* app, JsFetch* fetch) {
-    JS_TRACE("Add fetch thread");
+void js_runner_add_fetch_op(JsRunnerApp* app, JsFetch* fetch) {
+    JS_TRACE("Add fetch operation");
     for(size_t i = 0; i != FetchArray_size(app->fetch.fetches); ++i) {
         JsFetch** cell = FetchArray_get(app->fetch.fetches, i);
         if(*cell == NULL) {
@@ -383,9 +399,9 @@ void js_runner_add_fetch_thread(JsRunnerApp* app, JsFetch* fetch) {
     FetchArray_push_back(app->fetch.fetches, fetch);
 }
 
-void js_runner_del_fetch_thread(JsRunnerApp* app, JsFetch* fetch) {
+void js_runner_del_fetch_op(JsRunnerApp* app, JsFetch* fetch) {
     bool found = false;
-    JS_TRACE("Delete fetch thread");
+    JS_TRACE("Delete fetch operation");
     for(size_t i = 0; i != FetchArray_size(app->fetch.fetches); ++i) {
         JsFetch** cell = FetchArray_get(app->fetch.fetches, i);
         if(*cell == fetch) {
@@ -444,6 +460,7 @@ static int32_t app_thread_callback(void* context) {
     furi_event_loop_run(app.event_loop);
 
     js_runner_run_deferred(&app);
+    js_runner_free_orphans(&app);
 
     jerry_cleanup();
     js_runner_app_deinit(&app);
@@ -981,4 +998,46 @@ static void js_runner_run_deferred(JsRunnerApp* app) {
         DeferredList_next(it);
     }
     DeferredList_reset(app->deferred);
+}
+
+void js_runner_orphan_object(
+    JsRunnerApp* app,
+    jerry_value_t object,
+    JsRunnerOrphanedCallback callback) {
+    OrphanedList_push_back(
+        app->orphaned,
+        (JsRunnerOrphaned){
+            .object = object,
+            .callback = callback,
+        });
+}
+
+static bool js_runner_process_orphans(JsRunnerApp* app) {
+    bool result = false;
+    while(!OrphanedList_empty_p(app->orphaned)) {
+        JsRunnerOrphaned orphan;
+        OrphanedList_pop_front(&orphan, app->orphaned);
+
+        orphan.callback(orphan.object);
+        result = true;
+    }
+    OrphanedList_reset(app->orphaned);
+    return result;
+}
+
+static void js_runner_free_orphans(JsRunnerApp* app) {
+    while(!OrphanedList_empty_p(app->orphaned)) {
+        JsRunnerOrphaned orphan;
+        OrphanedList_pop_front(&orphan, app->orphaned);
+
+        jerry_value_free(orphan.object);
+    }
+    OrphanedList_reset(app->orphaned);
+}
+
+Fetch* js_runner_get_fetch(JsRunnerApp* app) {
+    if(app->fetch_service == NULL) {
+        app->fetch_service = fetch_alloc();
+    }
+    return app->fetch_service;
 }

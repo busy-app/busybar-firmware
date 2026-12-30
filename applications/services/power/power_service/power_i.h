@@ -1,9 +1,14 @@
 #pragma once
 
 #include "power.h"
+#include "../power_intercom_i.h"
 #include "settings/settings_i.h"
 #include <furi_hal.h>
 #include <toolbox/api_lock.h>
+
+#if defined(SRV_INTERCOM)
+#include <intercom/intercom.h>
+#endif
 
 // =========================================
 // Battery state of charge (power_battery.c)
@@ -73,10 +78,14 @@ typedef enum {
     PowerMessageTypeIsBatteryReady,
     PowerMessageTypeChargeEnable,
     PowerMessageTypeSetChargeLimit,
+    PowerMessageTypeGetChargeLimit,
     PowerMessageTypeSetChargeCurrent,
     PowerMessageTypePdGetInfo,
     PowerMessageTypePdRequest,
     PowerMessageTypeLoadBatCal,
+#if defined(SRV_INTERCOM)
+    PowerMessageTypeDeepSleep,
+#endif
 
     // TODO: separate queue for internal messages?
     PowerMessageTypeUsbPdUpdate,
@@ -93,6 +102,8 @@ typedef struct {
         } pd_mode;
         PowerInfo* power_info;
         PowerPdInfo* pd_info;
+        PowerChargeLimit charge_limit;
+        PowerChargeLimit* out_charge_limit;
         bool* param_bool;
         int32_t* param_int;
         char* param_str_owned;
@@ -133,6 +144,13 @@ struct Power {
     float charge_last;
     bool settings_first_loaded;
     PowerSettings settings;
+
+    FuriState* state_object;
+
+#if defined(SRV_INTERCOM)
+    Intercom* intercom;
+    IntercomChannel* intercom_power;
+#endif
 
 #ifndef FURI_RAM_EXEC
     bool shipping_mode_wait;

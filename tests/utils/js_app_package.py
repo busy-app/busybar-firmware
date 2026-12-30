@@ -5,11 +5,20 @@ from __future__ import annotations
 import io
 import json
 import tarfile
+import uuid
 
 
 APP_NAME = "Integration Test App"
 APP_AUTHOR = "BUSY Bar QA"
 APP_DESCRIPTION = "Installed by the API integration test"
+
+
+def build_app_id(length: int) -> str:
+    """Build an ID with three non-empty segments and the requested length."""
+    if length < 5:
+        raise ValueError("An application ID needs at least five characters")
+    token = uuid.uuid4().hex
+    return f"{token[0]}.{token[1]}.{token[2:]}".ljust(length, "a")[:length]
 
 
 def _add_tar_directory(archive: tarfile.TarFile, path: str) -> None:

@@ -87,7 +87,10 @@ void ble_incoming_nwp_event_processor_spawn_event(
 
     if(instance->run) {
         BleIncomingNwpEvent* event = ble_incoming_nwp_event_alloc(type, data_size, data);
-        furi_assert(furi_message_queue_put(instance->event_queue, &event, 100) == FuriStatusOk);
+        if(furi_message_queue_put(instance->event_queue, &event, 100) != FuriStatusOk) {
+            FURI_LOG_W(TAG, "Queue full, discard event: %d", type);
+            ble_incoming_nwp_event_free(event);
+        }
     } else {
         BLE_LOG_W("Processor stopped, discard event: %d", type);
     }

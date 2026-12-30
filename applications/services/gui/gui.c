@@ -7,6 +7,8 @@
 
 #define TAG "Gui"
 
+#define GUI_CUSTOM_EVENT_REFRESH (1UL << 0)
+
 // To ensure TO_LV_COLOR soundness
 static_assert(offsetof(lv_color_t, blue) == offsetof(Color, b));
 static_assert(offsetof(lv_color_t, green) == offsetof(Color, g));
@@ -73,6 +75,14 @@ static void gui_tick_callback(void* context) {
     lv_timer_periodic_handler();
 }
 
+static void gui_custom_event_callback(uint32_t events, void* context) {
+    UNUSED(context);
+    if(events & GUI_CUSTOM_EVENT_REFRESH) {
+        // lv_lock() is called inside lv_timer_periodic_handler
+        lv_timer_periodic_handler();
+    }
+}
+
 static lv_obj_t* gui_get_layer_root(Gui* instance, GuiDisplayId display_id, GuiLayerId layer_id) {
     lv_display_t* display = instance->displays[display_id].lv_display;
     lv_obj_t* layer;
@@ -82,13 +92,17 @@ static lv_obj_t* gui_get_layer_root(Gui* instance, GuiDisplayId display_id, GuiL
     } else if(layer_id == GuiLayerIdMain) {
         lv_obj_t* root = lv_display_get_screen_active(display);
 
+        // A container rather than the screen itself, so that the layer can be hidden
+        layer = lv_obj_create(root);
+
         if(display_id == GuiDisplayIdBack) {
             // Special case: make room for the status bar
-            layer = lv_obj_create(root);
             lv_obj_set_size(
                 layer, lv_obj_get_width(root) - BACK_STATUS_BAR_WIDTH, lv_obj_get_height(root));
         } else {
-            layer = root;
+            // Keep the front widgets inheriting their styles from the screen, as before
+            lv_obj_remove_style_all(layer);
+            lv_obj_set_size(layer, lv_obj_get_width(root), lv_obj_get_height(root));
         }
     } else if(layer_id == GuiLayerIdTop) {
         layer = lv_display_get_layer_top(display);
@@ -314,6 +328,8 @@ static Gui* gui_alloc(void) {
 
     furi_event_loop_tick_set(
         instance->event_loop, GUI_TICK_PERIOD_MS, gui_tick_callback, instance);
+    furi_event_loop_set_custom_event_callback(
+        instance->event_loop, gui_custom_event_callback, instance);
 
     lv_init();
     lv_storage_driver_init();
@@ -370,6 +386,11 @@ void gui_unlock(Gui* instance) {
     lv_unlock();
 }
 
+void gui_request_refresh(Gui* instance) {
+    furi_check(instance);
+    furi_event_loop_set_custom_event(instance->event_loop, GUI_CUSTOM_EVENT_REFRESH);
+}
+
 GuiLayer* gui_get_layer(Gui* instance, GuiLayerId layer_id) {
     furi_check(instance);
     furi_check(layer_id < GuiLayerIdMax);
@@ -400,6 +421,21 @@ void gui_layer_add_input_callback(GuiLayer* layer, GuiInputCallback callback, vo
     GuiInputItem* item = GuiInputItemList_push_new(layer->input_list);
     item->callback = callback;
     item->context = context;
+}
+
+void gui_layer_set_visible(GuiLayer* layer, bool is_visible) {
+    furi_check(layer);
+
+    for(GuiDisplayId display_id = 0; display_id < GuiDisplayIdMax; ++display_id) {
+        lv_obj_t* root = layer->root_objs[display_id];
+        // LVGL crashes when a screen (an object without a parent) is shown again
+        furi_check(lv_obj_get_parent(root));
+        if(is_visible) {
+            lv_obj_remove_flag(root, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
 }
 
 void gui_layer_remove_input_callback(GuiLayer* layer, GuiInputCallback callback) {

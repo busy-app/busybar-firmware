@@ -1,44 +1,44 @@
 let counter = 0;
 
-const unbind = listen("input", handler)
+const unbind = listen("input", handler);
 
 function handler(event) {
     switch (event.key) {
         case "ok":
-            ok_handler(event)
+            ok_handler(event);
             break;
         case "encoder":
-            encoder_handler(event)
+            encoder_handler(event);
             break;
         case "start":
-            start_handler(event)
+            start_handler(event);
             break;
         case "back":
-            unbind()
+            unbind();
             break;
         default: break;
     }
 }
 
 function encoder_handler(event) {
-    console.log("encoder dir:", event.action, "delta: ", event.delta)
-    counter += event.delta
-    setTimeout(displayText, 100)
+    console.log("encoder dir:", event.action, "delta: ", event.delta);
+    counter += event.delta;
+    displayText();
 }
 
 function ok_handler(event) {
-    console.log("OK:", event.action)
+    console.log("OK:", event.action);
     if (event.action == "short") {
-        counter = 0
-        setTimeout(displayText, 100)
+        counter = 0;
+        displayText();
     }
 }
 
 function start_handler(event) {
-    console.log("start", event.action)
+    console.log("start", event.action);
     if (event.action == "short") {
-        counter = 0
-        setTimeout(displayText, 100)
+        counter = 0;
+        displayText();
     }
 }
 
