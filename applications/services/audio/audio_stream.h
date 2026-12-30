@@ -20,6 +20,7 @@ typedef struct AudioStream AudioStream;
  */
 typedef enum {
     AudioStreamEventReady, /**< The output can be started. Occurs at most once */
+    AudioStreamEventStateChanged, /**< See audio_stream_get_state() */
     AudioStreamEventFinished, /**< The stream has ended, failed or was aborted. Occurs once, last */
     AudioStreamEventMax, /**< Number of event types */
 } AudioStreamEvent;

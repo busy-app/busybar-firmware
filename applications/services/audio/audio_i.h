@@ -40,7 +40,8 @@
 typedef enum {
     AudioCustomEventOutputFinished = 1UL << 0,
     AudioCustomEventStreamReady = 1UL << 1,
-    AudioCustomEventStreamFinished = 1UL << 2,
+    AudioCustomEventStreamStateChanged = 1UL << 2,
+    AudioCustomEventStreamFinished = 1UL << 3,
 } AudioCustomEvent;
 
 typedef enum {
@@ -54,7 +55,6 @@ typedef enum {
 typedef enum {
     AudioMessageTypePlayFile,
     AudioMessageTypePlayUrl,
-    AudioMessageTypeGetStatus,
     AudioMessageTypeStop,
     AudioMessageTypeUpdateVolume,
     AudioMessageTypeMax,
@@ -71,10 +71,6 @@ typedef struct {
 } AudioMessagePlayUrl;
 
 typedef struct {
-    AudioStatus* out_status;
-} AudioMessageGetStatus;
-
-typedef struct {
     bool* out_is_playing;
 } AudioMessageStop;
 
@@ -84,7 +80,6 @@ typedef struct {
     union {
         AudioMessagePlayFile play_file;
         AudioMessagePlayUrl play_url;
-        AudioMessageGetStatus get_status;
         AudioMessageStop stop;
     };
 } AudioMessage;
@@ -95,12 +90,14 @@ typedef struct {
     char* url;
     AudioPlaybackId id;
     AudioError error;
+    bool is_output_started;
 } AudioPlayback;
 
 struct Audio {
     FuriEventLoop* event_loop;
     FuriMessageQueue* message_queue;
     FuriPubSub* event_pubsub;
+    FuriState* status;
 
     Storage* storage;
     AudioPlayback current;

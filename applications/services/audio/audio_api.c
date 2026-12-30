@@ -91,23 +91,18 @@ AudioPlayResult audio_play_url(Audio* instance, const char* url) {
     return result;
 }
 
-AudioStatus audio_get_status(Audio* instance) {
+AudioStatus audio_get_status(const Audio* instance) {
     furi_check(instance);
 
     AudioStatus status;
-
-    const AudioMessage msg = {
-        .type = AudioMessageTypeGetStatus,
-        .lock = api_lock_alloc_locked(),
-        .get_status =
-            {
-                .out_status = &status,
-            },
-    };
-
-    audio_send_message(instance, &msg);
+    furi_state_get(instance->status, &status);
 
     return status;
+}
+
+FuriState* audio_get_state(const Audio* instance) {
+    furi_check(instance);
+    return instance->status;
 }
 
 bool audio_stop(Audio* instance) {

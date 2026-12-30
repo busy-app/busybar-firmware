@@ -45,6 +45,7 @@ static void audio_on_stream_event_callback(AudioStreamEvent event, void* context
 
     static const AudioCustomEvent custom_events[] = {
         [AudioStreamEventReady] = AudioCustomEventStreamReady,
+        [AudioStreamEventStateChanged] = AudioCustomEventStreamStateChanged,
         [AudioStreamEventFinished] = AudioCustomEventStreamFinished,
     };
 
@@ -69,6 +70,41 @@ static void audio_close_playback(AudioPlayback* playback) {
     memset(playback, 0, sizeof(AudioPlayback));
 }
 
+static AudioStatus audio_calculate_status(const Audio* instance) {
+    const AudioPlayback* playback = audio_has_playback(&instance->queued) ? &instance->queued :
+                                                                            &instance->current;
+
+    AudioStatus status = {
+        .state = AudioStateIdle,
+        .playback_id = playback->id,
+    };
+
+    if(playback->file) {
+        status.state = AudioStatePlaying;
+
+    } else if(playback->url) {
+        const bool is_receiving = playback->is_output_started &&
+                                  audio_stream_get_state(instance->stream) ==
+                                      AudioStreamStateReceiving;
+        status.state = is_receiving ? AudioStatePlaying : AudioStateConnecting;
+    }
+
+    return status;
+}
+
+/* Must be called before publishing an event or releasing an API caller: they may read the status */
+static void audio_update_status(Audio* instance) {
+    const AudioStatus status = audio_calculate_status(instance);
+
+    AudioStatus previous_status;
+    furi_state_get(instance->status, &previous_status);
+
+    if(status.state != previous_status.state ||
+       status.playback_id != previous_status.playback_id) {
+        furi_state_set(instance->status, &status);
+    }
+}
+
 static void audio_end_playback(Audio* instance, AudioPlayback* playback) {
     if(audio_has_playback(playback)) {
         AudioEvent pub_event = {
@@ -80,6 +116,7 @@ static void audio_end_playback(Audio* instance, AudioPlayback* playback) {
                 },
         };
         audio_close_playback(playback);
+        audio_update_status(instance);
         furi_pubsub_publish(instance->event_pubsub, &pub_event);
     }
 }
@@ -142,13 +179,17 @@ static void audio_complete_current_playback(Audio* instance) {
         audio_decoder_stop(instance->decoder);
     }
 
-    instance->playback_state = AudioPlaybackStateIdle;
-    audio_end_playback(instance, &instance->current);
+    AudioPlayback dropped = {0};
 
     if(instance->is_stop_requested) {
         instance->is_stop_requested = false;
-        audio_end_playback(instance, &instance->queued);
+        dropped = instance->queued;
+        instance->queued = (AudioPlayback){0};
     }
+
+    instance->playback_state = AudioPlaybackStateIdle;
+    audio_end_playback(instance, &instance->current);
+    audio_end_playback(instance, &dropped);
 
     audio_start_queued_playback(instance);
 }
@@ -170,6 +211,8 @@ static void audio_start_output(Audio* instance) {
     if(audio_output_start(instance->output)) {
         AUDIO_TRACE("Output started");
         instance->playback_state = AudioPlaybackStatePlaying;
+        instance->current.is_output_started = true;
+        audio_update_status(instance);
 
         AudioEvent pub_event = {
             .type = AudioEventTypePlayStart,
@@ -269,10 +312,12 @@ static void audio_schedule_queued_playback(Audio* instance) {
 static AudioPlayResult audio_play_playback(Audio* instance, AudioPlayback playback) {
     playback.id = audio_get_next_playback_id(instance);
 
-    audio_end_playback(instance, &instance->queued);
+    AudioPlayback replaced = instance->queued;
     instance->queued = playback;
     instance->is_stop_requested = false;
 
+    audio_update_status(instance);
+    audio_end_playback(instance, &replaced);
     audio_schedule_queued_playback(instance);
 
     return (AudioPlayResult){.error = AudioErrorNone, .playback_id = playback.id};
@@ -300,41 +345,6 @@ static void audio_play_url_api_message_handler(Audio* instance, AudioMessage* ap
         instance->stream_start_timer, furi_ms_to_ticks(AUDIO_STREAM_START_TIMEOUT_MS));
 
     *message->out_result = audio_play_playback(instance, (AudioPlayback){.url = message->url});
-}
-
-static AudioState audio_get_current_state(const Audio* instance) {
-    AudioState state = AudioStatePlaying;
-
-    if(instance->playback_state == AudioPlaybackStateIdle &&
-       !audio_has_playback(&instance->queued)) {
-        state = AudioStateIdle;
-
-    } else if(audio_has_playback(&instance->queued)) {
-        state = instance->queued.url ? AudioStateConnecting : AudioStatePlaying;
-
-    } else if(instance->playback_state == AudioPlaybackStatePriming && instance->stream) {
-        state = AudioStateConnecting;
-
-    } else if(
-        instance->stream && !instance->is_stream_finished &&
-        audio_stream_get_state(instance->stream) == AudioStreamStateConnecting) {
-        state = AudioStateConnecting;
-    }
-
-    return state;
-}
-
-static void audio_get_status_api_message_handler(Audio* instance, AudioMessage* api_message) {
-    const AudioMessageGetStatus* message = &api_message->get_status;
-    furi_assert(message->out_status);
-
-    const AudioPlayback* newest = audio_has_playback(&instance->queued) ? &instance->queued :
-                                                                          &instance->current;
-
-    *message->out_status = (AudioStatus){
-        .state = audio_get_current_state(instance),
-        .playback_id = newest->id,
-    };
 }
 
 static void audio_stop_api_message_handler(Audio* instance, AudioMessage* api_message) {
@@ -377,7 +387,6 @@ static void audio_update_volume_api_message_handler(Audio* instance, AudioMessag
 static const AudioApiMessageHandler audio_api_message_handlers[] = {
     [AudioMessageTypePlayFile] = audio_play_file_api_message_handler,
     [AudioMessageTypePlayUrl] = audio_play_url_api_message_handler,
-    [AudioMessageTypeGetStatus] = audio_get_status_api_message_handler,
     [AudioMessageTypeStop] = audio_stop_api_message_handler,
     [AudioMessageTypeUpdateVolume] = audio_update_volume_api_message_handler,
 };
@@ -440,6 +449,10 @@ static void audio_custom_event_callback(uint32_t events, void* context) {
         audio_handle_stream_ready(instance);
     }
 
+    if(events & AudioCustomEventStreamStateChanged) {
+        audio_update_status(instance);
+    }
+
     if(events & AudioCustomEventStreamFinished) {
         audio_handle_stream_finished(instance);
     }
@@ -466,6 +479,7 @@ static Audio* audio_alloc(void) {
     instance->event_loop = furi_event_loop_alloc();
     instance->message_queue = furi_message_queue_alloc(AUDIO_MAX_MESSAGES, sizeof(AudioMessage));
     instance->event_pubsub = furi_pubsub_alloc();
+    instance->status = furi_state_alloc(sizeof(AudioStatus));
     instance->storage = furi_record_open(RECORD_STORAGE);
     instance->warmup_timer = furi_event_loop_timer_alloc(
         instance->event_loop, audio_warmup_timer_callback, FuriEventLoopTimerTypeOnce, instance);

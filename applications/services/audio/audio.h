@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <core/pubsub.h>
+#include <core/state.h>
 
 /** Record key to access the Audio instance. */
 #define RECORD_AUDIO "audio"
@@ -168,10 +169,27 @@ AudioPlayResult audio_play_url(Audio* instance, const char* url);
 /**
  * @brief Get the playback status.
  *
- * @param[in,out] instance pointer to the Audio instance
+ * @note Does not wait for the audio service, even if it is busy.
+ *
+ * @param[in] instance pointer to the Audio instance
  * @returns current status
  */
-AudioStatus audio_get_status(Audio* instance);
+AudioStatus audio_get_status(const Audio* instance);
+
+/**
+ * @brief Get the FuriState instance to follow the playback status.
+ *
+ * The contained item is of @ref AudioStatus type. Subscribers are only notified if it has changed.
+ * The status is updated before the corresponding AudioEvent is published.
+ *
+ * @warning The subscribers are called from the audio service thread. They must use the status
+ *          that was passed to them, and must not call audio_get_status() or any function that
+ *          starts or stops a playback.
+ *
+ * @param[in] instance pointer to the Audio instance
+ * @returns pointer to the FuriState instance, owned by the Audio instance
+ */
+FuriState* audio_get_state(const Audio* instance);
 
 /**
  * @brief Stop the current playback and drop the one that is waiting to start, if any.

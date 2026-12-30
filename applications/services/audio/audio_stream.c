@@ -61,6 +61,11 @@ static bool audio_stream_is_aborted(const AudioStream* instance) {
     return (furi_event_flag_get(instance->flags) & AudioStreamFlagAborted) != 0;
 }
 
+static void audio_stream_set_state(AudioStream* instance, AudioStreamState state) {
+    atomic_store(&instance->state, state);
+    instance->callback(AudioStreamEventStateChanged, instance->context);
+}
+
 static void audio_stream_signal_ready(AudioStream* instance) {
     if(!instance->is_ready_signaled && audio_decoder_is_ready(instance->decoder)) {
         instance->is_ready_signaled = true;
@@ -139,7 +144,7 @@ static AudioStreamError audio_stream_play_once(AudioStream* instance) {
     AudioStreamError error = audio_stream_connection_errors[status];
 
     if(status == AudioSourceNetworkStatusOk) {
-        atomic_store(&instance->state, AudioStreamStateReceiving);
+        audio_stream_set_state(instance, AudioStreamStateReceiving);
         error = audio_stream_play_connected(instance);
         audio_source_network_disconnect(instance->source);
     }
@@ -152,7 +157,7 @@ static void audio_stream_wait_reconnect(AudioStream* instance) {
         MIN(AUDIO_STREAM_RECONNECT_DELAY_MIN_MS << (instance->failures_count - 1),
             AUDIO_STREAM_RECONNECT_DELAY_MAX_MS);
 
-    atomic_store(&instance->state, AudioStreamStateConnecting);
+    audio_stream_set_state(instance, AudioStreamStateConnecting);
 
     FURI_LOG_W(TAG, "Interrupted, reconnecting in %lu ms", delay_ms);
     furi_event_flag_wait(
