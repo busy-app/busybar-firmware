@@ -32,7 +32,7 @@ static const AudioFormatInterface* audio_format_find_by_extension(const char* pa
     return format;
 }
 
-/* The type may be followed by parameters, e.g. "audio/mpeg; charset=utf-8" */
+/* Ignores parameters, e.g. "audio/mpeg; charset=utf-8" */
 static bool audio_format_content_type_equal(const char* content_type, const char* expected_type) {
     const size_t type_len = strcspn(content_type, "; \t");
 
@@ -69,7 +69,7 @@ static const AudioFormatInterface* audio_format_find_by_content_type(const char*
     return format;
 }
 
-/* Raw samples cannot be told from any other data, so a wrong response would play as noise */
+/* Raw samples cannot be validated: a wrong response would play as noise */
 static const AudioFormatInterface*
     audio_format_reject_unstreamable(const AudioFormatInterface* format, const char* content_type) {
     const bool is_stream = content_type != NULL;

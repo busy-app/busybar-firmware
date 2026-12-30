@@ -11,12 +11,14 @@
  * space, it decodes one portion of samples per event, so that the other events of that loop are
  * processed in between.
  *
- * Audio that cannot be decoded without blocking the event loop for long (network streams) is decoded
- * elsewhere: after audio_decoder_start_external(), another thread writes the samples to the buffer.
+ * Network streams would block the event loop for too long. They are decoded in another thread (the
+ * external writer), see audio_decoder_start_external().
  *
- * Threading: audio_decoder_read() is called from a single other thread (the reader). The external
- * writer functions are called from the external writer thread. All other functions must be called
- * from the thread that runs the event loop, which is also the thread that calls the ready callback.
+ * Threading:
+ * - audio_decoder_read(): a single reader thread
+ * - audio_decoder_write_external(), audio_decoder_finish_external(): the external writer thread
+ * - audio_decoder_is_ready(): any thread
+ * - all other functions and the ready callback: the event loop thread
  */
 #pragma once
 
@@ -82,8 +84,8 @@ AudioDecoder* audio_decoder_alloc(
  *
  * Decoding happens later, in the event loop.
  *
- * @warning The decoder must be stopped, and the reader thread must not call audio_decoder_read()
- *          during this call. The format must not be freed until audio_decoder_stop() returns.
+ * @warning The decoder must be stopped. audio_decoder_read() must not be called during this call.
+ *          The format must not be freed until audio_decoder_stop() returns.
  *
  * @param[in,out] instance pointer to the AudioDecoder instance
  * @param[in] format pointer to the AudioFormat instance, still owned by the caller
@@ -93,21 +95,20 @@ void audio_decoder_start(AudioDecoder* instance, AudioFormat* format);
 /**
  * @brief Stop decoding.
  *
- * The format is no longer used once this returns. The decoded samples that are still in the
- * buffer can be read until the next audio_decoder_start(). Does nothing if the decoder is already
- * stopped.
+ * The format is not used after this call. The remaining decoded samples can be read until the next
+ * start. Has no effect if already stopped.
  *
  * @param[in,out] instance pointer to the AudioDecoder instance
  */
 void audio_decoder_stop(AudioDecoder* instance);
 
 /**
- * @brief Discard all decoded samples and let another thread write the new ones.
+ * @brief Discard all decoded samples and accept new ones from the external writer.
  *
- * The ready callback is not called: the writer checks audio_decoder_is_ready() instead.
+ * The ready callback is not called, use audio_decoder_is_ready() instead.
  *
- * @warning The decoder must be stopped, and the reader thread must not call audio_decoder_read()
- *          during this call. The writer must have finished before the next start.
+ * @warning The decoder must be stopped. audio_decoder_read() must not be called during this call.
+ *          The external writer must finish before the next start.
  *
  * @param[in,out] instance pointer to the AudioDecoder instance
  */
@@ -116,7 +117,7 @@ void audio_decoder_start_external(AudioDecoder* instance);
 /**
  * @brief Write decoded samples, waiting while the buffer is full.
  *
- * @note May only be called from the external writer thread.
+ * @note Call from the external writer thread only.
  *
  * @param[in,out] instance pointer to the AudioDecoder instance
  * @param[in] samples pointer to the samples to write
@@ -131,16 +132,16 @@ size_t audio_decoder_write_external(
     uint32_t timeout_ms);
 
 /**
- * @brief Mark the end of the audio: there will be no more samples.
+ * @brief Mark the end of the audio.
  *
- * @note May only be called from the external writer thread.
+ * @note Call from the external writer thread only.
  *
  * @param[in,out] instance pointer to the AudioDecoder instance
  */
 void audio_decoder_finish_external(AudioDecoder* instance);
 
 /**
- * @brief Check whether there are enough samples to start the output, or no more are expected.
+ * @brief Check whether the buffer has enough samples to start the output, or all there will be.
  *
  * @note May be called from any thread.
  *
@@ -152,8 +153,8 @@ bool audio_decoder_is_ready(AudioDecoder* instance);
 /**
  * @brief Take decoded samples without blocking.
  *
- * After an underrun, no samples are taken until the decoder is ready again, so that the audio
- * is interrupted once instead of being chopped up.
+ * After an underrun, no samples are returned until the decoder is ready again. This results in one
+ * long interruption instead of many short ones.
  *
  * @note This is the only function that may be called from the reader thread.
  *

@@ -10,7 +10,7 @@
 
 #define TAG "AudioStream"
 
-/* Same as AudioSrv: the MP3 decoder needs most of it */
+/* Most of it is used by the MP3 decoder */
 #define AUDIO_STREAM_STACK_SIZE (20 * 1024UL)
 
 #define AUDIO_STREAM_CHUNK_DEPTH      (0x400)
@@ -20,7 +20,7 @@
 #define AUDIO_STREAM_RECONNECT_DELAY_MAX_MS (30000UL)
 #define AUDIO_STREAM_RECONNECT_MAX_COUNT    (10)
 
-/* A connection that lasted for this long starts the count of failures over */
+/* A connection of this length resets the failure count */
 #define AUDIO_STREAM_STABLE_SAMPLES (30UL * AUDIO_FORMAT_SAMPLE_RATE)
 
 typedef enum {
@@ -120,14 +120,14 @@ static AudioStreamError audio_stream_play_connected(AudioStream* instance) {
 
     uint64_t size;
 
-    // Any failure to read looks like the end of the data to the format decoders
+    // The format decoders cannot tell a read failure from the end of data
     if(audio_source_network_has_failed(instance->source)) {
         error = AudioStreamErrorInterrupted;
 
     } else if(
         error == AudioStreamErrorNone &&
         audio_source_get_size(audio_source_network_get_source(instance->source), &size)) {
-        // Some servers send the headers of a live stream with ordinary files, too
+        // Some servers send live stream headers with ordinary files
         instance->is_live = false;
     }
 
@@ -171,7 +171,7 @@ static int32_t audio_stream_thread_callback(void* context) {
     while(true) {
         error = audio_stream_play_once(instance);
 
-        // A live stream never ends by itself, whatever the reason was
+        // Live streams have no end: reconnect for any reason
         if(!instance->is_live || audio_stream_is_aborted(instance) ||
            instance->failures_count == AUDIO_STREAM_RECONNECT_MAX_COUNT) {
             break;
@@ -184,7 +184,7 @@ static int32_t audio_stream_thread_callback(void* context) {
     if(audio_stream_is_aborted(instance)) {
         error = AudioStreamErrorNone;
     } else if(instance->is_live && error == AudioStreamErrorNone) {
-        // The server has closed the last connection properly, but the stream was not supposed to end
+        // Live streams have no end: a clean close is an interruption, too
         error = AudioStreamErrorInterrupted;
     }
 

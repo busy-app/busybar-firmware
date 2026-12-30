@@ -21,7 +21,7 @@
 #define AUDIO_FORMAT_WAV_MAX_CHUNKS      (64)
 #define AUDIO_FORMAT_WAV_BUFFER_FRAMES   (1024U)
 
-/* Set by the encoders that do not know the size in advance */
+/* Used by encoders that do not know the size in advance */
 #define AUDIO_FORMAT_WAV_DATA_SIZE_UNKNOWN (UINT32_MAX)
 
 typedef struct FURI_PACKED {

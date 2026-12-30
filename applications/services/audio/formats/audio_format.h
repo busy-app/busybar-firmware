@@ -4,9 +4,8 @@
  *
  * All decoders output 16-bit mono samples at 44.1 kHz.
  *
- * The format is selected by the content type (streams only), then by the extension at the end of
- * the path. Both are case-insensitive. The formats that cannot be recognised by their data (`.snd`)
- * are only supported for files.
+ * Format selection: by content type (streams only), then by path extension, case-insensitive.
+ * Formats that cannot be validated (`.snd`) are supported for files only.
  */
 #pragma once
 
@@ -22,15 +21,15 @@
 typedef struct AudioFormat AudioFormat;
 
 /**
- * @brief Allocate a decoder suitable for the data and validate the beginning of the data.
+ * @brief Allocate a decoder for the data and validate its beginning.
  *
- * @note For a stream without a content type, pass an empty string and not @c NULL.
+ * @note For streams without a content type, pass an empty string, not @c NULL.
  *
- * @param[in,out] source pointer to the source, still owned by the caller. Must be at the beginning
- *                       of the data and outlive the returned instance.
+ * @param[in,out] source pointer to the source, at the beginning of the data. Owned by the caller,
+ *                       must outlive the returned instance.
  * @param[in] path file path, or a URL path without the query
  * @param[in] content_type `Content-Type` header value of a stream, @c NULL for a file
- * @returns pointer to the decoder, or @c NULL if the data is invalid or not supported.
+ * @returns pointer to the decoder, @c NULL if the data is invalid or unsupported.
  *          Must be freed with audio_format_free().
  */
 AudioFormat* audio_format_alloc(AudioSource* source, const char* path, const char* content_type);

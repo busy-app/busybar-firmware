@@ -17,8 +17,6 @@ typedef struct AudioSource AudioSource;
 /**
  * @brief Close the underlying data and free the source.
  *
- * Applies to the sources of all types.
- *
  * @param[in] instance pointer to the AudioSource instance
  */
 void audio_source_free(AudioSource* instance);
@@ -46,7 +44,7 @@ bool audio_source_skip(AudioSource* instance, size_t data_size);
  * @brief Get the total size of the data, independent of the current read position.
  *
  * @param[in] instance pointer to the AudioSource instance
- * @param[out] size size of the data in bytes, left unchanged if it is not known
- * @returns @c true on success, @c false if the size is not known in advance (e.g. a live stream)
+ * @param[out] size size of the data in bytes, unchanged if unknown
+ * @returns @c true on success, @c false if the size is unknown (e.g. a live stream)
  */
 bool audio_source_get_size(AudioSource* instance, uint64_t* size);

@@ -13,7 +13,7 @@
  *
  * @param[in] storage pointer to the Storage instance
  * @param[in] path full path to the file
- * @returns pointer to the source, or @c NULL if the file could not be opened
- *          or is currently open for writing. Must be freed with audio_source_free().
+ * @returns pointer to the source, @c NULL if the file cannot be opened or is open for writing.
+ *          Must be freed with audio_source_free().
  */
 AudioSource* audio_source_file_alloc(Storage* storage, const char* path);

@@ -184,8 +184,8 @@ static size_t audio_format_mp3_find_ape_header(const AudioFormatMp3* instance) {
     return header_input_offset;
 }
 
-/* The last bytes of the data are read separately as they may contain trailing tags. If the size of
- * the data is not known, neither is the position of the tags: all data is passed to the decoder. */
+/* The last bytes are read separately as they may contain trailing tags. If the data size is
+ * unknown, the tags cannot be located and are passed to the decoder. */
 static bool audio_format_mp3_skip_id3v2(AudioFormatMp3* instance) {
     uint64_t source_size = UINT64_MAX;
     instance->is_size_known = audio_source_get_size(instance->source, &source_size);

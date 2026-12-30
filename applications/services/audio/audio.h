@@ -8,11 +8,11 @@
  * - `.wav`, `audio/wav`: 16-bit PCM, mono or stereo
  * - `.mp3`, `audio/mpeg`: MPEG-1 Layer III, mono or stereo
  *
- * The format of a file is selected by its extension, the format of a stream by its content type,
- * or by the extension if the type is not known. Stereo audio is mixed down to mono.
+ * Format selection: by extension for files, by content type, then by extension for streams.
+ * Stereo is mixed down to mono.
  *
- * Only one file or stream is played at a time, a newer one replaces it. Exactly one
- * AudioEventTypePlayEnd event is published for each that was accepted, even if it never started.
+ * A new playback replaces the current one. Each accepted playback ends with exactly one
+ * AudioEventTypePlayEnd event, even if it never started.
  */
 #pragma once
 
@@ -40,19 +40,19 @@ typedef struct Audio Audio;
 typedef uint32_t AudioPlaybackId;
 
 /**
- * @brief The reasons why a playback can be rejected or fail.
+ * @brief Playback errors.
  */
 typedef enum {
     AudioErrorNone, /**< No error */
-    AudioErrorUrl, /**< The URL is not valid */
-    AudioErrorFile, /**< The file could not be opened, or is currently open for writing */
-    AudioErrorConnection, /**< Could not connect to the server, or no valid response */
-    AudioErrorRedirect, /**< The server responded with a redirect, which is not supported */
-    AudioErrorHttpStatus, /**< The server responded with an error */
-    AudioErrorFormat, /**< The data is invalid, empty, or its format is not supported */
-    AudioErrorInterrupted, /**< The connection was lost before the end of the data */
-    AudioErrorTimeout, /**< The stream has not started in time */
-    AudioErrorBusy, /**< The notification was skipped, because something else is being played */
+    AudioErrorUrl, /**< Invalid URL */
+    AudioErrorFile, /**< File cannot be opened or is open for writing */
+    AudioErrorConnection, /**< No connection or no valid response */
+    AudioErrorRedirect, /**< Redirect received (not supported) */
+    AudioErrorHttpStatus, /**< HTTP error status received */
+    AudioErrorFormat, /**< Invalid, empty or unsupported data */
+    AudioErrorInterrupted, /**< Connection lost before the end of the data */
+    AudioErrorTimeout, /**< Stream did not start in time */
+    AudioErrorBusy, /**< Notification skipped: other audio is playing */
     AudioErrorMax, /**< Number of errors */
 } AudioError;
 
@@ -60,17 +60,17 @@ typedef enum {
  * @brief Result of a request to start a playback.
  */
 typedef struct {
-    AudioError error; /**< AudioErrorNone if the playback was accepted. It can still fail later */
-    AudioPlaybackId playback_id; /**< Identifier of the new playback, only valid if accepted */
+    AudioError error; /**< AudioErrorNone if accepted (can still fail later) */
+    AudioPlaybackId playback_id; /**< New playback, only valid if accepted */
 } AudioPlayResult;
 
 /**
- * @brief What is being played now.
+ * @brief Playback states.
  */
 typedef enum {
-    AudioStateIdle, /**< Nothing is played */
-    AudioStateConnecting, /**< A stream is being started or reconnected */
-    AudioStatePlaying, /**< A file or a stream is being played */
+    AudioStateIdle, /**< Nothing is playing */
+    AudioStateConnecting, /**< Stream is starting or reconnecting */
+    AudioStatePlaying, /**< File or stream is playing */
     AudioStateMax, /**< Number of states */
 } AudioState;
 
@@ -79,7 +79,7 @@ typedef enum {
  */
 typedef struct {
     AudioState state; /**< Current state */
-    AudioPlaybackId playback_id; /**< The newest playback, only valid if not AudioStateIdle */
+    AudioPlaybackId playback_id; /**< Newest playback, not valid in AudioStateIdle */
 } AudioStatus;
 
 /**
@@ -104,7 +104,7 @@ typedef struct {
  */
 typedef struct {
     AudioPlaybackId playback_id; /**< Playback that ended */
-    AudioError error; /**< AudioErrorNone if it was played to the end, stopped or replaced */
+    AudioError error; /**< AudioErrorNone if completed, stopped or replaced */
 } AudioEventPlayEnd;
 
 /**
@@ -131,48 +131,43 @@ FuriPubSub* audio_get_pubsub(Audio* instance);
 /**
  * @brief Play an audio file from storage.
  *
- * If the file is rejected, the current playback is not affected.
+ * A rejected file does not affect the current playback.
  *
  * @param[in,out] instance pointer to the Audio instance
  * @param[in] file_name full path to the file location on the storage
- * @returns result with AudioErrorNone if the file is valid and will be played,
- *          AudioErrorFile or AudioErrorFormat otherwise
+ * @returns result with AudioErrorNone if accepted, AudioErrorFile or AudioErrorFormat otherwise
  */
 AudioPlayResult audio_play_file(Audio* instance, const char* file_name);
 
 /**
- * @brief Play an optional sound, such as the feedback to a volume change.
+ * @brief Play an optional sound, e.g. volume change feedback.
  *
- * Same as audio_play_file(), but the sound is skipped if anything other than a notification
- * is being played or is about to start.
+ * Same as audio_play_file(), but skipped if anything except a notification is playing or queued.
  *
  * @param[in,out] instance pointer to the Audio instance
  * @param[in] file_name full path to the file location on the storage
- * @returns same as audio_play_file(), or AudioErrorBusy if the sound was skipped
+ * @returns same as audio_play_file(), or AudioErrorBusy if skipped
  */
 AudioPlayResult audio_play_notification(Audio* instance, const char* file_name);
 
 /**
  * @brief Play an audio stream (or a remote file) from an HTTP(S) server.
  *
- * Returns before the connection is made. The outcome is published later: AudioEventTypePlayStart
- * on success, AudioEventTypePlayEnd with an error on failure. A stream that has not started within
- * several seconds fails with AudioErrorTimeout.
+ * Does not wait for the connection. Publishes AudioEventTypePlayStart on success,
+ * AudioEventTypePlayEnd with an error on failure or timeout.
  *
- * Redirects are not followed. A live stream (one with `icy-*` response headers) is reconnected
- * if it was interrupted.
+ * Redirects are not followed. Interrupted live streams (`icy-*` response headers) are reconnected.
  *
  * @param[in,out] instance pointer to the Audio instance
- * @param[in] url zero-terminated URL, starting with `http://` or `https://`,
- *                not longer than AUDIO_URL_LEN_MAX. Can be discarded after this call.
- * @returns result with AudioErrorUrl if the URL is not valid, AudioErrorNone otherwise
+ * @param[in] url zero-terminated HTTP(S) URL, up to AUDIO_URL_LEN_MAX characters (copied)
+ * @returns result with AudioErrorNone if accepted, AudioErrorUrl otherwise
  */
 AudioPlayResult audio_play_url(Audio* instance, const char* url);
 
 /**
  * @brief Get the playback status.
  *
- * @note Does not wait for the audio service, even if it is busy.
+ * @note Does not wait for the audio service.
  *
  * @param[in] instance pointer to the Audio instance
  * @returns current status
@@ -180,14 +175,13 @@ AudioPlayResult audio_play_url(Audio* instance, const char* url);
 AudioStatus audio_get_status(const Audio* instance);
 
 /**
- * @brief Get the FuriState instance to follow the playback status.
+ * @brief Get the FuriState instance that holds the playback status.
  *
- * The contained item is of @ref AudioStatus type. Subscribers are only notified if it has changed.
- * The status is updated before the corresponding AudioEvent is published.
+ * Item type: @ref AudioStatus. Subscribers are notified of changes only, before the corresponding
+ * AudioEvent is published.
  *
- * @warning The subscribers are called from the audio service thread. They must use the status
- *          that was passed to them, and must not call audio_get_status() or any function that
- *          starts or stops a playback.
+ * @warning Subscribers run in the audio service thread. They must use the passed status and must
+ *          not call audio_get_status() or start or stop a playback.
  *
  * @param[in] instance pointer to the Audio instance
  * @returns pointer to the FuriState instance, owned by the Audio instance

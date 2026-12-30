@@ -2,11 +2,11 @@
  * @file audio_stream.h
  * @brief Receives and decodes a network stream in its own thread.
  *
- * The decoded samples are written to an AudioDecoder, which must have been started with
- * audio_decoder_start_external(). An interrupted live stream is reconnected.
+ * Writes the samples to an AudioDecoder started with audio_decoder_start_external().
+ * Reconnects interrupted live streams.
  *
- * Threading: all functions must be called from one thread, the one that runs the AudioDecoder.
- * None of them waits for the network.
+ * Threading: call all functions from the thread that runs the AudioDecoder. They do not wait for
+ * the network.
  */
 #pragma once
 
@@ -16,41 +16,41 @@
 typedef struct AudioStream AudioStream;
 
 /**
- * @brief The types of events that can occur.
+ * @brief Stream events.
  */
 typedef enum {
-    AudioStreamEventReady, /**< The output can be started. Occurs at most once */
+    AudioStreamEventReady, /**< The output can be started. Occurs once or never */
     AudioStreamEventStateChanged, /**< See audio_stream_get_state() */
-    AudioStreamEventFinished, /**< The stream has ended, failed or was aborted. Occurs once, last */
+    AudioStreamEventFinished, /**< Ended, failed or aborted. Occurs once, always last */
     AudioStreamEventMax, /**< Number of event types */
 } AudioStreamEvent;
 
 /**
- * @brief What the stream is doing now.
+ * @brief Stream states.
  */
 typedef enum {
-    AudioStreamStateConnecting, /**< Connecting, reconnecting, or waiting before the next attempt */
-    AudioStreamStateReceiving, /**< Connected, the data is being received and decoded */
+    AudioStreamStateConnecting, /**< Connecting or waiting to reconnect */
+    AudioStreamStateReceiving, /**< Receiving and decoding data */
     AudioStreamStateMax, /**< Number of states */
 } AudioStreamState;
 
 /**
- * @brief The reasons why a stream can end.
+ * @brief Reasons for the end of a stream.
  */
 typedef enum {
-    AudioStreamErrorNone, /**< Not ended yet, has been played to the end, or was aborted */
-    AudioStreamErrorConnection, /**< Could not connect to the server, or no valid response */
-    AudioStreamErrorRedirect, /**< The server responded with a redirect */
-    AudioStreamErrorHttpStatus, /**< The server responded with an error */
-    AudioStreamErrorFormat, /**< The data is invalid or its format is not supported */
-    AudioStreamErrorInterrupted, /**< The connection was lost */
+    AudioStreamErrorNone, /**< Not ended yet, completed or aborted */
+    AudioStreamErrorConnection, /**< No connection or no valid response */
+    AudioStreamErrorRedirect, /**< Redirect received */
+    AudioStreamErrorHttpStatus, /**< HTTP error status received */
+    AudioStreamErrorFormat, /**< Invalid or unsupported data */
+    AudioStreamErrorInterrupted, /**< Connection lost */
     AudioStreamErrorMax, /**< Number of reasons */
 } AudioStreamError;
 
 /**
  * @brief Stream event callback type.
  *
- * @warning Called from the stream thread: it must only notify the thread that owns the stream.
+ * @warning Called from the stream thread. Must only notify the owner thread.
  *
  * @param[in] event event that occurred
  * @param[in,out] context pointer to a user-specific object
@@ -75,7 +75,7 @@ AudioStream* audio_stream_alloc(
 /**
  * @brief Free the stream.
  *
- * @warning Must not be called before AudioStreamEventFinished has occurred.
+ * @warning Call only after AudioStreamEventFinished.
  *
  * @param[in] instance pointer to the AudioStream instance
  */
@@ -84,7 +84,7 @@ void audio_stream_free(AudioStream* instance);
 /**
  * @brief Request the stream to finish as soon as possible.
  *
- * AudioStreamEventFinished occurs once it has, unless it already did.
+ * AudioStreamEventFinished follows, unless it has already occurred.
  *
  * @param[in,out] instance pointer to the AudioStream instance
  */
@@ -99,9 +99,9 @@ void audio_stream_abort(AudioStream* instance);
 AudioStreamState audio_stream_get_state(const AudioStream* instance);
 
 /**
- * @brief Get the reason why the stream has ended.
+ * @brief Get the reason for the end of the stream.
  *
  * @param[in] instance pointer to the AudioStream instance
- * @returns reason, or @c AudioStreamErrorNone if there was no error
+ * @returns reason, @c AudioStreamErrorNone if there was no error
  */
 AudioStreamError audio_stream_get_error(const AudioStream* instance);

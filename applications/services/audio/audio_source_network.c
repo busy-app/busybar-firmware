@@ -16,11 +16,11 @@
 #define AUDIO_SOURCE_NETWORK_REFILL_SIZE  (AUDIO_SOURCE_NETWORK_BUFFER_SIZE / 2)
 #define AUDIO_SOURCE_NETWORK_DISCARD_SIZE (512)
 
-/* Slow streams would take too long to reach the refill size */
+/* For streams too slow to reach the refill size */
 #define AUDIO_SOURCE_NETWORK_REFILL_TIMEOUT_MS (2000UL)
 #define AUDIO_SOURCE_NETWORK_REFILL_POLL_MS    (20UL)
 
-/* How long it takes to notice an abort, a blocked transfer is woken up by the data otherwise */
+/* Maximum delay before a blocked transfer notices a disconnect */
 #define AUDIO_SOURCE_NETWORK_TRANSFER_TIMEOUT_MS (50UL)
 
 #define AUDIO_SOURCE_NETWORK_HTTP_STATUS_OK    (200)
@@ -32,9 +32,9 @@
 #define AUDIO_SOURCE_NETWORK_HEADER_LIVE_PREFIX    "icy-"
 
 typedef enum {
-    AudioSourceNetworkFlagHeaders = 1UL << 0, /**< Response headers have been parsed */
-    AudioSourceNetworkFlagClosed = 1UL << 1, /**< No more data will be received */
-    AudioSourceNetworkFlagAborted = 1UL << 2, /**< Set once, never cleared */
+    AudioSourceNetworkFlagHeaders = 1UL << 0, /**< Response headers received */
+    AudioSourceNetworkFlagClosed = 1UL << 1, /**< No more data to receive */
+    AudioSourceNetworkFlagAborted = 1UL << 2, /**< Never cleared */
 } AudioSourceNetworkFlag;
 
 typedef struct {
@@ -84,7 +84,7 @@ static void
     const HttpHeader* content_length =
         http_headers_get(headers, AUDIO_SOURCE_NETWORK_HEADER_CONTENT_LENGTH);
 
-    // Fetch has already rejected the response if the value is not a number
+    // Validated by Fetch
     if(content_length) {
         instance->response.content_length =
             strtoull(furi_string_get_cstr(content_length->value), NULL, 10);
@@ -125,7 +125,7 @@ static void
     furi_event_flag_set(instance->flags, AudioSourceNetworkFlagHeaders);
 }
 
-/* Blocks while the buffer is full. The Fetch instance has no other requests to serve. */
+/* Blocks while the buffer is full: the Fetch instance serves no other requests */
 static void
     audio_source_network_rx_data_callback(const void* data, size_t data_size, void* context) {
     furi_assert(context);
@@ -161,7 +161,7 @@ static void
     furi_event_flag_set(instance->flags, AudioSourceNetworkFlagClosed);
 }
 
-/* Returns at the end of the data, on abort, or when there is something to read after the wait. */
+/* Returns on refill, timeout with any data available, end of data or abort */
 static void audio_source_network_wait_refill(AudioSourceNetwork* instance) {
     const uint32_t start_tick = furi_get_tick();
     const uint32_t timeout_ticks = furi_ms_to_ticks(AUDIO_SOURCE_NETWORK_REFILL_TIMEOUT_MS);
@@ -187,7 +187,7 @@ static void audio_source_network_wait_refill(AudioSourceNetwork* instance) {
     }
 }
 
-/* Returns 0 only at the end of the data or on abort. */
+/* Returns 0 only at the end of data or on abort */
 static size_t
     audio_source_network_receive(AudioSourceNetwork* instance, void* data, size_t data_size) {
     size_t received_size = 0;
@@ -199,7 +199,7 @@ static size_t
             instance->is_refilling = false;
         }
 
-        // Checked before the buffer: the flag is set after the last portion of data was sent
+        // Check before reading: the flag is set after the last data was buffered
         const bool is_closed =
             audio_source_network_is_flag_set(instance, AudioSourceNetworkFlagClosed);
 

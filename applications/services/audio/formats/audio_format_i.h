@@ -51,24 +51,21 @@ typedef struct {
     AudioFormatReadCallback read;
 } AudioFormatInterface;
 
-/** Must be the first member of every decoder, filled in by audio_format_alloc(). */
+/** Must be the first member of each decoder. Set by audio_format_alloc(). */
 struct AudioFormat {
     const AudioFormatInterface* interface;
 };
 
 /**
- * @brief Find a format suitable for a file or a network stream.
+ * @brief Find the format of a file or a stream.
  *
- * The content type is tried first, then the extension at the end of the path. Both are
- * case-insensitive.
+ * See audio_format.h for the selection rules.
  *
- * @note For a stream without a content type, pass an empty string and not @c NULL. The formats
- *       that cannot be recognised by their data (`.snd`) are only returned for files.
+ * @note For streams without a content type, pass an empty string, not @c NULL.
  *
- * @param[in] path pointer to a zero-terminated file path, or a URL path without the query
- * @param[in] content_type pointer to a zero-terminated `Content-Type` header value of a stream,
- *                         @c NULL for a file
- * @returns pointer to a statically allocated format, @c NULL if the format is not supported
+ * @param[in] path file path, or a URL path without the query
+ * @param[in] content_type `Content-Type` header value of a stream, @c NULL for a file
+ * @returns pointer to a statically allocated format, @c NULL if unsupported
  */
 const AudioFormatInterface* audio_format_find(const char* path, const char* content_type);
 

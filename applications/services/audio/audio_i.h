@@ -30,8 +30,7 @@
 // More than the output buffer, to survive Storage stalls right after the start
 #define AUDIO_PRIMING_SAMPLES (3 * AUDIO_OUTPUT_BUFFER_DEPTH)
 
-// Fetch, which is also used by the JS apps, gives up on a silent server after 10 s.
-// Whoever waits for the stream over HTTP must get the response earlier.
+// Must be shorter than the 10 s Fetch timeout of a JS app waiting for the HTTP response
 #define AUDIO_STREAM_START_TIMEOUT_MS (7000)
 
 #define AUDIO_CONFIG_FILE APP_DATA_PATH("audio.json")
@@ -47,7 +46,7 @@ typedef enum {
     AudioPlaybackStateIdle, /**< No current playback, the output is stopped */
     AudioPlaybackStatePriming, /**< The decoder is filling up, the output is stopped */
     AudioPlaybackStatePlaying, /**< The output plays the decoded samples until it reports finished */
-    AudioPlaybackStateStopping, /**< The output is stopped, the stream has yet to finish */
+    AudioPlaybackStateStopping, /**< The output is stopped, waiting for the stream to finish */
     AudioPlaybackStateMax,
 } AudioPlaybackState;
 
@@ -66,7 +65,7 @@ typedef struct {
 } AudioMessagePlayFile;
 
 typedef struct {
-    char* url; /**< Owned by the service once the message is sent */
+    char* url; /**< Owned by the service after sending */
     AudioPlayResult* out_result;
 } AudioMessagePlayUrl;
 
@@ -85,7 +84,7 @@ typedef struct {
     };
 } AudioMessage;
 
-/* Either a file or a stream. The stream is only started when it becomes the current playback. */
+/* Either a file or a stream. A queued stream is not started yet. */
 typedef struct {
     AudioSource* file_source;
     AudioFormat* file_format;
@@ -117,7 +116,7 @@ struct Audio {
     /* Written by audio_set_volume(), read by the service thread and audio_get_volume() */
     _Atomic float volume;
     AudioPlaybackState playback_state;
-    bool is_stop_requested; /**< The queued playback ends together with the current one */
+    bool is_stop_requested; /**< Also drops the queued playback */
 };
 
 // Playback management

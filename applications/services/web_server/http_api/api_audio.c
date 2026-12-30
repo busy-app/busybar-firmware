@@ -7,7 +7,7 @@
 #define AUDIO_ASSETS_DIR      EXT_PATH("user_assets")
 #define FILE_NAME_LEN_MAX     32
 #define AUDIO_STOP_TIMEOUT_MS 30000
-/* Only if the audio service did not respond: it has a shorter timeout for the streams */
+/* Fallback: must be longer than the stream start timeout of the audio service */
 #define AUDIO_PLAY_TIMEOUT_MS 9500
 
 #define AUDIO_PLAY_BODY_FORMAT "{\"result\":\"OK\",\"playback_id\":%lu}\n"
@@ -18,7 +18,7 @@ typedef struct {
     const char* message;
 } AudioErrorReply;
 
-/* A response that is sent once an audio event occurs */
+/* Response delayed until an audio event */
 typedef struct {
     struct mg_connection* conn;
     FuriPubSubSubscription* audio_event_sub;
@@ -27,7 +27,7 @@ typedef struct {
 } AudioResponseContext;
 
 static const AudioErrorReply audio_error_replies[] = {
-    // Not a failure: this is what is left if a stream has ended without having been started
+    // The stream ended without an error before it started
     [AudioErrorNone] = {409, "stopped", "Stopped or replaced before it started"},
     [AudioErrorUrl] = {400, "url", "Invalid url"},
     [AudioErrorFile] = {404, "file", "Failed to open file"},
@@ -79,7 +79,7 @@ static void audio_response_close_callback(struct mg_connection* conn) {
     free(ctx);
 }
 
-/* Must be called before the audio request, so that no event is missed */
+/* Call before the audio request to not miss any events */
 static AudioResponseContext* audio_response_alloc(
     struct mg_connection* conn,
     FuriPubSubCallback event_callback,
@@ -158,7 +158,7 @@ static void audio_stop_handler(struct mg_connection* conn) {
     }
 }
 
-/* The playback ID may be not known yet, so the event is matched by the web server thread */
+/* The playback ID may be unknown yet: the web server thread matches the event */
 static void audio_play_event_callback(const void* message, void* context) {
     AudioResponseContext* ctx = context;
     furi_assert(ctx);
@@ -174,7 +174,7 @@ static void audio_play_event_callback(const void* message, void* context) {
 
 static void audio_play_finish_response(struct mg_connection* conn) {
     ConnectionContext* conn_ctx = (void*)conn->data;
-    // The end of a started playback may be already on its way
+    // Ignore a PlayEnd event that is already pending
     conn_ctx->on_wakeup = NULL;
     conn->is_draining = true;
 }

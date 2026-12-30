@@ -61,7 +61,7 @@ static int16_t* audio_output_get_buffer_part(
     return part;
 }
 
-/* Applies fade-out to the remaining samples that SAI may have not played yet */
+/* Fades out the samples that SAI may not have played yet */
 static void audio_output_fade_out_tail(AudioOutput* instance, size_t end_position) {
     for(int32_t i = 0; i < AUDIO_OUTPUT_FADE_OUT_SAMPLES; i++) {
         const size_t position =
@@ -77,8 +77,7 @@ static bool audio_output_check_underrun(AudioOutput* instance, AudioDecoderReadS
 
     const bool is_underrun = (status == AudioDecoderReadStatusUnderrun);
     if(instance->is_underrun != is_underrun) {
-        // Fades the sound in again from silence after an underrun
-        // or makes the output silent if it was already fading out
+        // Restart from silence, or stay silent if already fading out
         if(!is_underrun) {
             instance->fade_position = 0;
         }

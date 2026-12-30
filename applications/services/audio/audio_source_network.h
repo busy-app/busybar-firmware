@@ -1,17 +1,16 @@
 /**
  * @file audio_source_network.h
- * @brief Source of encoded audio data that is received over HTTP(S).
+ * @brief Source of encoded audio data received over HTTP(S).
  *
- * The received data is buffered to survive network delays. While the buffer is full, no data is
- * taken from the connection, so that the server has to wait. Once the buffer runs empty, the reads
- * are held back until it has been partially refilled, to make one long pause of many short ones.
+ * The data is buffered to bridge network delays:
+ * - buffer full: receiving is paused, the server has to wait
+ * - buffer empty: reads block until it is partially refilled
  *
- * The instance can be connected repeatedly, each time starting from the beginning of the data.
- *
+ * The instance can be reconnected, each time starting from the beginning of the data.
  * Redirects are not followed.
  *
- * Threading: all functions except audio_source_network_abort() block and must be called from the
- * same thread, including the AudioSource functions.
+ * Threading: call all functions, including those of AudioSource, from one thread. They may block.
+ * Exception: audio_source_network_abort().
  */
 #pragma once
 
@@ -25,10 +24,10 @@ typedef struct AudioSourceNetwork AudioSourceNetwork;
  */
 typedef enum {
     AudioSourceNetworkStatusOk, /**< Connected, the data can be read */
-    AudioSourceNetworkStatusAborted, /**< audio_source_network_abort() was called */
-    AudioSourceNetworkStatusConnectionFailed, /**< No valid response was received */
-    AudioSourceNetworkStatusRedirected, /**< The server responded with a redirect */
-    AudioSourceNetworkStatusRejected, /**< The server responded with any other status than 200 */
+    AudioSourceNetworkStatusAborted, /**< Aborted by audio_source_network_abort() */
+    AudioSourceNetworkStatusConnectionFailed, /**< No connection or no valid response */
+    AudioSourceNetworkStatusRedirected, /**< Redirect received */
+    AudioSourceNetworkStatusRejected, /**< Other HTTP status than 200 received */
     AudioSourceNetworkStatusMax, /**< Number of statuses */
 } AudioSourceNetworkStatus;
 
@@ -41,7 +40,7 @@ typedef enum {
 AudioSourceNetwork* audio_source_network_alloc(const char* url);
 
 /**
- * @brief Disconnect, if necessary, and free the instance.
+ * @brief Disconnect and free the instance.
  *
  * @param[in] instance pointer to the AudioSourceNetwork instance
  */
@@ -53,61 +52,58 @@ void audio_source_network_free(AudioSourceNetwork* instance);
  * @warning The instance must be disconnected.
  *
  * @param[in,out] instance pointer to the AudioSourceNetwork instance
- * @returns @c AudioSourceNetworkStatusOk on success. On any other value, the instance
- *          has been disconnected.
+ * @returns @c AudioSourceNetworkStatusOk if connected, any other value if disconnected again
  */
 AudioSourceNetworkStatus audio_source_network_connect(AudioSourceNetwork* instance);
 
 /**
- * @brief Close the connection and drop the data that was not read. Does nothing if disconnected.
+ * @brief Close the connection and drop unread data. Has no effect if disconnected.
  *
  * @param[in,out] instance pointer to the AudioSourceNetwork instance
  */
 void audio_source_network_disconnect(AudioSourceNetwork* instance);
 
 /**
- * @brief Make the current and all future blocking calls return as soon as possible.
+ * @brief Make all current and future blocking calls return as soon as possible.
  *
- * @note Does not block, may be called from any thread. Cannot be undone.
+ * @note Can be called from any thread. Does not block. Cannot be undone.
  *
  * @param[in,out] instance pointer to the AudioSourceNetwork instance
  */
 void audio_source_network_abort(AudioSourceNetwork* instance);
 
 /**
- * @brief Get the generic source to read the data from.
+ * @brief Get the source to read the data from.
  *
- * It may only be read while the instance is connected. A read returns less data than requested
- * at the end of the data, on a connection error or if aborted.
+ * Read only while connected. A short read means end of data, connection error or abort.
  *
  * @param[in] instance pointer to the AudioSourceNetwork instance
- * @returns pointer to the source, owned by the instance: must NOT be freed by the caller
+ * @returns pointer to the source, owned by the instance (do NOT free)
  */
 AudioSource* audio_source_network_get_source(AudioSourceNetwork* instance);
 
 /**
- * @brief Get the content type that was received with the last successful connection.
+ * @brief Get the content type of the last successful connection.
  *
  * @param[in] instance pointer to the AudioSourceNetwork instance
- * @returns pointer to a zero-terminated string, empty if there is none.
- *          Valid until the next connection attempt.
+ * @returns pointer to a zero-terminated string, empty if unknown. Valid until the next connect.
  */
 const char* audio_source_network_get_content_type(const AudioSourceNetwork* instance);
 
 /**
- * @brief Check whether the last successful connection was made to a live stream (e.g. a radio).
+ * @brief Check whether the last successful connection was to a live stream (e.g. a radio).
  *
- * Such a stream can be joined at any time, so it makes sense to reconnect if it was interrupted.
+ * Live streams can be joined at any time, and therefore reconnected after an interruption.
  *
  * @param[in] instance pointer to the AudioSourceNetwork instance
- * @returns @c true if the server is known to be a live streaming one, @c false otherwise
+ * @returns @c true if the server reported a live stream, @c false otherwise
  */
 bool audio_source_network_is_live(const AudioSourceNetwork* instance);
 
 /**
- * @brief Check whether the data ended because of an error, as opposed to being complete.
+ * @brief Check whether the data ended because of an error.
  *
  * @param[in] instance pointer to the AudioSourceNetwork instance
- * @returns @c true if the current connection was closed with an error, @c false otherwise
+ * @returns @c true if the connection failed, @c false otherwise
  */
 bool audio_source_network_has_failed(const AudioSourceNetwork* instance);

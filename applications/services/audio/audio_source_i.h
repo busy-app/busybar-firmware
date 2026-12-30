@@ -1,6 +1,6 @@
 /**
  * @file audio_source_i.h
- * @brief Interface to be implemented by every type of AudioSource.
+ * @brief Interface of the AudioSource implementations.
  */
 #pragma once
 
@@ -11,7 +11,7 @@ typedef size_t (*AudioSourceReadCallback)(AudioSource* instance, void* data, siz
 typedef bool (*AudioSourceSkipCallback)(AudioSource* instance, size_t data_size);
 typedef bool (*AudioSourceGetSizeCallback)(AudioSource* instance, uint64_t* size);
 
-/** See the public functions of the same names for the contracts. */
+/** Contracts: see the public functions of the same names. */
 typedef struct {
     AudioSourceFreeCallback free;
     AudioSourceReadCallback read;
@@ -19,7 +19,7 @@ typedef struct {
     AudioSourceGetSizeCallback get_size;
 } AudioSourceInterface;
 
-/** Must be the first member of every implementation. */
+/** Must be the first member of each implementation. */
 struct AudioSource {
     const AudioSourceInterface* interface;
 };
