@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio.h"
+#include "audio_amplifier.h"
 #include "audio_decoder.h"
 #include "audio_source_file.h"
 #include "audio_stream.h"
@@ -28,9 +29,6 @@
 
 // More than the output buffer, to survive Storage stalls right after the start
 #define AUDIO_PRIMING_SAMPLES (3 * AUDIO_OUTPUT_BUFFER_DEPTH)
-
-#define AUDIO_AMPLIFIER_WARMUP_MS   (100)
-#define AUDIO_AMPLIFIER_COOLDOWN_MS (3000)
 
 // Fetch, which is also used by the JS apps, gives up on a silent server after 10 s.
 // Whoever waits for the stream over HTTP must get the response earlier.
@@ -112,14 +110,12 @@ struct Audio {
     bool is_stream_finished;
     AudioDecoder* decoder;
     AudioOutput* output;
+    AudioAmplifier* amplifier;
 
-    FuriEventLoopTimer* warmup_timer;
-    FuriEventLoopTimer* cooldown_timer;
     FuriEventLoopTimer* stream_start_timer;
 
     /* Written by audio_set_volume(), read by the service thread and audio_get_volume() */
     _Atomic float volume;
     AudioPlaybackState playback_state;
-    bool is_amplifier_enabled;
     bool is_stop_requested; /**< The queued playback ends together with the current one */
 };

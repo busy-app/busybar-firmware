@@ -9,6 +9,7 @@ App(
     provides=["cli_audio"],
     sources=[
         "audio.c",
+        "audio_amplifier.c",
         "audio_api.c",
         "audio_decoder.c",
         "audio_source.c",

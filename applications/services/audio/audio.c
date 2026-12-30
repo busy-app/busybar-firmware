@@ -1,37 +1,8 @@
 #include "audio_i.h"
 
-#include <furi_hal_sai.h>
 #include <json_helper.h>
 
 typedef void (*AudioApiMessageHandler)(Audio* instance, AudioMessage* api_message);
-
-static bool audio_enable_amplifier(Audio* instance) {
-    const bool was_amplifier_enabled = instance->is_amplifier_enabled;
-
-    if(instance->is_amplifier_enabled) {
-        if(furi_event_loop_timer_is_running(instance->cooldown_timer)) {
-            AUDIO_TRACE("Amplifier disable aborted");
-            furi_event_loop_timer_stop(instance->cooldown_timer);
-        }
-
-    } else {
-        AUDIO_TRACE("Amplifier enabled");
-        furi_hal_sai_enable_amplifier();
-        instance->is_amplifier_enabled = true;
-    }
-
-    return was_amplifier_enabled;
-}
-
-static void audio_disable_amplifier(Audio* instance) {
-    if(instance->is_amplifier_enabled) {
-        if(!furi_event_loop_timer_is_running(instance->cooldown_timer)) {
-            AUDIO_TRACE("Amplifier disable scheduled");
-            furi_event_loop_timer_start(
-                instance->cooldown_timer, furi_ms_to_ticks(AUDIO_AMPLIFIER_COOLDOWN_MS));
-        }
-    }
-}
 
 static void audio_on_output_finished_callback(void* context) {
     furi_assert(context);
@@ -152,7 +123,7 @@ static void audio_start_queued_playback(Audio* instance) {
 
     } else {
         AUDIO_TRACE("Nothing queued to play");
-        audio_disable_amplifier(instance);
+        audio_amplifier_disable(instance->amplifier);
     }
 }
 
@@ -246,23 +217,12 @@ static void audio_on_decoder_ready_callback(void* context) {
     audio_start_output(context);
 }
 
-static void audio_warmup_timer_callback(void* context) {
+static void audio_on_amplifier_ready_callback(void* context) {
     furi_assert(context);
     Audio* instance = context;
 
     AUDIO_TRACE("Amplifier warmup done");
     audio_start_queued_playback(instance);
-}
-
-static void audio_cooldown_timer_callback(void* context) {
-    furi_assert(context);
-
-    Audio* instance = context;
-    furi_check(instance->is_amplifier_enabled);
-
-    AUDIO_TRACE("Amplifier disabled");
-    furi_hal_sai_disable_amplifier();
-    instance->is_amplifier_enabled = false;
 }
 
 /* Only the newest stream can be waiting: accepting it has ended the older ones */
@@ -294,21 +254,11 @@ static void audio_schedule_queued_playback(Audio* instance) {
     } else if(instance->playback_state == AudioPlaybackStateStopping) {
         // will be played after the current stream has finished
 
-    } else {
-        const bool was_amplifier_enabled = audio_enable_amplifier(instance);
+    } else if(audio_amplifier_enable(instance->amplifier)) {
+        audio_start_queued_playback(instance);
 
-        if(was_amplifier_enabled) {
-            if(furi_event_loop_timer_is_running(instance->warmup_timer)) {
-                // warmup already in progress, start playing after it completes
-            } else {
-                // amplifier is warmed up, start playing immediately
-                audio_start_queued_playback(instance);
-            }
-        } else {
-            // amplifier disabled, begin warmup and start playing after it
-            furi_event_loop_timer_start(
-                instance->warmup_timer, furi_ms_to_ticks(AUDIO_AMPLIFIER_WARMUP_MS));
-        }
+    } else {
+        // will be played after the amplifier has warmed up
     }
 }
 
@@ -535,10 +485,6 @@ static Audio* audio_alloc(void) {
     instance->event_pubsub = furi_pubsub_alloc();
     instance->status = furi_state_alloc(sizeof(AudioStatus));
     instance->storage = furi_record_open(RECORD_STORAGE);
-    instance->warmup_timer = furi_event_loop_timer_alloc(
-        instance->event_loop, audio_warmup_timer_callback, FuriEventLoopTimerTypeOnce, instance);
-    instance->cooldown_timer = furi_event_loop_timer_alloc(
-        instance->event_loop, audio_cooldown_timer_callback, FuriEventLoopTimerTypeOnce, instance);
     instance->stream_start_timer = furi_event_loop_timer_alloc(
         instance->event_loop,
         audio_stream_start_timer_callback,
@@ -547,6 +493,9 @@ static Audio* audio_alloc(void) {
 
     instance->decoder = audio_decoder_alloc(
         instance->event_loop, AUDIO_PRIMING_SAMPLES, audio_on_decoder_ready_callback, instance);
+
+    instance->amplifier =
+        audio_amplifier_alloc(instance->event_loop, audio_on_amplifier_ready_callback, instance);
 
     audio_load_settings(instance);
 
