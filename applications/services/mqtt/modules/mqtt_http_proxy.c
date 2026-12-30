@@ -6,9 +6,11 @@
 
 #define POLL_PERIOD_MS (1000)
 
-#define HTTP_HOST            "http://127.0.0.1"
-#define HTTP_URI_API_PREFIX  "/api/"
-#define HTTP_CONN_TIMEOUT_MS (5000)
+#define HTTP_HOST           "http://127.0.0.1"
+#define HTTP_URI_API_PREFIX "/api/"
+
+// Must be longer than the slowest API response: POST /api/audio/play
+#define HTTP_CONN_TIMEOUT_MS (10000)
 
 #define SUB_QOS (MqttQosExactlyOnce)
 #define PUB_QOS (MqttQosExactlyOnce)
