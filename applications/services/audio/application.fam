@@ -12,6 +12,7 @@ App(
         "audio_amplifier.c",
         "audio_api.c",
         "audio_decoder.c",
+        "audio_playback.c",
         "audio_source.c",
         "audio_source_file.c",
         "audio_source_network.c",
