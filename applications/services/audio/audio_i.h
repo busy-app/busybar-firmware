@@ -122,24 +122,24 @@ struct Audio {
 
 // Playback management
 AudioPlayResult
-    audio_playback_play_file(Audio* instance, const char* file_name, bool is_notification);
+    audio_play_file_internal(Audio* instance, const char* file_name, bool is_notification);
 
-AudioPlayResult audio_playback_play_url(Audio* instance, char* url);
+AudioPlayResult audio_play_url_internal(Audio* instance, char* url);
 
-bool audio_playback_can_play_notification(const Audio* instance);
+bool audio_can_play_notification(const Audio* instance);
 
-bool audio_playback_stop(Audio* instance);
+bool audio_stop_internal(Audio* instance);
 
-void audio_playback_start_queued(Audio* instance);
+void audio_start_queued_playback(Audio* instance);
 
-void audio_playback_start_output(Audio* instance);
+void audio_start_output(Audio* instance);
 
-void audio_playback_update_status(Audio* instance);
+void audio_update_status(Audio* instance);
 
-void audio_playback_handle_output_finished(Audio* instance);
+void audio_handle_output_finished(Audio* instance);
 
-void audio_playback_handle_stream_ready(Audio* instance);
+void audio_handle_stream_ready(Audio* instance);
 
-void audio_playback_handle_stream_finished(Audio* instance);
+void audio_handle_stream_finished(Audio* instance);
 
-void audio_playback_handle_stream_start_timeout(Audio* instance);
+void audio_handle_stream_start_timeout(Audio* instance);

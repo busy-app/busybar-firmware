@@ -15,25 +15,25 @@ static void audio_on_stream_event_callback(AudioStreamEvent event, void* context
     furi_event_loop_set_custom_event(instance->event_loop, custom_events[event]);
 }
 
-static bool audio_has_playback(const AudioPlayback* playback) {
-    return playback->file_format || playback->url;
+static bool audio_playback_is_valid(const AudioPlayback* instance) {
+    return instance->file_format || instance->url;
 }
 
-static void audio_close_playback(AudioPlayback* playback) {
-    if(playback->file_format) {
-        audio_format_free(playback->file_format);
-        audio_source_free(playback->file_source);
+static void audio_playback_reset(AudioPlayback* instance) {
+    if(instance->file_format) {
+        audio_format_free(instance->file_format);
+        audio_source_free(instance->file_source);
     }
 
-    if(playback->url) {
-        free(playback->url);
+    if(instance->url) {
+        free(instance->url);
     }
 
-    memset(playback, 0, sizeof(AudioPlayback));
+    memset(instance, 0, sizeof(AudioPlayback));
 }
 
 static const AudioPlayback* audio_get_newest_playback(const Audio* instance) {
-    return audio_has_playback(&instance->queued) ? &instance->queued : &instance->current;
+    return audio_playback_is_valid(&instance->queued) ? &instance->queued : &instance->current;
 }
 
 static AudioStatus audio_calculate_status(const Audio* instance) {
@@ -58,7 +58,7 @@ static AudioStatus audio_calculate_status(const Audio* instance) {
 }
 
 /* Must be called before publishing an event or releasing an API caller: they may read the status */
-void audio_playback_update_status(Audio* instance) {
+void audio_update_status(Audio* instance) {
     const AudioStatus status = audio_calculate_status(instance);
 
     AudioStatus previous_status;
@@ -71,7 +71,7 @@ void audio_playback_update_status(Audio* instance) {
 }
 
 static void audio_end_playback(Audio* instance, AudioPlayback* playback) {
-    if(audio_has_playback(playback)) {
+    if(audio_playback_is_valid(playback)) {
         AudioEvent pub_event = {
             .type = AudioEventTypePlayEnd,
             .play_end =
@@ -80,8 +80,8 @@ static void audio_end_playback(Audio* instance, AudioPlayback* playback) {
                     .error = playback->error,
                 },
         };
-        audio_close_playback(playback);
-        audio_playback_update_status(instance);
+        audio_playback_reset(playback);
+        audio_update_status(instance);
         furi_pubsub_publish(instance->event_pubsub, &pub_event);
     }
 }
@@ -90,12 +90,12 @@ static AudioPlaybackId audio_get_next_playback_id(Audio* instance) {
     return ++instance->last_playback_id;
 }
 
-/* The output starts once the decoder is ready, see audio_playback_start_output(). */
-void audio_playback_start_queued(Audio* instance) {
+/* The output starts once the decoder is ready, see audio_start_output(). */
+void audio_start_queued_playback(Audio* instance) {
     furi_check(instance->playback_state == AudioPlaybackStateIdle);
-    furi_assert(!audio_has_playback(&instance->current));
+    furi_assert(!audio_playback_is_valid(&instance->current));
 
-    if(audio_has_playback(&instance->queued)) {
+    if(audio_playback_is_valid(&instance->queued)) {
         AUDIO_TRACE("Loading queued playback");
 
         instance->current = instance->queued;
@@ -156,13 +156,13 @@ static void audio_complete_current_playback(Audio* instance) {
     audio_end_playback(instance, &instance->current);
     audio_end_playback(instance, &dropped);
 
-    audio_playback_start_queued(instance);
+    audio_start_queued_playback(instance);
 }
 
 /* The output must be stopped. The queued playback, if any, is started after the current one. */
 static void audio_finish_current_playback(Audio* instance) {
     if(instance->stream && !instance->is_stream_finished) {
-        // The stream may be busy for a while, see audio_playback_handle_stream_finished()
+        // The stream may be busy for a while, see audio_handle_stream_finished()
         audio_stream_abort(instance->stream);
         instance->playback_state = AudioPlaybackStateStopping;
     } else {
@@ -170,14 +170,14 @@ static void audio_finish_current_playback(Audio* instance) {
     }
 }
 
-void audio_playback_start_output(Audio* instance) {
+void audio_start_output(Audio* instance) {
     furi_assert(instance->playback_state == AudioPlaybackStatePriming);
 
     if(audio_output_start(instance->output)) {
         AUDIO_TRACE("Output started");
         instance->playback_state = AudioPlaybackStatePlaying;
         instance->current.is_output_started = true;
-        audio_playback_update_status(instance);
+        audio_update_status(instance);
 
         AudioEvent pub_event = {
             .type = AudioEventTypePlayStart,
@@ -215,7 +215,7 @@ static void audio_schedule_queued_playback(Audio* instance) {
         // will be played after the current stream has finished
 
     } else if(audio_amplifier_enable(instance->amplifier)) {
-        audio_playback_start_queued(instance);
+        audio_start_queued_playback(instance);
 
     } else {
         // will be played after the amplifier has warmed up
@@ -230,7 +230,7 @@ static AudioPlayResult audio_play_playback(Audio* instance, AudioPlayback playba
     instance->queued = playback;
     instance->is_stop_requested = false;
 
-    audio_playback_update_status(instance);
+    audio_update_status(instance);
     audio_end_playback(instance, &replaced);
     audio_schedule_queued_playback(instance);
 
@@ -265,7 +265,7 @@ static AudioError
 }
 
 AudioPlayResult
-    audio_playback_play_file(Audio* instance, const char* file_name, bool is_notification) {
+    audio_play_file_internal(Audio* instance, const char* file_name, bool is_notification) {
     AudioPlayback playback = {.is_notification = is_notification};
     AudioPlayResult result = {.error = audio_open_file(instance, file_name, &playback)};
 
@@ -276,21 +276,21 @@ AudioPlayResult
     return result;
 }
 
-AudioPlayResult audio_playback_play_url(Audio* instance, char* url) {
+AudioPlayResult audio_play_url_internal(Audio* instance, char* url) {
     furi_event_loop_timer_start(
         instance->stream_start_timer, furi_ms_to_ticks(AUDIO_STREAM_START_TIMEOUT_MS));
 
     return audio_play_playback(instance, (AudioPlayback){.url = url});
 }
 
-bool audio_playback_can_play_notification(const Audio* instance) {
+bool audio_can_play_notification(const Audio* instance) {
     const AudioPlayback* playback = audio_get_newest_playback(instance);
-    return !audio_has_playback(playback) || playback->is_notification;
+    return !audio_playback_is_valid(playback) || playback->is_notification;
 }
 
-bool audio_playback_stop(Audio* instance) {
+bool audio_stop_internal(Audio* instance) {
     const bool is_playing = instance->playback_state != AudioPlaybackStateIdle ||
-                            audio_has_playback(&instance->queued);
+                            audio_playback_is_valid(&instance->queued);
 
     if(instance->playback_state == AudioPlaybackStatePlaying) {
         // The queued playback ends together with the current one, once the output is silent
@@ -309,21 +309,21 @@ bool audio_playback_stop(Audio* instance) {
     return is_playing;
 }
 
-void audio_playback_handle_output_finished(Audio* instance) {
+void audio_handle_output_finished(Audio* instance) {
     furi_assert(instance->playback_state == AudioPlaybackStatePlaying);
 
     AUDIO_TRACE("Output finished");
     audio_finish_current_playback(instance);
 }
 
-void audio_playback_handle_stream_ready(Audio* instance) {
+void audio_handle_stream_ready(Audio* instance) {
     // The stream may have been stopped in the meantime
     if(instance->playback_state == AudioPlaybackStatePriming && instance->stream) {
-        audio_playback_start_output(instance);
+        audio_start_output(instance);
     }
 }
 
-void audio_playback_handle_stream_finished(Audio* instance) {
+void audio_handle_stream_finished(Audio* instance) {
     furi_assert(instance->stream);
 
     AUDIO_TRACE("Stream finished");
@@ -335,7 +335,7 @@ void audio_playback_handle_stream_finished(Audio* instance) {
 }
 
 /* Only the newest stream can be waiting: accepting it has ended the older ones */
-void audio_playback_handle_stream_start_timeout(Audio* instance) {
+void audio_handle_stream_start_timeout(Audio* instance) {
     if(instance->queued.url) {
         FURI_LOG_E(TAG, "Stream has not started in time");
         instance->queued.error = AudioErrorTimeout;

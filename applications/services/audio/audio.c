@@ -12,7 +12,7 @@ static void audio_on_output_finished_callback(void* context) {
 
 static void audio_on_decoder_ready_callback(void* context) {
     furi_assert(context);
-    audio_playback_start_output(context);
+    audio_start_output(context);
 }
 
 static void audio_on_amplifier_ready_callback(void* context) {
@@ -20,19 +20,19 @@ static void audio_on_amplifier_ready_callback(void* context) {
     Audio* instance = context;
 
     AUDIO_TRACE("Amplifier warmup done");
-    audio_playback_start_queued(instance);
+    audio_start_queued_playback(instance);
 }
 
 static void audio_stream_start_timer_callback(void* context) {
     furi_assert(context);
-    audio_playback_handle_stream_start_timeout(context);
+    audio_handle_stream_start_timeout(context);
 }
 
 static void audio_play_file_api_message_handler(Audio* instance, AudioMessage* api_message) {
     const AudioMessagePlayFile* message = &api_message->play_file;
     furi_assert(message->out_result);
 
-    *message->out_result = audio_playback_play_file(instance, message->file_name, false);
+    *message->out_result = audio_play_file_internal(instance, message->file_name, false);
 }
 
 static void
@@ -40,8 +40,8 @@ static void
     const AudioMessagePlayFile* message = &api_message->play_notification;
     furi_assert(message->out_result);
 
-    if(audio_playback_can_play_notification(instance)) {
-        *message->out_result = audio_playback_play_file(instance, message->file_name, true);
+    if(audio_can_play_notification(instance)) {
+        *message->out_result = audio_play_file_internal(instance, message->file_name, true);
     } else {
         *message->out_result = (AudioPlayResult){.error = AudioErrorBusy};
     }
@@ -51,14 +51,14 @@ static void audio_play_url_api_message_handler(Audio* instance, AudioMessage* ap
     const AudioMessagePlayUrl* message = &api_message->play_url;
     furi_assert(message->out_result);
 
-    *message->out_result = audio_playback_play_url(instance, message->url);
+    *message->out_result = audio_play_url_internal(instance, message->url);
 }
 
 static void audio_stop_api_message_handler(Audio* instance, AudioMessage* api_message) {
     const AudioMessageStop* message = &api_message->stop;
     furi_assert(message->out_is_playing);
 
-    *message->out_is_playing = audio_playback_stop(instance);
+    *message->out_is_playing = audio_stop_internal(instance);
 }
 
 static void audio_update_volume_api_message_handler(Audio* instance, AudioMessage* api_message) {
@@ -108,19 +108,19 @@ static void audio_custom_event_callback(uint32_t events, void* context) {
 
     /* The event loop may re-arm its notify flag after the event bits were already drained */
     if(events & AudioCustomEventOutputFinished) {
-        audio_playback_handle_output_finished(instance);
+        audio_handle_output_finished(instance);
     }
 
     if(events & AudioCustomEventStreamReady) {
-        audio_playback_handle_stream_ready(instance);
+        audio_handle_stream_ready(instance);
     }
 
     if(events & AudioCustomEventStreamStateChanged) {
-        audio_playback_update_status(instance);
+        audio_update_status(instance);
     }
 
     if(events & AudioCustomEventStreamFinished) {
-        audio_playback_handle_stream_finished(instance);
+        audio_handle_stream_finished(instance);
     }
 }
 
