@@ -185,9 +185,12 @@ static void audio_play_wakeup_callback(struct mg_connection* conn, void* data, s
     AudioResponseContext* ctx = conn_ctx->context;
     furi_assert(ctx);
 
-    AudioEvent event;
-    furi_check(len == sizeof(event));
-    memcpy(&event, data, sizeof(event));
+    AudioEvent event = {.type = AudioEventTypeMax};
+
+    // A previous request on the same connection may have left an empty wakeup
+    if(len == sizeof(event)) {
+        memcpy(&event, data, sizeof(event));
+    }
 
     if(event.type == AudioEventTypePlayStart && event.play_start.playback_id == ctx->playback_id) {
         mg_http_reply(
