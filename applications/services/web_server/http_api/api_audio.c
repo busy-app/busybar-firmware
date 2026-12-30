@@ -37,6 +37,7 @@ static const AudioErrorReply audio_error_replies[] = {
     [AudioErrorFormat] = {502, "format", "Invalid data or unsupported format"},
     [AudioErrorInterrupted] = {502, "interrupted", "Connection to the server was lost"},
     [AudioErrorTimeout] = {504, "timeout", "Stream has not started in time"},
+    [AudioErrorBusy] = {409, "busy", "Something else is being played"},
 };
 
 static_assert(COUNT_OF(audio_error_replies) == AudioErrorMax);
@@ -423,7 +424,7 @@ static bool api_audio_volume_handler(
                 Audio* audio = furi_record_open(RECORD_AUDIO);
                 audio_set_volume(audio, (float)volume / 100.f);
                 if(!silent) {
-                    audio_play_file(audio, SHARED_SOUND_PATH("volume_change.snd"));
+                    audio_play_notification(audio, SHARED_SOUND_PATH("volume_change.snd"));
                 }
                 furi_record_close(RECORD_AUDIO);
                 success = true;

@@ -273,7 +273,9 @@ paths:
           schema:
             type: integer
             enum: [0, 1]
-          description: Set volume silently (0 - play volume change sound(default), 1 - do not play sound)
+          description: |
+            Set volume silently (0 - play volume change sound (default), 1 - do not play sound).
+            The sound is never played while another file or stream is being played.
           example: 1
       responses:
         "200":

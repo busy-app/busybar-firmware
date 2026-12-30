@@ -35,6 +35,27 @@ AudioPlayResult audio_play_file(Audio* instance, const char* file_name) {
     return result;
 }
 
+AudioPlayResult audio_play_notification(Audio* instance, const char* file_name) {
+    furi_check(instance);
+    furi_check(file_name);
+
+    AudioPlayResult result;
+
+    const AudioMessage msg = {
+        .type = AudioMessageTypePlayNotification,
+        .lock = api_lock_alloc_locked(),
+        .play_notification =
+            {
+                .file_name = file_name,
+                .out_result = &result,
+            },
+    };
+
+    audio_send_message(instance, &msg);
+
+    return result;
+}
+
 /* Returns an owned normalised URL, or NULL if it is not valid */
 static char* audio_parse_url(const char* url) {
     char* parsed_url = NULL;

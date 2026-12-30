@@ -42,6 +42,7 @@ typedef enum {
     AudioErrorFormat, /**< The data is invalid, empty, or its format is not supported */
     AudioErrorInterrupted, /**< The connection was lost before the end of the data */
     AudioErrorTimeout, /**< The stream has not started in time */
+    AudioErrorBusy, /**< The notification was skipped, because something else is being played */
     AudioErrorMax, /**< Number of errors */
 } AudioError;
 
@@ -141,6 +142,18 @@ FuriPubSub* audio_get_pubsub(Audio* instance);
  *          AudioErrorFile or AudioErrorFormat otherwise
  */
 AudioPlayResult audio_play_file(Audio* instance, const char* file_name);
+
+/**
+ * @brief Play an optional sound, such as the feedback to a volume change.
+ *
+ * Same as audio_play_file(), but the sound is skipped if anything other than a notification
+ * is being played or is about to start.
+ *
+ * @param[in,out] instance pointer to the Audio instance
+ * @param[in] file_name full path to the file location on the storage
+ * @returns same as audio_play_file(), or AudioErrorBusy if the sound was skipped
+ */
+AudioPlayResult audio_play_notification(Audio* instance, const char* file_name);
 
 /**
  * @brief Play an audio stream (or a remote file) from an HTTP(S) server.

@@ -70,9 +70,12 @@ static void audio_close_playback(AudioPlayback* playback) {
     memset(playback, 0, sizeof(AudioPlayback));
 }
 
+static const AudioPlayback* audio_get_newest_playback(const Audio* instance) {
+    return audio_has_playback(&instance->queued) ? &instance->queued : &instance->current;
+}
+
 static AudioStatus audio_calculate_status(const Audio* instance) {
-    const AudioPlayback* playback = audio_has_playback(&instance->queued) ? &instance->queued :
-                                                                            &instance->current;
+    const AudioPlayback* playback = audio_get_newest_playback(instance);
 
     AudioStatus status = {
         .state = AudioStateIdle,
@@ -323,18 +326,44 @@ static AudioPlayResult audio_play_playback(Audio* instance, AudioPlayback playba
     return (AudioPlayResult){.error = AudioErrorNone, .playback_id = playback.id};
 }
 
+static AudioPlayResult
+    audio_play_file_internal(Audio* instance, const char* file_name, bool is_notification) {
+    AudioPlayResult result = {0};
+    AudioFile* file = audio_file_open(instance->storage, file_name, &result.error);
+
+    if(file) {
+        const AudioPlayback playback = {
+            .file = file,
+            .is_notification = is_notification,
+        };
+        result = audio_play_playback(instance, playback);
+    }
+
+    return result;
+}
+
 static void audio_play_file_api_message_handler(Audio* instance, AudioMessage* api_message) {
     const AudioMessagePlayFile* message = &api_message->play_file;
     furi_assert(message->out_result);
 
-    AudioPlayResult result = {0};
-    AudioFile* file = audio_file_open(instance->storage, message->file_name, &result.error);
+    *message->out_result = audio_play_file_internal(instance, message->file_name, false);
+}
 
-    if(file) {
-        result = audio_play_playback(instance, (AudioPlayback){.file = file});
+static bool audio_can_play_notification(const Audio* instance) {
+    const AudioPlayback* playback = audio_get_newest_playback(instance);
+    return !audio_has_playback(playback) || playback->is_notification;
+}
+
+static void
+    audio_play_notification_api_message_handler(Audio* instance, AudioMessage* api_message) {
+    const AudioMessagePlayFile* message = &api_message->play_notification;
+    furi_assert(message->out_result);
+
+    if(audio_can_play_notification(instance)) {
+        *message->out_result = audio_play_file_internal(instance, message->file_name, true);
+    } else {
+        *message->out_result = (AudioPlayResult){.error = AudioErrorBusy};
     }
-
-    *message->out_result = result;
 }
 
 static void audio_play_url_api_message_handler(Audio* instance, AudioMessage* api_message) {
@@ -386,6 +415,7 @@ static void audio_update_volume_api_message_handler(Audio* instance, AudioMessag
 
 static const AudioApiMessageHandler audio_api_message_handlers[] = {
     [AudioMessageTypePlayFile] = audio_play_file_api_message_handler,
+    [AudioMessageTypePlayNotification] = audio_play_notification_api_message_handler,
     [AudioMessageTypePlayUrl] = audio_play_url_api_message_handler,
     [AudioMessageTypeStop] = audio_stop_api_message_handler,
     [AudioMessageTypeUpdateVolume] = audio_update_volume_api_message_handler,

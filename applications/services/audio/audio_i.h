@@ -54,6 +54,7 @@ typedef enum {
 
 typedef enum {
     AudioMessageTypePlayFile,
+    AudioMessageTypePlayNotification,
     AudioMessageTypePlayUrl,
     AudioMessageTypeStop,
     AudioMessageTypeUpdateVolume,
@@ -79,6 +80,7 @@ typedef struct {
     FuriApiLock lock;
     union {
         AudioMessagePlayFile play_file;
+        AudioMessagePlayFile play_notification;
         AudioMessagePlayUrl play_url;
         AudioMessageStop stop;
     };
@@ -91,6 +93,7 @@ typedef struct {
     AudioPlaybackId id;
     AudioError error;
     bool is_output_started;
+    bool is_notification;
 } AudioPlayback;
 
 struct Audio {
