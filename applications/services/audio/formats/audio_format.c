@@ -104,11 +104,8 @@ AudioFormat* audio_format_alloc(AudioSource* source, const char* path, const cha
         const AudioFormatInterface* interface = audio_format_find(path, content_type);
 
         if(!interface) {
-            FURI_LOG_E(
-                TAG,
-                "Unsupported format: %s, content type '%s'",
-                path,
-                content_type ? content_type : "");
+            const char* type_str = content_type ? content_type : "";
+            FURI_LOG_E(TAG, "Unsupported format: %s, content type '%s'", path, type_str);
             break;
         }
 
