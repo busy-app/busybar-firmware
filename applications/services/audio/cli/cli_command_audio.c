@@ -29,7 +29,7 @@ static bool audio_cli_command_play(Audio* audio, const char* path) {
         result = audio_play_file(audio, path);
     }
 
-    return result.is_success;
+    return result.error == AudioErrorNone;
 }
 
 void cli_command_audio(PipeSide* pipe, FuriString* args, void* context) {

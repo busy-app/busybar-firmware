@@ -71,7 +71,7 @@ AudioPlayResult audio_play_url(Audio* instance, const char* url) {
     furi_check(instance);
     furi_check(url);
 
-    AudioPlayResult result = {0};
+    AudioPlayResult result = {.error = AudioErrorUrl};
     char* parsed_url = audio_parse_url(url);
 
     if(parsed_url) {

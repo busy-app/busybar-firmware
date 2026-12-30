@@ -7,15 +7,112 @@
 #define AUDIO_ASSETS_DIR      EXT_PATH("user_assets")
 #define FILE_NAME_LEN_MAX     32
 #define AUDIO_STOP_TIMEOUT_MS 30000
+/* Only if the audio service did not respond: it has a shorter timeout for the streams */
+#define AUDIO_PLAY_TIMEOUT_MS 9500
 
+#define AUDIO_PLAY_BODY_FORMAT "{\"result\":\"OK\",\"playback_id\":%lu}\n"
+
+typedef struct {
+    int http_status;
+    const char* code;
+    const char* message;
+} AudioErrorReply;
+
+/* A response that is sent once an audio event occurs */
 typedef struct {
     struct mg_connection* conn;
     FuriPubSubSubscription* audio_event_sub;
     struct mg_timer timeout_timer;
-} StopResponseContext;
+    AudioPlaybackId playback_id;
+} AudioResponseContext;
+
+static const AudioErrorReply audio_error_replies[] = {
+    // Not a failure: this is what is left if a stream has ended without having been started
+    [AudioErrorNone] = {409, "stopped", "Stopped or replaced before it started"},
+    [AudioErrorUrl] = {400, "url", "Invalid url"},
+    [AudioErrorFile] = {404, "file", "Failed to open file"},
+    [AudioErrorConnection] = {502, "connection", "Failed to connect to the server"},
+    [AudioErrorRedirect] = {502, "redirect", "Redirects are not supported"},
+    [AudioErrorHttpStatus] = {502, "http_status", "Server responded with an error"},
+    [AudioErrorFormat] = {502, "format", "Invalid data or unsupported format"},
+    [AudioErrorInterrupted] = {502, "interrupted", "Connection to the server was lost"},
+    [AudioErrorTimeout] = {504, "timeout", "Stream has not started in time"},
+};
+
+static_assert(COUNT_OF(audio_error_replies) == AudioErrorMax);
+
+static void audio_reply_error(
+    struct mg_connection* conn,
+    int http_status,
+    AudioError error,
+    const char* extra_headers) {
+    const AudioErrorReply* reply = &audio_error_replies[error];
+    FuriString* headers = furi_string_alloc_printf("%s%s", DEFAULT_JSON_HEADERS, extra_headers);
+
+    mg_http_reply(
+        conn,
+        http_status,
+        furi_string_get_cstr(headers),
+        "{\"error\":\"%s\",\"error_code\":\"%s\"}\n",
+        reply->message,
+        reply->code);
+
+    furi_string_free(headers);
+}
+
+static void audio_response_close_callback(struct mg_connection* conn) {
+    furi_assert(conn);
+    ConnectionContext* conn_ctx = (void*)conn->data;
+    AudioResponseContext* ctx = conn_ctx->context;
+    furi_assert(ctx);
+
+    mg_timer_free(&web_srv_get_mgr()->timers, &ctx->timeout_timer);
+
+    Audio* audio = furi_record_open(RECORD_AUDIO);
+    furi_pubsub_unsubscribe(audio_get_pubsub(audio), ctx->audio_event_sub);
+    furi_record_close(RECORD_AUDIO);
+
+    conn_ctx->on_wakeup = NULL;
+    conn_ctx->on_close = NULL;
+    conn_ctx->context = NULL;
+    free(ctx);
+}
+
+/* Must be called before the audio request, so that no event is missed */
+static AudioResponseContext* audio_response_alloc(
+    struct mg_connection* conn,
+    FuriPubSubCallback event_callback,
+    void (*wakeup_callback)(struct mg_connection* conn, void* data, size_t len)) {
+    AudioResponseContext* ctx = malloc(sizeof(AudioResponseContext));
+    ctx->conn = conn;
+
+    ConnectionContext* conn_ctx = (void*)conn->data;
+    conn_ctx->on_close = audio_response_close_callback;
+    conn_ctx->on_wakeup = wakeup_callback;
+    conn_ctx->context = ctx;
+
+    Audio* audio = furi_record_open(RECORD_AUDIO);
+    ctx->audio_event_sub = furi_pubsub_subscribe(audio_get_pubsub(audio), event_callback, ctx);
+    furi_record_close(RECORD_AUDIO);
+
+    return ctx;
+}
+
+static void audio_response_start_timeout(
+    AudioResponseContext* ctx,
+    uint32_t timeout_ms,
+    void (*timeout_callback)(void* data)) {
+    mg_timer_init(
+        &web_srv_get_mgr()->timers,
+        &ctx->timeout_timer,
+        timeout_ms,
+        MG_TIMER_ONCE,
+        timeout_callback,
+        ctx);
+}
 
 static void audio_stop_event_callback(const void* message, void* context) {
-    StopResponseContext* ctx = context;
+    AudioResponseContext* ctx = context;
     furi_assert(ctx);
 
     const AudioEvent* audio_event = (const AudioEvent*)message;
@@ -30,9 +127,6 @@ static void audio_stop_wakeup_callback(struct mg_connection* conn, void* data, s
     UNUSED(data);
     UNUSED(len);
     furi_assert(conn);
-    ConnectionContext* conn_ctx = (void*)conn->data;
-    StopResponseContext* ctx = conn_ctx->context;
-    furi_assert(ctx);
 
     MG_REPLY_OK_CLOSE(conn);
     conn->is_draining = true;
@@ -40,68 +134,87 @@ static void audio_stop_wakeup_callback(struct mg_connection* conn, void* data, s
 
 static void audio_stop_timeout(void* data) {
     furi_assert(data);
-    StopResponseContext* ctx = data;
+    AudioResponseContext* ctx = data;
 
     MG_REPLY_ERROR_CLOSE(ctx->conn, 503, "Audio stop timeout");
     ctx->conn->is_draining = true;
 }
 
-static void audio_stop_close_callback(struct mg_connection* conn) {
-    furi_assert(conn);
-    ConnectionContext* conn_ctx = (void*)conn->data;
-    StopResponseContext* ctx = conn_ctx->context;
-    furi_assert(ctx);
-
-    mg_timer_free(&web_srv_get_mgr()->timers, &ctx->timeout_timer);
-
-    if(ctx->audio_event_sub) {
-        Audio* audio = furi_record_open(RECORD_AUDIO);
-        furi_pubsub_unsubscribe(audio_get_pubsub(audio), ctx->audio_event_sub);
-        furi_record_close(RECORD_AUDIO);
-    }
-
-    conn_ctx->on_wakeup = NULL;
-    conn_ctx->on_close = NULL;
-    conn_ctx->context = NULL;
-    free(ctx);
-}
-
 static void audio_stop_handler(struct mg_connection* conn) {
-    StopResponseContext* ctx = malloc(sizeof(StopResponseContext));
-    ctx->conn = conn;
-
-    ConnectionContext* conn_ctx = (void*)conn->data;
-    conn_ctx->on_close = audio_stop_close_callback;
-    conn_ctx->on_wakeup = audio_stop_wakeup_callback;
-    conn_ctx->context = ctx;
+    AudioResponseContext* ctx =
+        audio_response_alloc(conn, audio_stop_event_callback, audio_stop_wakeup_callback);
 
     Audio* audio = furi_record_open(RECORD_AUDIO);
-    ctx->audio_event_sub =
-        furi_pubsub_subscribe(audio_get_pubsub(audio), audio_stop_event_callback, ctx);
-
-    bool result = audio_stop(audio);
-
-    if(!result) {
-        furi_pubsub_unsubscribe(audio_get_pubsub(audio), ctx->audio_event_sub);
-        furi_record_close(RECORD_AUDIO);
-        conn_ctx->on_wakeup = NULL;
-        conn_ctx->on_close = NULL;
-        conn_ctx->context = NULL;
-        free(ctx);
-        MG_REPLY_ERROR(conn, 410, "No audio is playing");
-        return;
-    }
-
+    const bool is_stopping = audio_stop(audio);
     furi_record_close(RECORD_AUDIO);
 
-    // Hold connection until AudioEventTypePlayEnd fires or timeout expires
-    mg_timer_init(
-        &web_srv_get_mgr()->timers,
-        &ctx->timeout_timer,
-        AUDIO_STOP_TIMEOUT_MS,
-        MG_TIMER_ONCE,
-        audio_stop_timeout,
-        ctx);
+    if(is_stopping) {
+        // Hold connection until AudioEventTypePlayEnd fires or timeout expires
+        audio_response_start_timeout(ctx, AUDIO_STOP_TIMEOUT_MS, audio_stop_timeout);
+    } else {
+        audio_response_close_callback(conn);
+        MG_REPLY_ERROR(conn, 410, "No audio is playing");
+    }
+}
+
+/* The playback ID may be not known yet, so the event is matched by the web server thread */
+static void audio_play_event_callback(const void* message, void* context) {
+    AudioResponseContext* ctx = context;
+    furi_assert(ctx);
+
+    const AudioEvent* audio_event = message;
+    furi_assert(audio_event);
+
+    if(audio_event->type == AudioEventTypePlayStart ||
+       audio_event->type == AudioEventTypePlayEnd) {
+        mg_wakeup(web_srv_get_mgr(), ctx->conn->id, audio_event, sizeof(AudioEvent));
+    }
+}
+
+static void audio_play_finish_response(struct mg_connection* conn) {
+    ConnectionContext* conn_ctx = (void*)conn->data;
+    // The end of a started playback may be already on its way
+    conn_ctx->on_wakeup = NULL;
+    conn->is_draining = true;
+}
+
+static void audio_play_wakeup_callback(struct mg_connection* conn, void* data, size_t len) {
+    furi_assert(conn);
+    ConnectionContext* conn_ctx = (void*)conn->data;
+    AudioResponseContext* ctx = conn_ctx->context;
+    furi_assert(ctx);
+
+    AudioEvent event;
+    furi_check(len == sizeof(event));
+    memcpy(&event, data, sizeof(event));
+
+    if(event.type == AudioEventTypePlayStart && event.play_start.playback_id == ctx->playback_id) {
+        mg_http_reply(
+            conn,
+            200,
+            DEFAULT_JSON_HEADERS "Connection: close\r\n",
+            AUDIO_PLAY_BODY_FORMAT,
+            ctx->playback_id);
+        audio_play_finish_response(conn);
+
+    } else if(event.type == AudioEventTypePlayEnd && event.play_end.playback_id == ctx->playback_id) {
+        const AudioError error = event.play_end.error;
+        audio_reply_error(
+            conn, audio_error_replies[error].http_status, error, "Connection: close\r\n");
+        audio_play_finish_response(conn);
+    }
+}
+
+static void audio_play_timeout(void* data) {
+    furi_assert(data);
+    AudioResponseContext* ctx = data;
+
+    audio_reply_error(
+        ctx->conn,
+        audio_error_replies[AudioErrorTimeout].http_status,
+        AudioErrorTimeout,
+        "Connection: close\r\n");
+    audio_play_finish_response(ctx->conn);
 }
 
 static void api_audio_status_handler(struct mg_connection* conn) {
@@ -109,46 +222,40 @@ static void api_audio_status_handler(struct mg_connection* conn) {
         [AudioStateIdle] = "idle",
         [AudioStateConnecting] = "connecting",
         [AudioStatePlaying] = "playing",
-        [AudioStateError] = "error",
     };
 
     static_assert(COUNT_OF(state_names) == AudioStateMax);
-
-    static const char* const error_names[] = {
-        [AudioErrorNone] = "none",
-        [AudioErrorConnection] = "connection",
-        [AudioErrorRedirect] = "redirect",
-        [AudioErrorHttpStatus] = "http_status",
-        [AudioErrorFormat] = "format",
-        [AudioErrorInterrupted] = "interrupted",
-    };
-
-    static_assert(COUNT_OF(error_names) == AudioErrorMax);
 
     Audio* audio = furi_record_open(RECORD_AUDIO);
     const AudioStatus status = audio_get_status(audio);
     furi_record_close(RECORD_AUDIO);
 
-    if(status.state == AudioStateError) {
+    if(status.state == AudioStateIdle) {
+        MG_REPLY_OK_BODY(conn, "{\"state\":\"%s\"}\n", state_names[status.state]);
+    } else {
         MG_REPLY_OK_BODY(
             conn,
-            "{\"state\":\"%s\",\"error\":\"%s\"}\n",
+            "{\"state\":\"%s\",\"playback_id\":%lu}\n",
             state_names[status.state],
-            error_names[status.error]);
-    } else {
-        MG_REPLY_OK_BODY(conn, "{\"state\":\"%s\"}\n", state_names[status.state]);
+            status.playback_id);
     }
 }
 
 static void api_audio_play_url(struct mg_connection* conn, const char* url) {
+    AudioResponseContext* ctx =
+        audio_response_alloc(conn, audio_play_event_callback, audio_play_wakeup_callback);
+
     Audio* audio = furi_record_open(RECORD_AUDIO);
-    const bool success = audio_play_url(audio, url).is_success;
+    const AudioPlayResult result = audio_play_url(audio, url);
     furi_record_close(RECORD_AUDIO);
 
-    if(success) {
-        MG_REPLY_OK(conn);
+    if(result.error == AudioErrorNone) {
+        // Hold connection until the stream has started or failed
+        ctx->playback_id = result.playback_id;
+        audio_response_start_timeout(ctx, AUDIO_PLAY_TIMEOUT_MS, audio_play_timeout);
     } else {
-        MG_REPLY_ERROR(conn, 400, "Invalid url");
+        audio_response_close_callback(conn);
+        audio_reply_error(conn, audio_error_replies[result.error].http_status, result.error, "");
     }
 }
 
@@ -177,7 +284,7 @@ static bool api_audio_play_handler(
     char* uploaded_path = NULL;
     char* stock_path = NULL;
     char* url = NULL;
-    bool success = false;
+    AudioPlayResult result = {.error = AudioErrorFile};
 
     do {
         app_name = mg_json_get_str(msg->body, "$.application_name");
@@ -237,19 +344,19 @@ static bool api_audio_play_handler(
         }
 
         Storage* storage = furi_record_open(RECORD_STORAGE);
-        success = storage_file_exists(storage, furi_string_get_cstr(file_path));
+        const bool file_exists = storage_file_exists(storage, furi_string_get_cstr(file_path));
         furi_record_close(RECORD_STORAGE);
 
-        if(success) {
+        if(file_exists) {
             Audio* audio = furi_record_open(RECORD_AUDIO);
-            success = audio_play_file(audio, furi_string_get_cstr(file_path)).is_success;
+            result = audio_play_file(audio, furi_string_get_cstr(file_path));
             furi_record_close(RECORD_AUDIO);
         }
 
-        if(success) {
-            MG_REPLY_OK(conn);
+        if(result.error == AudioErrorNone) {
+            MG_REPLY_OK_BODY(conn, AUDIO_PLAY_BODY_FORMAT, result.playback_id);
         } else {
-            MG_REPLY_ERROR(conn, 404, "Failed to play audio");
+            audio_reply_error(conn, 404, result.error, "");
         }
     } while(0);
 

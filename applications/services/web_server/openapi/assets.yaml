@@ -172,7 +172,8 @@ paths:
         - Assets
       summary: Get audio playback status
       description: |
-        Returns what is being played now. Use it to find out whether a stream could be started.
+        Returns what is being played now. A stream that was started earlier has ended, failed,
+        or was stopped or replaced if its `playback_id` is not returned anymore.
       operationId: getAudioStatus
       responses:
         "200":
@@ -204,6 +205,9 @@ paths:
         A stream plays until it ends or is stopped with `DELETE /api/audio/play`, even if the
         application that has started it exits. A live stream (one with `icy-*` response headers)
         is reconnected if it was interrupted.
+
+        For a stream, the response is sent once it has started or failed, which may take several
+        seconds. It is not stopped if the client disconnects before that.
       operationId: playAudio
       requestBody:
         required: true
@@ -213,15 +217,13 @@ paths:
               $ref: "#/components/schemas/PlayAudio"
       responses:
         "200":
-          description: >-
-            Audio playback started successfully. For a stream: the request was accepted,
-            the connection to the server is made later, see `GET /api/audio/play`.
+          description: Audio playback started successfully
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SuccessResponse"
+                $ref: "#/components/schemas/AudioPlayResult"
         "400":
-          description: Invalid file path or URL
+          description: Invalid request, file path or URL
           content:
             application/json:
               schema:
@@ -231,7 +233,25 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                $ref: "#/components/schemas/AudioError"
+        "409":
+          description: Stream was stopped or replaced before it started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AudioError"
+        "502":
+          description: Stream could not be played
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AudioError"
+        "504":
+          description: Stream has not started in time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AudioError"
 
     delete:
       tags:
@@ -260,6 +280,13 @@ paths:
                 $ref: "#/components/schemas/Error"
 
 schemas:
+  AudioPlaybackId:
+    type: integer
+    format: int64
+    minimum: 1
+    description: Identifier of a single playback, unique since the device was started
+    example: 42
+
   AudioPlaybackStatus:
     type: object
     required:
@@ -267,24 +294,51 @@ schemas:
     properties:
       state:
         type: string
-        enum: ["idle", "connecting", "playing", "error"]
+        enum: ["idle", "connecting", "playing"]
         description: |
           - `idle`: nothing is played
           - `connecting`: a stream is being started, or reconnected after an interruption
           - `playing`: a file or a stream is being played
-          - `error`: nothing is played, the last stream has failed. Kept until the next playback
-            is started or `DELETE /api/audio/play` is called
         example: "playing"
+      playback_id:
+        $ref: "#/components/schemas/AudioPlaybackId"
+        description: What is being played, not present in the `idle` state
+
+  AudioPlayResult:
+    type: object
+    required:
+      - result
+      - playback_id
+    properties:
+      result:
+        type: string
+        example: "OK"
+      playback_id:
+        $ref: "#/components/schemas/AudioPlaybackId"
+
+  AudioError:
+    type: object
+    required:
+      - error
+      - error_code
+    properties:
       error:
         type: string
-        enum: ["connection", "redirect", "http_status", "format", "interrupted"]
+        description: Error message
+        example: "Redirects are not supported"
+      error_code:
+        type: string
+        enum: ["file", "format", "stopped", "connection", "redirect", "http_status", "interrupted", "timeout"]
         description: |
-          Reason of the failure, only present in the `error` state:
+          - `file`: the file does not exist or could not be opened
+          - `format`: the data is invalid, empty, or its format is not supported
+          - `stopped`: the stream was stopped or replaced before it started
           - `connection`: could not connect to the server, or no valid response
           - `redirect`: the server responded with a redirect, which is not supported
           - `http_status`: the server responded with an error
-          - `format`: the data is invalid or its format is not supported
-          - `interrupted`: the connection was lost before the end of the data
+          - `interrupted`: the connection was lost before the stream started
+          - `timeout`: the stream has not started within several seconds
+        example: "redirect"
 
   ApplicationName:
     type: string

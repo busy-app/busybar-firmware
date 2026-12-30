@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "audio.h"
 #include "formats/audio_format.h"
 
 #include <storage/storage.h>
@@ -17,11 +18,12 @@ typedef struct AudioFile AudioFile;
  *
  * @param[in] storage pointer to the Storage instance
  * @param[in] path full path to the file
+ * @param[out] out_error pointer to the reason of the failure, AudioErrorNone on success
  * @returns pointer to the opened file, or @c NULL if it could not be opened, is not supported,
  *          or is currently open for writing.
  *          Must be closed with audio_file_close().
  */
-AudioFile* audio_file_open(Storage* storage, const char* path);
+AudioFile* audio_file_open(Storage* storage, const char* path, AudioError* out_error);
 
 /**
  * @brief Open and validate audio data from an arbitrary source.

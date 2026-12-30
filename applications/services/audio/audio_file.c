@@ -27,11 +27,13 @@ AudioFile* audio_file_open_source(AudioSource* source, const AudioFormatInterfac
     return instance;
 }
 
-AudioFile* audio_file_open(Storage* storage, const char* path) {
+AudioFile* audio_file_open(Storage* storage, const char* path, AudioError* out_error) {
     furi_check(storage);
     furi_check(path);
+    furi_check(out_error);
 
     AudioFile* instance = NULL;
+    AudioError error = AudioErrorFormat;
 
     do {
         const AudioFormatInterface* interface = audio_format_find(path);
@@ -44,6 +46,7 @@ AudioFile* audio_file_open(Storage* storage, const char* path) {
         AudioSource* source = audio_source_alloc_file(storage, path);
 
         if(!source) {
+            error = AudioErrorFile;
             break;
         }
 
@@ -56,7 +59,10 @@ AudioFile* audio_file_open(Storage* storage, const char* path) {
         }
 
         instance->owned_source = source;
+        error = AudioErrorNone;
     } while(false);
+
+    *out_error = error;
 
     return instance;
 }

@@ -31,6 +31,10 @@
 #define AUDIO_AMPLIFIER_WARMUP_MS   (100)
 #define AUDIO_AMPLIFIER_COOLDOWN_MS (3000)
 
+// Fetch, which is also used by the JS apps, gives up on a silent server after 10 s.
+// Whoever waits for the stream over HTTP must get the response earlier.
+#define AUDIO_STREAM_START_TIMEOUT_MS (7000)
+
 #define AUDIO_CONFIG_FILE APP_DATA_PATH("audio.json")
 
 typedef enum {
@@ -90,6 +94,7 @@ typedef struct {
     AudioFile* file;
     char* url;
     AudioPlaybackId id;
+    AudioError error;
 } AudioPlayback;
 
 struct Audio {
@@ -103,12 +108,12 @@ struct Audio {
     AudioPlaybackId last_playback_id;
     AudioStream* stream;
     bool is_stream_finished;
-    AudioError last_error;
     AudioDecoder* decoder;
     AudioOutput* output;
 
     FuriEventLoopTimer* warmup_timer;
     FuriEventLoopTimer* cooldown_timer;
+    FuriEventLoopTimer* stream_start_timer;
 
     /* Written by audio_set_volume(), read by the service thread and audio_get_volume() */
     _Atomic float volume;
