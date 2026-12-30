@@ -33,6 +33,7 @@ API_ENDPOINTS = [
     ("/api/account/status", "GET"),
     ("/api/assets/upload", "POST"),
     ("/api/assets/upload", "DELETE"),
+    ("/api/audio/play", "GET"),
     ("/api/audio/play", "POST"),
     ("/api/audio/play", "DELETE"),
     ("/api/audio/volume", "GET"),
