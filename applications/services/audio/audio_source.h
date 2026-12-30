@@ -7,20 +7,12 @@
  */
 #pragma once
 
-#include <storage/storage.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 /** AudioSource opaque type declaration. */
 typedef struct AudioSource AudioSource;
-
-/**
- * @brief Open a file as an audio source.
- *
- * @param[in] storage pointer to the Storage instance
- * @param[in] path full path to the file
- * @returns pointer to the source, or @c NULL if the file could not be opened
- *          or is currently open for writing. Must be freed with audio_source_free().
- */
-AudioSource* audio_source_alloc_file(Storage* storage, const char* path);
 
 /**
  * @brief Close the underlying data and free the source.
@@ -52,6 +44,7 @@ bool audio_source_skip(AudioSource* instance, size_t data_size);
  * @brief Get the total size of the data, independent of the current read position.
  *
  * @param[in] instance pointer to the AudioSource instance
- * @returns size of the data in bytes
+ * @param[out] size size of the data in bytes, unchanged if unknown
+ * @returns @c true on success, @c false if the size is unknown (e.g. a live stream)
  */
-uint64_t audio_source_get_size(AudioSource* instance);
+bool audio_source_get_size(AudioSource* instance, uint64_t* size);

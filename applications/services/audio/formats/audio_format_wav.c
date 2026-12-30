@@ -21,6 +21,9 @@
 #define AUDIO_FORMAT_WAV_MAX_CHUNKS      (64)
 #define AUDIO_FORMAT_WAV_BUFFER_FRAMES   (1024U)
 
+/* Used by encoders that do not know the size in advance */
+#define AUDIO_FORMAT_WAV_DATA_SIZE_UNKNOWN (UINT32_MAX)
+
 typedef struct FURI_PACKED {
     char riff_id[AUDIO_FORMAT_WAV_ID_SIZE];
     uint32_t size;
@@ -59,8 +62,10 @@ static const uint8_t audio_format_wav_guid_suffix[AUDIO_FORMAT_WAV_GUID_SUFFIX_S
     {0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71};
 
 typedef struct {
+    AudioFormat base;
     AudioSource* source;
     uint32_t remaining_size;
+    bool is_endless;
     AudioFormatChannelCount channels_count;
     int16_t stereo_buffer[AUDIO_FORMAT_WAV_BUFFER_FRAMES * AudioFormatChannelCountStereo];
 } AudioFormatWav;
@@ -69,12 +74,12 @@ static AudioFormat* audio_format_wav_alloc(AudioSource* source) {
     AudioFormatWav* instance = malloc(sizeof(AudioFormatWav));
     instance->source = source;
 
-    return instance;
+    return &instance->base;
 }
 
-static void audio_format_wav_free(AudioFormat* _instance) {
-    furi_assert(_instance);
-    free(_instance);
+static void audio_format_wav_free(AudioFormat* base) {
+    furi_assert(base);
+    free(base);
 }
 
 static bool audio_format_wav_id_equal(const char* id, const char* expected_id) {
@@ -221,11 +226,12 @@ static bool audio_format_wav_set_data_size(AudioFormatWav* instance, uint64_t da
     return success;
 }
 
-static bool audio_format_wav_open(AudioFormat* _instance) {
-    furi_assert(_instance);
-    AudioFormatWav* instance = _instance;
+static bool audio_format_wav_open(AudioFormat* base) {
+    furi_assert(base);
+    AudioFormatWav* instance = (AudioFormatWav*)base;
 
-    const uint64_t source_size = audio_source_get_size(instance->source);
+    uint64_t source_size = UINT64_MAX;
+    const bool is_size_known = audio_source_get_size(instance->source, &source_size);
     uint64_t offset = sizeof(AudioFormatWavFileHeader);
 
     bool success = false;
@@ -244,7 +250,8 @@ static bool audio_format_wav_open(AudioFormat* _instance) {
         const uint64_t next_offset = offset + audio_format_wav_get_padded_size(chunk.size);
 
         if(audio_format_wav_id_equal(chunk.id, AUDIO_FORMAT_WAV_ID_DATA)) {
-            // Streaming encoders cannot know the size in advance and set it to the maximum value
+            instance->is_endless = !is_size_known &&
+                                   chunk.size == AUDIO_FORMAT_WAV_DATA_SIZE_UNKNOWN;
             success =
                 audio_format_wav_set_data_size(instance, MIN(chunk.size, source_size - offset));
             should_continue = false;
@@ -272,7 +279,11 @@ static size_t
     const size_t data_size = MIN(frames_count * frame_size, instance->remaining_size);
     const size_t read_size = audio_source_read(instance->source, buffer, data_size);
 
-    instance->remaining_size = (read_size == data_size) ? instance->remaining_size - data_size : 0;
+    if(read_size != data_size) {
+        instance->remaining_size = 0;
+    } else if(!instance->is_endless) {
+        instance->remaining_size -= data_size;
+    }
 
     return read_size / frame_size;
 }
@@ -295,10 +306,9 @@ static size_t
     return total_count;
 }
 
-static size_t
-    audio_format_wav_read(AudioFormat* _instance, int16_t* samples, size_t samples_count) {
-    furi_assert(_instance);
-    AudioFormatWav* instance = _instance;
+static size_t audio_format_wav_read(AudioFormat* base, int16_t* samples, size_t samples_count) {
+    furi_assert(base);
+    AudioFormatWav* instance = (AudioFormatWav*)base;
 
     size_t total_count;
 
@@ -311,8 +321,12 @@ static size_t
     return total_count;
 }
 
+static const char* const audio_format_wav_content_types[] =
+    {"audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave", NULL};
+
 const AudioFormatInterface audio_format_wav = {
     .extension = ".wav",
+    .content_types = audio_format_wav_content_types,
     .alloc = audio_format_wav_alloc,
     .free = audio_format_wav_free,
     .open = audio_format_wav_open,

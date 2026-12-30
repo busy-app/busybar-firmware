@@ -20,8 +20,15 @@
 #define FURI_CLOCK_PLL1_N 10
 // PLL1R is used for system clock
 #define FURI_CLOCK_PLL1_R 1
-// PLL1P is used for SDMMC12 and SAI1 blocks
+// PLL1P is used for SDMMC12 block
 #define FURI_CLOCK_PLL1_P 1
+
+// PLL2P is used for SAI1 block: 22.579 MHz, a multiple of the 44100 Hz sample rate
+#define FURI_CLOCK_PLL2_M           1
+#define FURI_CLOCK_PLL2_N           21
+#define FURI_CLOCK_PLL2_FRACN       1376
+#define FURI_CLOCK_PLL2_FRACN_SCALE 8192
+#define FURI_CLOCK_PLL2_P           15
 
 void furi_hal_clock_init_early(void) {
     LL_SetSystemCoreClock(CPU_CLOCK_EARLY_HZ);
@@ -29,6 +36,31 @@ void furi_hal_clock_init_early(void) {
 }
 
 void furi_hal_clock_deinit_early(void) {
+}
+
+static void furi_hal_clock_init_pll2(void) {
+    LL_RCC_PLL2_ConfigDomain_SAI(
+        LL_RCC_PLL2SOURCE_HSE, FURI_CLOCK_PLL2_M, FURI_CLOCK_PLL2_N, FURI_CLOCK_PLL2_P);
+    LL_RCC_PLL2_SetVCOInputRange(LL_RCC_PLLINPUTRANGE_8_16);
+
+    LL_RCC_PLL2FRACN_Disable();
+    LL_RCC_PLL2_SetFRACN(FURI_CLOCK_PLL2_FRACN);
+    LL_RCC_PLL2FRACN_Enable();
+
+    LL_RCC_PLL2_EnableDomain_SAI();
+    LL_RCC_PLL2_Enable();
+
+    while(LL_RCC_PLL2_IsReady() != 1) {
+    }
+}
+
+static uint32_t furi_hal_clock_get_pll2p_freq(void) {
+    const uint32_t multiplier =
+        FURI_CLOCK_PLL2_N * FURI_CLOCK_PLL2_FRACN_SCALE + FURI_CLOCK_PLL2_FRACN;
+    const uint64_t vco_freq =
+        (uint64_t)(HSE_VALUE / FURI_CLOCK_PLL2_M) * multiplier / FURI_CLOCK_PLL2_FRACN_SCALE;
+
+    return vco_freq / FURI_CLOCK_PLL2_P;
 }
 
 void furi_hal_clock_init(void) {
@@ -85,6 +117,8 @@ void furi_hal_clock_init(void) {
     while(LL_RCC_PLL1_IsReady() != 1) {
     }
 
+    furi_hal_clock_init_pll2();
+
     /* Intermediate AHB prescaler 2 when target frequency clock is higher than 80 MHz */
     LL_RCC_SetAHBPrescaler(LL_RCC_SYSCLK_DIV_2);
 
@@ -131,12 +165,14 @@ uint32_t furi_hal_clock_get_freq(FuriHalClockHW hw) {
         furi_check(LL_RCC_PLL1_GetP() == FURI_CLOCK_PLL1_P);
         return (HSE_VALUE / FURI_CLOCK_PLL1_M * FURI_CLOCK_PLL1_N / FURI_CLOCK_PLL1_P);
     case FuriHalClockHwSAI1:
-        furi_check(LL_RCC_GetSAIClockSource(LL_RCC_SAI1_CLKSOURCE) == LL_RCC_SAI1_CLKSOURCE_PLL1);
-        furi_check(LL_RCC_PLL1_GetMainSource() == LL_RCC_PLL1SOURCE_HSE);
-        furi_check(LL_RCC_PLL1_GetDivider() == FURI_CLOCK_PLL1_M);
-        furi_check(LL_RCC_PLL1_GetN() == FURI_CLOCK_PLL1_N);
-        furi_check(LL_RCC_PLL1_GetP() == FURI_CLOCK_PLL1_P);
-        return (HSE_VALUE / FURI_CLOCK_PLL1_M * FURI_CLOCK_PLL1_N / FURI_CLOCK_PLL1_P);
+        furi_check(LL_RCC_GetSAIClockSource(LL_RCC_SAI1_CLKSOURCE) == LL_RCC_SAI1_CLKSOURCE_PLL2);
+        furi_check(LL_RCC_PLL2_GetSource() == LL_RCC_PLL2SOURCE_HSE);
+        furi_check(LL_RCC_PLL2_GetDivider() == FURI_CLOCK_PLL2_M);
+        furi_check(LL_RCC_PLL2_GetN() == FURI_CLOCK_PLL2_N);
+        furi_check(LL_RCC_PLL2FRACN_IsEnabled());
+        furi_check(LL_RCC_PLL2_GetFRACN() == FURI_CLOCK_PLL2_FRACN);
+        furi_check(LL_RCC_PLL2_GetP() == FURI_CLOCK_PLL2_P);
+        return furi_hal_clock_get_pll2p_freq();
 
     default:
         furi_crash("Unknown hardware");

@@ -132,7 +132,7 @@ Do not design an app around an endpoint that is not on this list.
 | `apps/settings`      | `GET` [1]                   |
 | `display/brightness` | `GET`, `POST`               |
 | `display/draw`       | `POST`, `DELETE`            |
-| `audio/play`         | `POST`, `DELETE`            |
+| `audio/play`         | `GET`, `POST`, `DELETE`     |
 | `audio/volume`       | `GET`, `POST`               |
 | `busy`               | `GET`, `PUT`                |
 | `name`               | `GET`                       |
@@ -150,6 +150,11 @@ Do not design an app around an endpoint that is not on this list.
 
 - [1] Only with `app_id` equal to the running app's id. Apps can read their settings but not write them.
 - [2] Requests made to Storage API from a JS application can only access application's sandboxed storage space mapped to `/ext/data`.
+
+To play an internet radio or a remote file, pass its `url` to `audio/play`: the firmware does the rest. Do not
+download audio in the app. The response comes once the stream has started or failed: check `response.ok`, the reason
+is in `error_code`. To check later, `GET` `audio/play` and compare the `playback_id`. The stream keeps playing after
+the app exits, so send `DELETE` to `audio/play` when it is not needed anymore.
 
 This list mirrors [JavaScript Applications](../documentation/JavaScript%20Applications.dox.md#http-requests),
 which is authoritative. Check it if the two ever differ. Remote HTTP(S) resources can be fetched with the same

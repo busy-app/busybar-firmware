@@ -1,0 +1,349 @@
+#include "audio_i.h"
+
+static void audio_on_stream_event_callback(AudioStreamEvent event, void* context) {
+    furi_assert(context);
+    Audio* instance = context;
+
+    static const AudioCustomEvent custom_events[] = {
+        [AudioStreamEventReady] = AudioCustomEventStreamReady,
+        [AudioStreamEventStateChanged] = AudioCustomEventStreamStateChanged,
+        [AudioStreamEventFinished] = AudioCustomEventStreamFinished,
+    };
+
+    static_assert(COUNT_OF(custom_events) == AudioStreamEventMax);
+
+    furi_event_loop_set_custom_event(instance->event_loop, custom_events[event]);
+}
+
+static bool audio_playback_is_valid(const AudioPlayback* instance) {
+    return instance->file_format || instance->url;
+}
+
+static void audio_playback_reset(AudioPlayback* instance) {
+    if(instance->file_format) {
+        audio_format_free(instance->file_format);
+        audio_source_free(instance->file_source);
+    }
+
+    if(instance->url) {
+        free(instance->url);
+    }
+
+    memset(instance, 0, sizeof(AudioPlayback));
+}
+
+static const AudioPlayback* audio_get_newest_playback(const Audio* instance) {
+    return audio_playback_is_valid(&instance->queued) ? &instance->queued : &instance->current;
+}
+
+static AudioStatus audio_calculate_status(const Audio* instance) {
+    const AudioPlayback* playback = audio_get_newest_playback(instance);
+
+    AudioStatus status = {
+        .state = AudioStateIdle,
+        .playback_id = playback->id,
+    };
+
+    if(playback->file_format) {
+        status.state = AudioStatePlaying;
+
+    } else if(playback->url) {
+        const bool is_receiving = playback->is_output_started &&
+                                  audio_stream_get_state(instance->stream) ==
+                                      AudioStreamStateReceiving;
+        status.state = is_receiving ? AudioStatePlaying : AudioStateConnecting;
+    }
+
+    return status;
+}
+
+/* Call before publishing an event or unlocking an API caller: both may read the status */
+void audio_update_status(Audio* instance) {
+    const AudioStatus status = audio_calculate_status(instance);
+
+    AudioStatus previous_status;
+    furi_state_get(instance->status, &previous_status);
+
+    if(status.state != previous_status.state ||
+       status.playback_id != previous_status.playback_id) {
+        furi_state_set(instance->status, &status);
+    }
+}
+
+static void audio_end_playback(Audio* instance, AudioPlayback* playback) {
+    if(audio_playback_is_valid(playback)) {
+        AudioEvent pub_event = {
+            .type = AudioEventTypePlayEnd,
+            .play_end =
+                {
+                    .playback_id = playback->id,
+                    .error = playback->error,
+                },
+        };
+        audio_playback_reset(playback);
+        audio_update_status(instance);
+        furi_pubsub_publish(instance->event_pubsub, &pub_event);
+    }
+}
+
+static AudioPlaybackId audio_get_next_playback_id(Audio* instance) {
+    return ++instance->last_playback_id;
+}
+
+/* The output is started later, see audio_start_output() */
+void audio_start_queued_playback(Audio* instance) {
+    furi_check(instance->playback_state == AudioPlaybackStateIdle);
+    furi_assert(!audio_playback_is_valid(&instance->current));
+
+    if(audio_playback_is_valid(&instance->queued)) {
+        AUDIO_TRACE("Loading queued playback");
+
+        instance->current = instance->queued;
+        instance->queued = (AudioPlayback){0};
+        instance->playback_state = AudioPlaybackStatePriming;
+
+        if(instance->current.file_format) {
+            audio_decoder_start(instance->decoder, instance->current.file_format);
+        } else {
+            audio_decoder_start_external(instance->decoder);
+            instance->is_stream_finished = false;
+            instance->stream = audio_stream_alloc(
+                instance->current.url, instance->decoder, audio_on_stream_event_callback, instance);
+        }
+
+    } else {
+        AUDIO_TRACE("Nothing queued to play");
+        audio_amplifier_disable(instance->amplifier);
+    }
+}
+
+static AudioError audio_get_stream_error(const AudioStream* stream) {
+    static const AudioError errors[] = {
+        [AudioStreamErrorNone] = AudioErrorNone,
+        [AudioStreamErrorConnection] = AudioErrorConnection,
+        [AudioStreamErrorRedirect] = AudioErrorRedirect,
+        [AudioStreamErrorHttpStatus] = AudioErrorHttpStatus,
+        [AudioStreamErrorFormat] = AudioErrorFormat,
+        [AudioStreamErrorInterrupted] = AudioErrorInterrupted,
+    };
+
+    static_assert(COUNT_OF(errors) == AudioStreamErrorMax);
+
+    return errors[audio_stream_get_error(stream)];
+}
+
+static void audio_complete_current_playback(Audio* instance) {
+    if(instance->stream) {
+        if(instance->current.error == AudioErrorNone && !instance->is_stop_requested) {
+            instance->current.error = audio_get_stream_error(instance->stream);
+        }
+
+        audio_stream_free(instance->stream);
+        instance->stream = NULL;
+    } else {
+        audio_decoder_stop(instance->decoder);
+    }
+
+    AudioPlayback dropped = {0};
+
+    if(instance->is_stop_requested) {
+        instance->is_stop_requested = false;
+        dropped = instance->queued;
+        instance->queued = (AudioPlayback){0};
+    }
+
+    instance->playback_state = AudioPlaybackStateIdle;
+    audio_end_playback(instance, &instance->current);
+    audio_end_playback(instance, &dropped);
+
+    audio_start_queued_playback(instance);
+}
+
+/* The output must be stopped. Starts the queued playback, if any. */
+static void audio_finish_current_playback(Audio* instance) {
+    if(instance->stream && !instance->is_stream_finished) {
+        // Completed in audio_handle_stream_finished()
+        audio_stream_abort(instance->stream);
+        instance->playback_state = AudioPlaybackStateStopping;
+    } else {
+        audio_complete_current_playback(instance);
+    }
+}
+
+void audio_start_output(Audio* instance) {
+    furi_assert(instance->playback_state == AudioPlaybackStatePriming);
+
+    if(audio_output_start(instance->output)) {
+        AUDIO_TRACE("Output started");
+        instance->playback_state = AudioPlaybackStatePlaying;
+        instance->current.is_output_started = true;
+        audio_update_status(instance);
+
+        AudioEvent pub_event = {
+            .type = AudioEventTypePlayStart,
+            .play_start =
+                {
+                    .playback_id = instance->current.id,
+                },
+        };
+        furi_pubsub_publish(instance->event_pubsub, &pub_event);
+    } else {
+        FURI_LOG_E(TAG, "Nothing to play: no audio");
+
+        if(instance->stream) {
+            instance->current.error = audio_get_stream_error(instance->stream);
+        }
+
+        if(instance->current.error == AudioErrorNone) {
+            instance->current.error = AudioErrorFormat;
+        }
+
+        audio_finish_current_playback(instance);
+    }
+}
+
+static void audio_schedule_queued_playback(Audio* instance) {
+    if(instance->playback_state == AudioPlaybackStatePlaying) {
+        // starts after the fade-out
+        audio_output_fade_out(instance->output);
+
+    } else if(instance->playback_state == AudioPlaybackStatePriming) {
+        // nothing to fade out
+        audio_finish_current_playback(instance);
+
+    } else if(instance->playback_state == AudioPlaybackStateStopping) {
+        // starts after the current stream has finished
+
+    } else if(audio_amplifier_enable(instance->amplifier)) {
+        audio_start_queued_playback(instance);
+
+    } else {
+        // starts after the warmup
+    }
+}
+
+/* Takes ownership of the playback contents */
+static AudioPlayResult audio_play_playback(Audio* instance, AudioPlayback playback) {
+    playback.id = audio_get_next_playback_id(instance);
+
+    AudioPlayback replaced = instance->queued;
+    instance->queued = playback;
+    instance->is_stop_requested = false;
+
+    audio_update_status(instance);
+    audio_end_playback(instance, &replaced);
+    audio_schedule_queued_playback(instance);
+
+    return (AudioPlayResult){.error = AudioErrorNone, .playback_id = playback.id};
+}
+
+static AudioError
+    audio_open_file(Audio* instance, const char* file_name, AudioPlayback* out_playback) {
+    AudioError error = AudioErrorNone;
+
+    do {
+        AudioSource* source = audio_source_file_alloc(instance->storage, file_name);
+
+        if(!source) {
+            error = AudioErrorFile;
+            break;
+        }
+
+        AudioFormat* format = audio_format_alloc(source, file_name, NULL);
+
+        if(!format) {
+            error = AudioErrorFormat;
+            audio_source_free(source);
+            break;
+        }
+
+        out_playback->file_source = source;
+        out_playback->file_format = format;
+    } while(false);
+
+    return error;
+}
+
+AudioPlayResult
+    audio_play_file_internal(Audio* instance, const char* file_name, bool is_notification) {
+    AudioPlayback playback = {.is_notification = is_notification};
+    AudioPlayResult result = {.error = audio_open_file(instance, file_name, &playback)};
+
+    if(result.error == AudioErrorNone) {
+        result = audio_play_playback(instance, playback);
+    }
+
+    return result;
+}
+
+AudioPlayResult audio_play_url_internal(Audio* instance, char* url) {
+    furi_event_loop_timer_start(
+        instance->stream_start_timer, furi_ms_to_ticks(AUDIO_STREAM_START_TIMEOUT_MS));
+
+    return audio_play_playback(instance, (AudioPlayback){.url = url});
+}
+
+bool audio_can_play_notification(const Audio* instance) {
+    const AudioPlayback* playback = audio_get_newest_playback(instance);
+    return !audio_playback_is_valid(playback) || playback->is_notification;
+}
+
+bool audio_stop_internal(Audio* instance) {
+    const bool is_playing = instance->playback_state != AudioPlaybackStateIdle ||
+                            audio_playback_is_valid(&instance->queued);
+
+    if(instance->playback_state == AudioPlaybackStatePlaying) {
+        // Both playbacks end after the fade-out
+        audio_output_fade_out(instance->output);
+        instance->is_stop_requested = true;
+    } else if(instance->playback_state == AudioPlaybackStatePriming) {
+        instance->is_stop_requested = true;
+        audio_finish_current_playback(instance);
+    } else if(instance->playback_state == AudioPlaybackStateStopping) {
+        instance->is_stop_requested = true;
+    } else {
+        // Idle or warming up: nothing to fade out
+        audio_end_playback(instance, &instance->queued);
+    }
+
+    return is_playing;
+}
+
+void audio_handle_output_finished(Audio* instance) {
+    furi_assert(instance->playback_state == AudioPlaybackStatePlaying);
+
+    AUDIO_TRACE("Output finished");
+    audio_finish_current_playback(instance);
+}
+
+void audio_handle_stream_ready(Audio* instance) {
+    // May have been stopped already
+    if(instance->playback_state == AudioPlaybackStatePriming && instance->stream) {
+        audio_start_output(instance);
+    }
+}
+
+void audio_handle_stream_finished(Audio* instance) {
+    furi_assert(instance->stream);
+
+    AUDIO_TRACE("Stream finished");
+    instance->is_stream_finished = true;
+
+    if(instance->playback_state == AudioPlaybackStateStopping) {
+        audio_complete_current_playback(instance);
+    }
+}
+
+/* Only the newest stream can be waiting, older ones have been replaced */
+void audio_handle_stream_start_timeout(Audio* instance) {
+    if(instance->queued.url) {
+        FURI_LOG_E(TAG, "Stream has not started in time");
+        instance->queued.error = AudioErrorTimeout;
+        audio_end_playback(instance, &instance->queued);
+
+    } else if(instance->current.url && instance->playback_state == AudioPlaybackStatePriming) {
+        FURI_LOG_E(TAG, "Stream has not started in time");
+        instance->current.error = AudioErrorTimeout;
+        audio_finish_current_playback(instance);
+    }
+}

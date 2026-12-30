@@ -1,9 +1,12 @@
 #pragma once
 
 #include "audio.h"
+#include "audio_amplifier.h"
 #include "audio_decoder.h"
-#include "audio_file.h"
+#include "audio_source_file.h"
+#include "audio_stream.h"
 
+#include "formats/audio_format.h"
 #include "output/audio_output.h"
 
 #include <stdatomic.h>
@@ -27,24 +30,30 @@
 // More than the output buffer, to survive Storage stalls right after the start
 #define AUDIO_PRIMING_SAMPLES (3 * AUDIO_OUTPUT_BUFFER_DEPTH)
 
-#define AUDIO_AMPLIFIER_WARMUP_MS   (100)
-#define AUDIO_AMPLIFIER_COOLDOWN_MS (3000)
+// Must be shorter than the 10 s Fetch timeout of a JS app waiting for the HTTP response
+#define AUDIO_STREAM_START_TIMEOUT_MS (7000)
 
 #define AUDIO_CONFIG_FILE APP_DATA_PATH("audio.json")
 
 typedef enum {
     AudioCustomEventOutputFinished = 1UL << 0,
+    AudioCustomEventStreamReady = 1UL << 1,
+    AudioCustomEventStreamStateChanged = 1UL << 2,
+    AudioCustomEventStreamFinished = 1UL << 3,
 } AudioCustomEvent;
 
 typedef enum {
     AudioPlaybackStateIdle, /**< No current playback, the output is stopped */
     AudioPlaybackStatePriming, /**< The decoder is filling up, the output is stopped */
     AudioPlaybackStatePlaying, /**< The output plays the decoded samples until it reports finished */
+    AudioPlaybackStateStopping, /**< The output is stopped, waiting for the stream to finish */
     AudioPlaybackStateMax,
 } AudioPlaybackState;
 
 typedef enum {
     AudioMessageTypePlayFile,
+    AudioMessageTypePlayNotification,
+    AudioMessageTypePlayUrl,
     AudioMessageTypeStop,
     AudioMessageTypeUpdateVolume,
     AudioMessageTypeMax,
@@ -56,6 +65,11 @@ typedef struct {
 } AudioMessagePlayFile;
 
 typedef struct {
+    char* url; /**< Owned by the service after sending */
+    AudioPlayResult* out_result;
+} AudioMessagePlayUrl;
+
+typedef struct {
     bool* out_is_playing;
 } AudioMessageStop;
 
@@ -64,33 +78,67 @@ typedef struct {
     FuriApiLock lock;
     union {
         AudioMessagePlayFile play_file;
+        AudioMessagePlayFile play_notification;
+        AudioMessagePlayUrl play_url;
         AudioMessageStop stop;
     };
 } AudioMessage;
 
+/* Either a file or a stream. A queued stream is not started yet. */
 typedef struct {
-    AudioFile* file;
+    AudioSource* file_source;
+    AudioFormat* file_format;
+    char* url;
     AudioPlaybackId id;
+    AudioError error;
+    bool is_output_started;
+    bool is_notification;
 } AudioPlayback;
 
 struct Audio {
     FuriEventLoop* event_loop;
     FuriMessageQueue* message_queue;
     FuriPubSub* event_pubsub;
+    FuriState* status;
 
     Storage* storage;
     AudioPlayback current;
     AudioPlayback queued;
     AudioPlaybackId last_playback_id;
+    AudioStream* stream;
+    bool is_stream_finished;
     AudioDecoder* decoder;
     AudioOutput* output;
+    AudioAmplifier* amplifier;
 
-    FuriEventLoopTimer* warmup_timer;
-    FuriEventLoopTimer* cooldown_timer;
+    FuriEventLoopTimer* stream_start_timer;
 
     /* Written by audio_set_volume(), read by the service thread and audio_get_volume() */
     _Atomic float volume;
     AudioPlaybackState playback_state;
-    bool is_amplifier_enabled;
-    bool should_drop_queued;
+    bool is_stop_requested; /**< Also drops the queued playback */
 };
+
+// Playback management
+AudioPlayResult
+    audio_play_file_internal(Audio* instance, const char* file_name, bool is_notification);
+
+AudioPlayResult audio_play_url_internal(Audio* instance, char* url);
+
+bool audio_can_play_notification(const Audio* instance);
+
+bool audio_stop_internal(Audio* instance);
+
+void audio_start_queued_playback(Audio* instance);
+
+void audio_start_output(Audio* instance);
+
+void audio_update_status(Audio* instance);
+
+void audio_handle_output_finished(Audio* instance);
+
+void audio_handle_stream_ready(Audio* instance);
+
+void audio_handle_stream_finished(Audio* instance);
+
+void audio_handle_stream_start_timeout(Audio* instance);

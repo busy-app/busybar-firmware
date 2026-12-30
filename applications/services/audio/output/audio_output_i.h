@@ -100,5 +100,6 @@ struct AudioOutput {
     AudioOutputState state;
     AudioOutputFadeDirection fade_direction;
     int32_t fade_position;
+    bool is_underrun;
     int16_t buffer[AUDIO_OUTPUT_BUFFER_DEPTH];
 };

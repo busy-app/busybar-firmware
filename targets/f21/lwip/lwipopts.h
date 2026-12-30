@@ -7,7 +7,9 @@
 #define TCPIP_MBOX_SIZE           64
 #define DEFAULT_RAW_RECVMBOX_SIZE 32
 #define DEFAULT_UDP_RECVMBOX_SIZE 32
-#define DEFAULT_TCP_RECVMBOX_SIZE 32
+/* Must be > TCP_WND / TCP_MSS: recv_tcp() (api_msg.c) drops a FIN if the mailbox is full, and the
+ * application is not notified that the connection was closed. */
+#define DEFAULT_TCP_RECVMBOX_SIZE 64
 /* Must be >= TCP_DEFAULT_LISTEN_BACKLOG to avoid triggering a bug in lwIP's
  * accept_function() (api_msg.c ~line 594): when LWIP_NETCONN_FULLDUPLEX=1 and
  * sys_mbox_trypost fails (mbox full), netconn_free() calls netconn_drain() on a

@@ -6,25 +6,28 @@
 #define TAG "AudioFormatSnd"
 
 typedef struct {
+    AudioFormat base;
     AudioSource* source;
 } AudioFormatSnd;
 
 static AudioFormat* audio_format_snd_alloc(AudioSource* source) {
     AudioFormatSnd* instance = malloc(sizeof(AudioFormatSnd));
     instance->source = source;
-    return instance;
+    return &instance->base;
 }
 
-static void audio_format_snd_free(void* instance) {
-    furi_assert(instance);
-    free(instance);
+static void audio_format_snd_free(AudioFormat* base) {
+    furi_assert(base);
+    free(base);
 }
 
-static bool audio_format_snd_open(AudioFormat* _instance) {
-    furi_assert(_instance);
-    AudioFormatSnd* instance = _instance;
+static bool audio_format_snd_open(AudioFormat* base) {
+    furi_assert(base);
+    AudioFormatSnd* instance = (AudioFormatSnd*)base;
 
-    const bool has_samples = audio_source_get_size(instance->source) >= AUDIO_FORMAT_SAMPLE_SIZE;
+    uint64_t source_size;
+    const bool has_samples = !audio_source_get_size(instance->source, &source_size) ||
+                             source_size >= AUDIO_FORMAT_SAMPLE_SIZE;
 
     if(!has_samples) {
         FURI_LOG_E(TAG, "File is empty");
@@ -33,10 +36,9 @@ static bool audio_format_snd_open(AudioFormat* _instance) {
     return has_samples;
 }
 
-static size_t
-    audio_format_snd_read(AudioFormat* _instance, int16_t* samples, size_t samples_count) {
-    furi_assert(_instance);
-    AudioFormatSnd* instance = _instance;
+static size_t audio_format_snd_read(AudioFormat* base, int16_t* samples, size_t samples_count) {
+    furi_assert(base);
+    AudioFormatSnd* instance = (AudioFormatSnd*)base;
 
     const size_t bytes_count = samples_count * AUDIO_FORMAT_SAMPLE_SIZE;
     const size_t bytes_read = audio_source_read(instance->source, samples, bytes_count);

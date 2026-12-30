@@ -61,6 +61,33 @@ static int16_t* audio_output_get_buffer_part(
     return part;
 }
 
+/* Fades out the samples that SAI may not have played yet */
+static void audio_output_fade_out_tail(AudioOutput* instance, size_t end_position) {
+    for(int32_t i = 0; i < AUDIO_OUTPUT_FADE_OUT_SAMPLES; i++) {
+        const size_t position =
+            (end_position + AUDIO_OUTPUT_BUFFER_DEPTH - 1 - i) % AUDIO_OUTPUT_BUFFER_DEPTH;
+        const int32_t sample = instance->buffer[position];
+
+        instance->buffer[position] = sample * i / AUDIO_OUTPUT_FADE_OUT_SAMPLES;
+    }
+}
+
+static bool audio_output_check_underrun(AudioOutput* instance, AudioDecoderReadStatus status) {
+    bool is_underrun_start = false;
+
+    const bool is_underrun = (status == AudioDecoderReadStatusUnderrun);
+    if(instance->is_underrun != is_underrun) {
+        // Restart from silence, or stay silent if already fading out
+        if(!is_underrun) {
+            instance->fade_position = 0;
+        }
+
+        instance->is_underrun = is_underrun_start = is_underrun;
+    }
+
+    return is_underrun_start;
+}
+
 static AudioDecoderReadResult
     audio_output_read_samples(AudioOutput* instance, int16_t* destination, size_t samples_count) {
     const AudioDecoderReadResult result =
@@ -69,10 +96,12 @@ static AudioDecoderReadResult
 
     if(read_count < samples_count) {
         memset(&destination[read_count], 0, (samples_count - read_count) * sizeof(destination[0]));
+    }
 
-        if(result.status == AudioDecoderReadStatusUnderrun) {
-            FURI_LOG_W(TAG, "Decoder underrun: %zu of %zu samples", read_count, samples_count);
-        }
+    if(audio_output_check_underrun(instance, result.status)) {
+        const size_t end_pos = &destination[read_count] - instance->buffer;
+        audio_output_fade_out_tail(instance, end_pos);
+        FURI_LOG_W(TAG, "Decoder underrun");
     }
 
     return result;
@@ -171,6 +200,7 @@ static void
 
     instance->fade_position = 0;
     instance->fade_direction = AudioOutputFadeDirectionIn;
+    instance->is_underrun = false;
 
     const bool is_started = audio_output_load_samples(instance, AudioOutputBufferPartWhole);
 

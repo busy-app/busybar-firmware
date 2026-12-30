@@ -3,7 +3,9 @@
 #include <stdatomic.h>
 
 #include <core/check.h>
+#include <core/kernel.h>
 #include <core/log.h>
+#include <core/stream_buffer.h>
 
 #define TAG "AudioDecoder"
 
@@ -24,22 +26,27 @@ struct AudioDecoder {
     atomic_bool is_finished;
 
     /* Owned by the writer thread */
-    AudioFile* file;
+    AudioFormat* format;
     int16_t chunk[AUDIO_DECODER_CHUNK_DEPTH];
     size_t chunk_offset;
     size_t chunk_count;
     bool is_end_of_file;
     bool is_ready_signaled;
+
+    /* Owned by the reader thread */
+    bool is_underrun;
 };
 
-static bool audio_decoder_is_ready(AudioDecoder* instance) {
+bool audio_decoder_is_ready(AudioDecoder* instance) {
+    furi_check(instance);
+
     return atomic_load_explicit(&instance->is_finished, memory_order_acquire) ||
            furi_stream_buffer_bytes_available(instance->stream_buffer) >= instance->ready_size;
 }
 
 static void audio_decoder_decode_chunk(AudioDecoder* instance) {
     const size_t samples_count =
-        audio_file_read(instance->file, instance->chunk, COUNT_OF(instance->chunk));
+        audio_format_read(instance->format, instance->chunk, COUNT_OF(instance->chunk));
 
     instance->chunk_offset = 0;
     instance->chunk_count = samples_count;
@@ -66,7 +73,7 @@ static void audio_decoder_stream_buffer_callback(FuriEventLoopObject* object, vo
     furi_assert(context);
     AudioDecoder* instance = context;
     furi_assert(object == instance->stream_buffer);
-    furi_assert(instance->file);
+    furi_assert(instance->format);
 
     if(instance->chunk_offset == instance->chunk_count && !instance->is_end_of_file) {
         audio_decoder_decode_chunk(instance);
@@ -107,19 +114,24 @@ AudioDecoder* audio_decoder_alloc(
     return instance;
 }
 
-void audio_decoder_start(AudioDecoder* instance, AudioFile* file) {
-    furi_check(instance);
-    furi_check(file);
-    furi_check(!instance->file);
-
+static void audio_decoder_reset(AudioDecoder* instance) {
     furi_stream_buffer_reset(instance->stream_buffer);
+    instance->is_underrun = false;
+    atomic_store_explicit(&instance->is_finished, false, memory_order_release);
+}
 
-    instance->file = file;
+void audio_decoder_start(AudioDecoder* instance, AudioFormat* format) {
+    furi_check(instance);
+    furi_check(format);
+    furi_check(!instance->format);
+
+    audio_decoder_reset(instance);
+
+    instance->format = format;
     instance->chunk_offset = 0;
     instance->chunk_count = 0;
     instance->is_end_of_file = false;
     instance->is_ready_signaled = false;
-    atomic_store_explicit(&instance->is_finished, false, memory_order_release);
 
     furi_event_loop_subscribe_stream_buffer(
         instance->event_loop,
@@ -133,7 +145,39 @@ void audio_decoder_stop(AudioDecoder* instance) {
     furi_check(instance);
 
     furi_event_loop_maybe_unsubscribe(instance->event_loop, instance->stream_buffer);
-    instance->file = NULL;
+    instance->format = NULL;
+}
+
+void audio_decoder_start_external(AudioDecoder* instance) {
+    furi_check(instance);
+    furi_check(!instance->format);
+
+    audio_decoder_reset(instance);
+}
+
+size_t audio_decoder_write_external(
+    AudioDecoder* instance,
+    const int16_t* samples,
+    size_t samples_count,
+    uint32_t timeout_ms) {
+    furi_check(instance);
+    furi_check(samples);
+
+    // The free space is a whole number of samples, see audio_decoder_send_chunk()
+    const size_t sent_size = furi_stream_buffer_send(
+        instance->stream_buffer,
+        samples,
+        samples_count * AUDIO_DECODER_SAMPLE_SIZE,
+        furi_ms_to_ticks(timeout_ms));
+    furi_check(sent_size % AUDIO_DECODER_SAMPLE_SIZE == 0);
+
+    return sent_size / AUDIO_DECODER_SAMPLE_SIZE;
+}
+
+void audio_decoder_finish_external(AudioDecoder* instance) {
+    furi_check(instance);
+
+    atomic_store_explicit(&instance->is_finished, true, memory_order_release);
 }
 
 AudioDecoderReadResult
@@ -145,15 +189,24 @@ AudioDecoderReadResult
     // guarantees the receive below sees every sample, so a short read then means the end of file.
     const bool is_finished = atomic_load_explicit(&instance->is_finished, memory_order_acquire);
 
-    const size_t read_size = furi_stream_buffer_receive(
-        instance->stream_buffer, samples, samples_count * AUDIO_DECODER_SAMPLE_SIZE, 0);
-    furi_check(read_size % AUDIO_DECODER_SAMPLE_SIZE == 0);
+    if(instance->is_underrun && audio_decoder_is_ready(instance)) {
+        instance->is_underrun = false;
+    }
+
+    size_t read_size = 0;
+
+    if(!instance->is_underrun) {
+        read_size = furi_stream_buffer_receive(
+            instance->stream_buffer, samples, samples_count * AUDIO_DECODER_SAMPLE_SIZE, 0);
+        furi_check(read_size % AUDIO_DECODER_SAMPLE_SIZE == 0);
+    }
 
     const size_t read_count = read_size / AUDIO_DECODER_SAMPLE_SIZE;
     AudioDecoderReadStatus status = AudioDecoderReadStatusOk;
 
     if(read_count < samples_count) {
         status = is_finished ? AudioDecoderReadStatusEndOfFile : AudioDecoderReadStatusUnderrun;
+        instance->is_underrun = !is_finished;
     }
 
     return (AudioDecoderReadResult){

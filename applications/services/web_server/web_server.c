@@ -240,7 +240,12 @@ void http_upload_start(
 }
 
 static void http_event_handler(struct mg_connection* conn, int ev, void* ev_data) {
-    if(ev == MG_EV_HTTP_MSG) {
+    const bool is_request = (ev == MG_EV_HTTP_HDRS) || (ev == MG_EV_HTTP_MSG);
+
+    if(is_request && conn->is_draining) {
+        // Pipelined requests are still delivered after the final response: ignore them
+        FURI_LOG_W(TAG, "Request on a closing connection (%lu)", conn->id);
+    } else if(ev == MG_EV_HTTP_MSG) {
         WebServer* context = conn->fn_data;
         struct mg_http_message* msg = (struct mg_http_message*)ev_data;
         ConnectionContext* conn_ctx = (void*)conn->data;

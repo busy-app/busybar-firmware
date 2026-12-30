@@ -1,8 +1,11 @@
 /**
  * @file audio_format.h
- * @brief Common interface of the audio file format decoders.
+ * @brief Decoders of all supported audio formats.
  *
  * All decoders output 16-bit mono samples at 44.1 kHz.
+ *
+ * Format selection: by content type (streams only), then by path extension, case-insensitive.
+ * Formats that cannot be validated (`.snd`) are supported for files only.
  */
 #pragma once
 
@@ -14,59 +17,36 @@
 /** Sample rate for the decoder output in Hertz. */
 #define AUDIO_FORMAT_SAMPLE_RATE (44100)
 
-/**
- * @brief AudioFormat instance opaque type.
- */
-typedef void AudioFormat;
+/** AudioFormat opaque type declaration. */
+typedef struct AudioFormat AudioFormat;
 
 /**
- * @brief Allocate a decoder.
+ * @brief Allocate a decoder for the data and validate its beginning.
  *
- * @param[in] source pointer to the source of encoded data, must outlive the decoder
- * @returns pointer to the decoder instance
+ * @note For streams without a content type, pass an empty string, not @c NULL.
+ *
+ * @param[in,out] source pointer to the source, at the beginning of the data. Owned by the caller,
+ *                       must outlive the returned instance.
+ * @param[in] path file path, or a URL path without the query
+ * @param[in] content_type `Content-Type` header value of a stream, @c NULL for a file
+ * @returns pointer to the decoder, @c NULL if the data is invalid or unsupported.
+ *          Must be freed with audio_format_free().
  */
-typedef AudioFormat* (*AudioFormatAllocCallback)(AudioSource* source);
+AudioFormat* audio_format_alloc(AudioSource* source, const char* path, const char* content_type);
 
 /**
  * @brief Free a decoder. Does not free the source.
  *
- * @param[in] instance pointer to the decoder instance
+ * @param[in] instance pointer to the AudioFormat instance
  */
-typedef void (*AudioFormatFreeCallback)(AudioFormat* instance);
-
-/**
- * @brief Validate the data and prepare for reading samples from its beginning.
- *
- * The source must be at the beginning of the data.
- *
- * @param[in,out] instance pointer to the decoder instance
- * @returns @c true if the file is valid and supported, @c false otherwise
- */
-typedef bool (*AudioFormatOpenCallback)(AudioFormat* instance);
+void audio_format_free(AudioFormat* instance);
 
 /**
  * @brief Read the next portion of samples.
  *
- * @param[in,out] instance pointer to the decoder instance
+ * @param[in,out] instance pointer to the AudioFormat instance
  * @param[out] samples pointer to the output buffer
  * @param[in] samples_count number of samples to read
  * @returns number of samples read, less than requested ONLY if there is nothing more to read
  */
-typedef size_t (
-    *AudioFormatReadCallback)(AudioFormat* instance, int16_t* samples, size_t samples_count);
-
-typedef struct {
-    const char* extension; /**< File extension, including the dot */
-    AudioFormatAllocCallback alloc;
-    AudioFormatFreeCallback free;
-    AudioFormatOpenCallback open;
-    AudioFormatReadCallback read;
-} AudioFormatInterface;
-
-/**
- * @brief Find a format suitable for a file by its extension (case-insensitive).
- *
- * @param[in] path pointer to a zero-terminated file path
- * @returns pointer to a statically allocated format, @c NULL if the extension is not supported
- */
-const AudioFormatInterface* audio_format_find(const char* path);
+size_t audio_format_read(AudioFormat* instance, int16_t* samples, size_t samples_count);

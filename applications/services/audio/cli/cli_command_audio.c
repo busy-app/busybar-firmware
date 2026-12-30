@@ -1,9 +1,8 @@
 #include "cli_command_audio.h"
 
-#include <furi/furi.h>
-
 #include <audio/audio.h>
 #include <storage/storage.h>
+
 #include <cli/args.h>
 
 typedef enum {
@@ -13,8 +12,24 @@ typedef enum {
 
 static void audio_cli_command_print_usage(void) {
     printf("Usage:\r\n");
-    printf("audio play <path>\r\n");
+    printf("audio play <path|url>\r\n");
     printf("audio stop\r\n");
+}
+
+static bool audio_cli_command_is_url(const char* path) {
+    return strstr(path, "://") != NULL;
+}
+
+static bool audio_cli_command_play(Audio* audio, const char* path) {
+    AudioPlayResult result;
+
+    if(audio_cli_command_is_url(path)) {
+        result = audio_play_url(audio, path);
+    } else {
+        result = audio_play_file(audio, path);
+    }
+
+    return result.error == AudioErrorNone;
 }
 
 void cli_command_audio(PipeSide* pipe, FuriString* args, void* context) {
@@ -45,11 +60,12 @@ void cli_command_audio(PipeSide* pipe, FuriString* args, void* context) {
 
         if(cmd == CliAudioCommandPlay) {
             if(!args_read_string_and_trim(args, str_tmp)) {
-                printf("File path is required\r\n\n");
+                printf("File path or URL is required\r\n\n");
                 audio_cli_command_print_usage();
                 break;
             }
-            if(!storage_file_exists(storage, furi_string_get_cstr(str_tmp))) {
+            if(!audio_cli_command_is_url(furi_string_get_cstr(str_tmp)) &&
+               !storage_file_exists(storage, furi_string_get_cstr(str_tmp))) {
                 printf("File %s does not exist\r\n", furi_string_get_cstr(str_tmp));
                 break;
             }
@@ -65,8 +81,8 @@ void cli_command_audio(PipeSide* pipe, FuriString* args, void* context) {
 
     Audio* audio = furi_record_open(RECORD_AUDIO);
     if(cmd == CliAudioCommandPlay) {
-        if(!audio_play_file(audio, furi_string_get_cstr(str_tmp)).is_success) {
-            printf("Failed to play file %s\r\n", furi_string_get_cstr(str_tmp));
+        if(!audio_cli_command_play(audio, furi_string_get_cstr(str_tmp))) {
+            printf("Failed to play %s\r\n", furi_string_get_cstr(str_tmp));
         }
     } else if(cmd == CliAudioCommandStop) {
         audio_stop(audio);

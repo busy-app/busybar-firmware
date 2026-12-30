@@ -171,7 +171,7 @@ For application isolation purposes, only the following API endpoints are accessi
 | `apps/settings`      | `GET` [1]                   |
 | `display/brightness` | `GET`, `POST`               |
 | `display/draw`       | `POST`, `DELETE`            |
-| `audio/play`         | `POST`, `DELETE`            |
+| `audio/play`         | `GET`, `POST`, `DELETE`     |
 | `busy`               | `GET`, `PUT`                |
 | `name`               | `GET`                       |
 | `audio/volume`       | `GET`, `POST`               |
@@ -191,6 +191,38 @@ For application isolation purposes, only the following API endpoints are accessi
 - [2] Requests made to Storage API from a JS application can only access application's sandboxed storage space mapped to `/ext/data`.
 
 The `fetch` function can also be used to access remote HTTP(S) resources in the same manner, provided there is a working Wi-Fi connection.
+
+### Playing audio streams
+
+The firmware can play an audio stream (e.g. an internet radio) by itself, the application only has to provide its URL:
+
+```js
+async function playStream(url) {
+    const response = await fetch("http://localhost/api/audio/play", {
+        method: "POST",
+        body: JSON.stringify({ application_name: "app.hello.world", url })
+    });
+    const result = await response.json();
+
+    if(!response.ok) {
+        throw new Error(`Cannot play: ${result.error_code}`);
+    }
+
+    return result.playback_id;
+}
+```
+
+The response is sent once the stream has started or failed, which may take several seconds. If it has failed,
+`error_code` contains the reason, e.g. `connection`, `http_status`, `format` or `timeout`.
+
+To find out whether the stream is still being played, send a `GET` request to the same endpoint and compare the
+`playback_id`. If it is different or missing, the stream has ended, was interrupted, stopped or replaced.
+
+MP3 (MPEG-1 Layer III) and WAV (16-bit PCM) streams are supported, both at 44100 Hz only. The following limitations apply:
+
+- Redirects are not followed (`redirect`). To play such a URL, get its `Location` header using `fetch` first.
+- The stream is NOT stopped when the application exits. Stop it with a `DELETE` request to the same endpoint.
+- Any other sound stops the stream for good, except for the volume change sound: it is not played during a stream.
 
 ## Input handling
 

@@ -57,7 +57,9 @@ typedef struct FURI_PACKED {
     (AUDIO_FORMAT_MP3_ID3V1_SIZE + sizeof(AudioFormatMp3ApeFooter))
 
 typedef struct {
+    AudioFormat base;
     AudioSource* source;
+    bool is_size_known;
     uint32_t audio_size;
     uint32_t remaining_size;
     uint32_t trailer_size;
@@ -73,16 +75,16 @@ typedef struct {
     size_t samples_count;
 } AudioFormatMp3;
 
-static void* audio_format_mp3_alloc(AudioSource* source) {
+static AudioFormat* audio_format_mp3_alloc(AudioSource* source) {
     AudioFormatMp3* instance = malloc(sizeof(AudioFormatMp3));
     instance->source = source;
 
-    return instance;
+    return &instance->base;
 }
 
-static void audio_format_mp3_free(AudioFormat* _instance) {
-    furi_assert(_instance);
-    free(_instance);
+static void audio_format_mp3_free(AudioFormat* base) {
+    furi_assert(base);
+    free(base);
 }
 
 static uint32_t audio_format_mp3_get_id3v2_size(const AudioFormatMp3Id3v2Header* header) {
@@ -182,9 +184,12 @@ static size_t audio_format_mp3_find_ape_header(const AudioFormatMp3* instance) {
     return header_input_offset;
 }
 
-/* The last bytes of the data are read separately as they may contain trailing tags. */
+/* The last bytes are read separately as they may contain trailing tags. If the data size is
+ * unknown, the tags cannot be located and are passed to the decoder. */
 static bool audio_format_mp3_skip_id3v2(AudioFormatMp3* instance) {
-    const uint32_t source_size = audio_source_get_size(instance->source);
+    uint64_t source_size = UINT64_MAX;
+    instance->is_size_known = audio_source_get_size(instance->source, &source_size);
+
     AudioFormatMp3Id3v2Header header;
 
     bool success = false;
@@ -216,11 +221,16 @@ static bool audio_format_mp3_skip_id3v2(AudioFormatMp3* instance) {
             break;
         }
 
-        const uint32_t unread_size = source_size - MAX(id3v2_size, sizeof(header));
+        if(instance->is_size_known) {
+            const uint32_t unread_size = source_size - MAX(id3v2_size, sizeof(header));
 
-        instance->audio_size = source_size - id3v2_size;
-        instance->trailer_size = MIN(unread_size, (uint32_t)AUDIO_FORMAT_MP3_TRAILER_SIZE);
-        instance->remaining_size = unread_size - instance->trailer_size;
+            instance->audio_size = source_size - id3v2_size;
+            instance->trailer_size = MIN(unread_size, (uint32_t)AUDIO_FORMAT_MP3_TRAILER_SIZE);
+            instance->remaining_size = unread_size - instance->trailer_size;
+        } else {
+            instance->remaining_size = UINT32_MAX;
+        }
+
         success = true;
     } while(false);
 
@@ -234,7 +244,7 @@ static void audio_format_mp3_read_input(AudioFormatMp3* instance) {
         audio_source_read(instance->source, &instance->input[instance->input_size], data_size);
 
     if(read_size == data_size) {
-        instance->remaining_size -= data_size;
+        instance->remaining_size -= instance->is_size_known ? data_size : 0;
     } else {
         instance->remaining_size = 0;
         instance->trailer_size = 0;
@@ -242,14 +252,16 @@ static void audio_format_mp3_read_input(AudioFormatMp3* instance) {
 
     instance->input_size += read_size;
 
-    /* A tag that does not fit into the trailer would reach the decoder before its footer is read.
-     * Most tags also have a header, which is found before the decoder gets to it. */
-    const size_t ape_header_offset = audio_format_mp3_find_ape_header(instance);
+    if(instance->is_size_known) {
+        /* A tag that does not fit into the trailer would reach the decoder before its footer is
+         * read. Most tags also have a header, which is found before the decoder gets to it. */
+        const size_t ape_header_offset = audio_format_mp3_find_ape_header(instance);
 
-    if(ape_header_offset < instance->input_size) {
-        instance->input_size = ape_header_offset;
-        instance->remaining_size = 0;
-        instance->trailer_size = 0;
+        if(ape_header_offset < instance->input_size) {
+            instance->input_size = ape_header_offset;
+            instance->remaining_size = 0;
+            instance->trailer_size = 0;
+        }
     }
 }
 
@@ -387,9 +399,9 @@ static bool audio_format_mp3_decode_frame(AudioFormatMp3* instance) {
     return success;
 }
 
-static bool audio_format_mp3_open(AudioFormat* _instance) {
-    furi_assert(_instance);
-    AudioFormatMp3* instance = _instance;
+static bool audio_format_mp3_open(AudioFormat* base) {
+    furi_assert(base);
+    AudioFormatMp3* instance = (AudioFormatMp3*)base;
 
     bool success = false;
 
@@ -425,10 +437,9 @@ static bool audio_format_mp3_open(AudioFormat* _instance) {
     return success;
 }
 
-static size_t
-    audio_format_mp3_read(AudioFormat* _instance, int16_t* samples, size_t samples_count) {
-    furi_assert(_instance);
-    AudioFormatMp3* instance = _instance;
+static size_t audio_format_mp3_read(AudioFormat* base, int16_t* samples, size_t samples_count) {
+    furi_assert(base);
+    AudioFormatMp3* instance = (AudioFormatMp3*)base;
 
     size_t total_count = 0;
 
@@ -453,8 +464,12 @@ static size_t
     return total_count;
 }
 
+static const char* const audio_format_mp3_content_types[] =
+    {"audio/mpeg", "audio/mp3", "audio/x-mpeg", "audio/x-mp3", NULL};
+
 const AudioFormatInterface audio_format_mp3 = {
     .extension = ".mp3",
+    .content_types = audio_format_mp3_content_types,
     .alloc = audio_format_mp3_alloc,
     .free = audio_format_mp3_free,
     .open = audio_format_mp3_open,

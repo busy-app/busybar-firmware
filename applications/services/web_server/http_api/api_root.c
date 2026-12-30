@@ -151,7 +151,7 @@ static const HttpApiAccess js_apps_api_allowlist[] = {
     {"apps/settings", HttpApiAccessMatchTypeExact, HttpMethodGet},
     {"display/brightness", HttpApiAccessMatchTypeExact, HttpMethodGet | HttpMethodPost},
     {"display/draw", HttpApiAccessMatchTypeExact, HttpMethodPost | HttpMethodDelete},
-    {"audio/play", HttpApiAccessMatchTypeExact, HttpMethodPost | HttpMethodDelete},
+    {"audio/play", HttpApiAccessMatchTypeExact, HttpMethodGet | HttpMethodPost | HttpMethodDelete},
     {"busy", HttpApiAccessMatchTypePrefix, HttpMethodGet | HttpMethodPut},
     {"name", HttpApiAccessMatchTypeExact, HttpMethodGet},
     {"audio/volume", HttpApiAccessMatchTypePrefix, HttpMethodGet | HttpMethodPost},
