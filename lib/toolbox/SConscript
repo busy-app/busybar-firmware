@@ -31,6 +31,7 @@ env.Append(
         File("url.h"),
         File("value_index.h"),
         File("memory_pool.h"),
+        File("byte_array.h"),
     ],
 )
 
@@ -60,6 +61,8 @@ sources = [
     "url.c",
     "value_index.c",
     "memory_pool.c",
+    "byte_array.c",
+    "sized_buffer.c",
 ]
 
 lib = libenv.StaticLibrary("${FW_LIB_NAME}", sources)

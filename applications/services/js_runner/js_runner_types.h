@@ -10,6 +10,7 @@
 #include <toolbox/api_lock.h>
 #include <gui/gui.h>
 #include <fetch/fetch.h>
+#include <toolbox/byte_array.h>
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wattributes"
@@ -31,7 +32,6 @@ typedef struct IntervalContext {
 } IntervalContext;
 
 M_DICT_DEF2(IntervalDict, uint32_t, M_DEFAULT_OPLIST, IntervalContext, M_POD_OPLIST);
-ARRAY_DEF(ByteArray, uint8_t);
 
 typedef struct JsRunnerAppConsole {
     JsRunnerConsoleOutCallback callback;

@@ -17,7 +17,6 @@ void js_setup_stubs(void) {
     static const char* stub_class_names[] = {
         "AbortController",
         "DOMException",
-        "FormData",
     };
 
     for(uint32_t i = 0; i < COUNT_OF(stub_class_names); ++i) {

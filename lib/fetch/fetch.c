@@ -413,7 +413,7 @@ static void fetch_send_request_headers(const FetchRequest* request, struct mg_co
         hostname.buf,
         FETCH_USER_AGENT);
 
-    const uint32_t body_length = request->body.length;
+    const uint32_t body_length = request->body.size;
 
     if(body_length > 0) {
         mg_printf(conn, "Content-length: %u\r\n", body_length);
@@ -430,8 +430,8 @@ static void
 }
 
 static void fetch_send_request_body(const FetchRequest* request, struct mg_connection* conn) {
-    const char* body_data = request->body.data;
-    const uint32_t body_length = request->body.length;
+    const char* body_data = request->body.buffer;
+    const uint32_t body_length = request->body.size;
 
     if(body_data != NULL && body_length > 0) {
         mg_send(conn, body_data, body_length);

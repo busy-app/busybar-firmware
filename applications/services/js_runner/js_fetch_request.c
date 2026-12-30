@@ -10,27 +10,59 @@
 
 #include "js_util.h"
 #include "js_fetch_ext_header.h"
+#include "js_form_data.h"
+#include "js_blob.h"
 
 #define TAG "JsFetchRequest"
 
-#define JS_FETCH_HEADER_COUNT_MAX (FETCH_HEADERS_COUNT_MAX - 1)
+#define JS_FETCH_HEADER_COUNT_MAX \
+    (FETCH_HEADERS_COUNT_MAX - 2) // 1 for FormData's content-type, 2 for JS_FETCH_EXTRA_HEADER
 
 #define JS_FETCH_HEADER_KEY_TOKEN_CHARS "!#$%&'*+-.^_`|~"
 
 typedef jerry_value_t (*ParseRequestStep)(jerry_value_t obj, FetchRequest* request);
+
+static void fetch_request_headers_set(
+    FetchRequestHeaders* headers,
+    size_t index,
+    const char* key,
+    const char* value) {
+    const size_t buf_size = strlen(key) + strlen(value) + sizeof(": ");
+
+    char* header = malloc(buf_size);
+    sprintf(header, "%s: %s", key, value);
+
+    headers->data[index] = header;
+}
 
 static void
     fetch_request_headers_append(FetchRequestHeaders* headers, const char* key, const char* value) {
     const uint32_t headers_count = headers->count;
     furi_check(headers_count < FETCH_HEADERS_COUNT_MAX);
 
-    const size_t buf_size = strlen(key) + strlen(value) + sizeof(": ");
-
-    char* header = malloc(buf_size);
-    sprintf(header, "%s: %s", key, value);
-
-    headers->data[headers_count] = header;
+    fetch_request_headers_set(headers, headers_count, key, value);
     headers->count = headers_count + 1;
+}
+
+static void fetch_request_headers_append_unique(
+    FetchRequestHeaders* headers,
+    const char* key,
+    const char* value) {
+    const uint32_t headers_count = headers->count;
+    furi_check(headers_count < FETCH_HEADERS_COUNT_MAX);
+
+    size_t key_len = strlen(key);
+
+    bool found = false;
+    for(size_t i = 0; i != headers->count; ++i) {
+        if(strncasecmp(headers->data[i], key, key_len) == 0 && headers->data[i][key_len] == ':') {
+            found = true;
+            break;
+        }
+    }
+    if(!found) {
+        fetch_request_headers_append(headers, key, value);
+    }
 }
 
 static void fetch_request_headers_append_extra(FetchRequestHeaders* headers) {
@@ -307,6 +339,68 @@ static jerry_value_t parse_request_headers(jerry_value_t obj, FetchRequest* requ
     return result;
 }
 
+static jerry_value_t parse_request_body_form_data(jerry_value_t body, FetchRequest* request) {
+    const HttpFormData* form_data = js_form_data_get_inner(body);
+    furi_check(form_data);
+
+    FuriString* boundary = http_form_data_gen_boundary();
+
+    FuriString* content_type = furi_string_alloc_printf(
+        "multipart/form-data; boundary=%s", furi_string_get_cstr(boundary));
+    fetch_request_headers_append_unique(
+        &request->headers, "Content-Type", furi_string_get_cstr(content_type));
+    furi_string_free(content_type);
+
+    ByteArray_t body_array;
+    ByteArray_init(body_array);
+    http_form_data_serialize(form_data, furi_string_get_cstr(boundary), body_array);
+
+    furi_string_free(boundary);
+
+    SizedBuffer body_buf = byte_array_into_buffer(body_array);
+    ByteArray_clear(body_array);
+
+    SizedBufferConst* request_body = &request->body;
+    *request_body = sized_buffer_to_const(body_buf);
+
+    return jerry_undefined();
+}
+
+static jerry_value_t parse_request_body_blob(jerry_value_t body, FetchRequest* request) {
+    const FuriString* content_type = js_blob_get_mime(body);
+    if(!parse_request_header_value_is_valid(furi_string_get_cstr(content_type))) {
+        return jerry_throw_sz(JERRY_ERROR_TYPE, "Invalid MIME value");
+    }
+    request->body = sized_buffer_to_const(sized_buffer_const_copy(js_blob_get_buffer(body)));
+
+    fetch_request_headers_append_unique(
+        &request->headers, "Content-Type", furi_string_get_cstr(content_type));
+
+    return jerry_undefined();
+}
+
+static jerry_value_t parse_request_body_string(jerry_value_t body, FetchRequest* request) {
+    const jerry_value_t body_val_str = jerry_value_to_string(body);
+
+    if(jerry_value_is_exception(body_val_str)) {
+        return body_val_str;
+    }
+
+    const size_t body_len = jerry_string_size(body_val_str, JERRY_ENCODING_UTF8);
+    unsigned char* body_data = malloc(body_len + 1);
+
+    jerry_string_to_buffer(body_val_str, JERRY_ENCODING_UTF8, body_data, body_len);
+    jerry_value_free(body_val_str);
+
+    body_data[body_len] = '\0';
+
+    SizedBufferConst* request_body = &request->body;
+    request_body->buffer = body_data;
+    request_body->size = body_len;
+
+    return jerry_undefined();
+}
+
 static jerry_value_t parse_request_body(jerry_value_t obj, FetchRequest* request) {
     jerry_value_t result;
 
@@ -322,27 +416,14 @@ static jerry_value_t parse_request_body(jerry_value_t obj, FetchRequest* request
             break;
         }
 
-        const jerry_value_t body_val_str = jerry_value_to_string(body_val);
-        jerry_value_free(body_val);
-
-        if(jerry_value_is_exception(body_val_str)) {
-            result = body_val_str;
-            break;
+        if(js_is_instance_of(body_val, JS_FORM_DATA_CLASS_NAME)) {
+            result = parse_request_body_form_data(body_val, request);
+        } else if(js_is_instance_of(body_val, JS_BLOB_CLASS_NAME)) {
+            result = parse_request_body_blob(body_val, request);
+        } else {
+            result = parse_request_body_string(body_val, request);
         }
-
-        const size_t body_len = jerry_string_size(body_val_str, JERRY_ENCODING_UTF8);
-        unsigned char* body_data = malloc(body_len + 1);
-
-        jerry_string_to_buffer(body_val_str, JERRY_ENCODING_UTF8, body_data, body_len);
-        jerry_value_free(body_val_str);
-
-        body_data[body_len] = '\0';
-
-        FetchRequestBody* request_body = &request->body;
-        request_body->data = body_data;
-        request_body->length = body_len;
-
-        result = jerry_undefined();
+        jerry_value_free(body_val);
     } while(false);
 
     return result;
@@ -386,7 +467,7 @@ void js_fetch_request_clear(FetchRequest* request) {
     for(size_t i = 0; i != request->headers.count; ++i) {
         free((void*)request->headers.data[i]);
     }
-    if(request->body.data) {
-        free((void*)request->body.data);
+    if(request->body.buffer) {
+        free((void*)request->body.buffer);
     }
 }

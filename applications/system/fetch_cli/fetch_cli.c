@@ -358,8 +358,8 @@ static void fetch_cli_option_callback(char opt, const char* optarg, void* contex
     } else if(opt == 'X') {
         request->method = optarg;
     } else if(opt == 'd') {
-        request->body.data = optarg;
-        request->body.length = strlen(optarg);
+        request->body.buffer = optarg;
+        request->body.size = strlen(optarg);
     } else if(opt == 'k') {
         tls_config->is_server_cert_ignored = true;
     } else if(opt == 'a') {

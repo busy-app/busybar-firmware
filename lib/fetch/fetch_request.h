@@ -4,9 +4,10 @@
 #pragma once
 #include "fetch_common.h"
 #include <toolbox/tls_config.h>
+#include <toolbox/sized_buffer.h>
 
 /** Maximum number of additional request headers. */
-#define FETCH_HEADERS_COUNT_MAX (12)
+#define FETCH_HEADERS_COUNT_MAX (13)
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,14 +28,6 @@ typedef struct {
 } FetchRequestHeaders;
 
 /**
- * @brief Request body structure.
- */
-typedef struct {
-    const void* data; /**< Pointer to the data to be sent. */
-    uint32_t length; /**< Length of the data to be sent, in bytes. */
-} FetchRequestBody;
-
-/**
  * @brief Request structure.
  *
  * If @p method is @c NULL, a `GET` request is assumed.
@@ -49,7 +42,7 @@ typedef struct {
     const char* url;
     const char* method; /**< Pointer to the HTTP method string. */
     FetchRequestHeaders headers; /**< Request headers (optional). */
-    FetchRequestBody body; /**< Request body (optional).*/
+    SizedBufferConst body; /**< Request body (optional).*/
     TlsConfig tls_config; /**< TLS configuration (optional). */
 } FetchRequest;
 
