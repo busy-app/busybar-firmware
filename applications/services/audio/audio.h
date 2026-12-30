@@ -3,6 +3,16 @@
  *
  * @brief APIs for playing audio (files from MMC storage and network streams).
  *
+ * Supported formats, all at 44100 Hz:
+ * - `.snd`: raw 16-bit LE mono samples without a header, files only
+ * - `.wav`, `audio/wav`: 16-bit PCM, mono or stereo
+ * - `.mp3`, `audio/mpeg`: MPEG-1 Layer III, mono or stereo
+ *
+ * The format of a file is selected by its extension, the format of a stream by its content type,
+ * or by the extension if the type is not known. Stereo audio is mixed down to mono.
+ *
+ * Only one file or stream is played at a time, a newer one replaces it. Exactly one
+ * AudioEventTypePlayEnd event is published for each that was accepted, even if it never started.
  */
 #pragma once
 
@@ -121,20 +131,7 @@ FuriPubSub* audio_get_pubsub(Audio* instance);
 /**
  * @brief Play an audio file from storage.
  *
- * The format is selected by the file extension (case-insensitive):
- * - `.snd`: raw 16-bit LE mono samples without a header, 44100 Hz
- * - `.wav`: 16-bit PCM, mono or stereo, 44100 Hz
- * - `.mp3`: MPEG-1 Layer III, mono or stereo, 44100 Hz
- *
- * Stereo files are mixed down to mono. Files with other extensions or parameters are rejected.
- *
- * If this function is called when a file is already playing, the new file
- * will start playing immediately without waiting for the playback to end.
- * If the new file is rejected, the current playback is not affected.
- *
- * Exactly one AudioEventTypePlayEnd event with the returned identifier is published for every
- * accepted file, including files that were stopped or replaced by a newer one before
- * they started playing.
+ * If the file is rejected, the current playback is not affected.
  *
  * @param[in,out] instance pointer to the Audio instance
  * @param[in] file_name full path to the file location on the storage
@@ -158,19 +155,12 @@ AudioPlayResult audio_play_notification(Audio* instance, const char* file_name);
 /**
  * @brief Play an audio stream (or a remote file) from an HTTP(S) server.
  *
- * The format is selected by the content type, or by the extension if the type is not known:
- * - `audio/wav`, `.wav`: 16-bit PCM, mono or stereo, 44100 Hz
- * - `audio/mpeg`, `.mp3`: MPEG-1 Layer III, mono or stereo, 44100 Hz
+ * Returns before the connection is made. The outcome is published later: AudioEventTypePlayStart
+ * on success, AudioEventTypePlayEnd with an error on failure. A stream that has not started within
+ * several seconds fails with AudioErrorTimeout.
  *
  * Redirects are not followed. A live stream (one with `icy-*` response headers) is reconnected
  * if it was interrupted.
- *
- * Returns before the connection is made. Whether the stream can be played becomes known later:
- * either an AudioEventTypePlayStart event or an AudioEventTypePlayEnd event with an error is
- * published. A stream that has not started within several seconds fails with AudioErrorTimeout.
- *
- * Replaces the current playback right away, and is itself replaced by any newer one. Publishes
- * exactly one AudioEventTypePlayEnd event, like audio_play_file(), including on failure.
  *
  * @param[in,out] instance pointer to the Audio instance
  * @param[in] url zero-terminated URL, starting with `http://` or `https://`,
