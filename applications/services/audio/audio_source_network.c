@@ -37,6 +37,14 @@ typedef enum {
     AudioSourceNetworkFlagAborted = 1UL << 2, /**< Set once, never cleared */
 } AudioSourceNetworkFlag;
 
+typedef struct {
+    uint32_t http_status;
+    FuriString* content_type;
+    uint64_t content_length;
+    bool has_content_length;
+    bool is_live;
+} AudioSourceNetworkResponse;
+
 struct AudioSourceNetwork {
     AudioSource base;
     FuriStreamBuffer* stream_buffer;
@@ -50,12 +58,8 @@ struct AudioSourceNetwork {
     atomic_bool has_failed;
     bool is_refilling;
 
-    /* Written by the Fetch thread before AudioSourceNetworkFlagHeaders is set */
-    uint32_t http_status;
-    FuriString* content_type;
-    uint64_t content_length;
-    bool has_content_length;
-    bool is_live;
+    /* Valid once AudioSourceNetworkFlagHeaders is set */
+    AudioSourceNetworkResponse response;
 };
 
 static bool audio_source_network_is_flag_set(const AudioSourceNetwork* instance, uint32_t flag) {
@@ -74,7 +78,7 @@ static void
         http_headers_get(headers, AUDIO_SOURCE_NETWORK_HEADER_CONTENT_TYPE);
 
     if(content_type) {
-        furi_string_set(instance->content_type, content_type->value);
+        furi_string_set(instance->response.content_type, content_type->value);
     }
 
     const HttpHeader* content_length =
@@ -82,8 +86,9 @@ static void
 
     // Fetch has already rejected the response if the value is not a number
     if(content_length) {
-        instance->content_length = strtoull(furi_string_get_cstr(content_length->value), NULL, 10);
-        instance->has_content_length = true;
+        instance->response.content_length =
+            strtoull(furi_string_get_cstr(content_length->value), NULL, 10);
+        instance->response.has_content_length = true;
     }
 
     for(size_t i = 0; i < http_headers_get_count(headers); ++i) {
@@ -93,7 +98,7 @@ static void
                key,
                AUDIO_SOURCE_NETWORK_HEADER_LIVE_PREFIX,
                strlen(AUDIO_SOURCE_NETWORK_HEADER_LIVE_PREFIX)) == 0) {
-            instance->is_live = true;
+            instance->response.is_live = true;
             break;
         }
     }
@@ -115,7 +120,7 @@ static void
         FURI_LOG_W(TAG, "Malformed response");
     }
 
-    instance->http_status = response.status;
+    instance->response.http_status = response.status;
 
     furi_event_flag_set(instance->flags, AudioSourceNetworkFlagHeaders);
 }
@@ -257,11 +262,11 @@ static bool audio_source_network_skip_callback(AudioSource* base, size_t data_si
 static bool audio_source_network_get_size_callback(AudioSource* base, uint64_t* size) {
     const AudioSourceNetwork* instance = (AudioSourceNetwork*)base;
 
-    if(instance->has_content_length) {
-        *size = instance->content_length;
+    if(instance->response.has_content_length) {
+        *size = instance->response.content_length;
     }
 
-    return instance->has_content_length;
+    return instance->response.has_content_length;
 }
 
 static const AudioSourceInterface audio_source_network_interface = {
@@ -279,7 +284,7 @@ AudioSourceNetwork* audio_source_network_alloc(const char* url) {
     instance->base.interface = &audio_source_network_interface;
     instance->stream_buffer = furi_stream_buffer_alloc(AUDIO_SOURCE_NETWORK_BUFFER_SIZE, 1);
     instance->flags = furi_event_flag_alloc();
-    instance->content_type = furi_string_alloc();
+    instance->response.content_type = furi_string_alloc();
     instance->request.url = url;
 
     return instance;
@@ -290,7 +295,7 @@ void audio_source_network_free(AudioSourceNetwork* instance) {
 
     audio_source_network_disconnect(instance);
 
-    furi_string_free(instance->content_type);
+    furi_string_free(instance->response.content_type);
     furi_event_flag_free(instance->flags);
     furi_stream_buffer_free(instance->stream_buffer);
     free(instance);
@@ -300,16 +305,15 @@ static void audio_source_network_reset(AudioSourceNetwork* instance) {
     furi_event_flag_clear(
         instance->flags, AudioSourceNetworkFlagHeaders | AudioSourceNetworkFlagClosed);
     furi_stream_buffer_reset(instance->stream_buffer);
-    furi_string_reset(instance->content_type);
+    furi_string_reset(instance->response.content_type);
+    instance->response = (AudioSourceNetworkResponse){
+        .content_type = instance->response.content_type,
+    };
 
     atomic_store(&instance->is_disconnecting, false);
     atomic_store(&instance->has_failed, false);
 
     instance->is_refilling = true;
-    instance->http_status = 0;
-    instance->content_length = 0;
-    instance->has_content_length = false;
-    instance->is_live = false;
 }
 
 static AudioSourceNetworkStatus
@@ -322,17 +326,17 @@ static AudioSourceNetworkStatus
     } else if(!audio_source_network_is_flag_set(instance, AudioSourceNetworkFlagHeaders)) {
         status = AudioSourceNetworkStatusConnectionFailed;
 
-    } else if(instance->http_status == AUDIO_SOURCE_NETWORK_HTTP_STATUS_OK) {
+    } else if(instance->response.http_status == AUDIO_SOURCE_NETWORK_HTTP_STATUS_OK) {
         status = AudioSourceNetworkStatusOk;
 
     } else if(
-        instance->http_status >= AUDIO_SOURCE_NETWORK_HTTP_REDIRECT_MIN &&
-        instance->http_status <= AUDIO_SOURCE_NETWORK_HTTP_REDIRECT_MAX) {
-        FURI_LOG_E(TAG, "Redirects are not supported (HTTP %lu)", instance->http_status);
+        instance->response.http_status >= AUDIO_SOURCE_NETWORK_HTTP_REDIRECT_MIN &&
+        instance->response.http_status <= AUDIO_SOURCE_NETWORK_HTTP_REDIRECT_MAX) {
+        FURI_LOG_E(TAG, "Redirects are not supported (HTTP %lu)", instance->response.http_status);
         status = AudioSourceNetworkStatusRedirected;
 
     } else {
-        FURI_LOG_E(TAG, "Unexpected response: HTTP %lu", instance->http_status);
+        FURI_LOG_E(TAG, "Unexpected response: HTTP %lu", instance->response.http_status);
         status = AudioSourceNetworkStatusRejected;
     }
 
@@ -404,13 +408,13 @@ AudioSource* audio_source_network_get_source(AudioSourceNetwork* instance) {
 const char* audio_source_network_get_content_type(const AudioSourceNetwork* instance) {
     furi_check(instance);
 
-    return furi_string_get_cstr(instance->content_type);
+    return furi_string_get_cstr(instance->response.content_type);
 }
 
 bool audio_source_network_is_live(const AudioSourceNetwork* instance) {
     furi_check(instance);
 
-    return instance->is_live;
+    return instance->response.is_live;
 }
 
 bool audio_source_network_has_failed(const AudioSourceNetwork* instance) {
