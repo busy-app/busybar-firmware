@@ -172,6 +172,7 @@ static jerry_value_t fetch(
     Fetch* fetch = NULL;
     WITH_JS_RUNNER_APP(app, {
         instance->app = app;
+        instance->request.tls_session_scope = furi_string_get_cstr(app->app_id);
         instance->event_queue = app->fetch.event_queue;
         fetch = js_runner_get_fetch(app);
     });

@@ -51,6 +51,8 @@ typedef struct {
     FetchRequestHeaders headers; /**< Request headers (optional). */
     FetchRequestBody body; /**< Request body (optional).*/
     TlsConfig tls_config; /**< TLS configuration (optional). */
+    const char*
+        tls_session_scope; /**< Optional session cache namespace, valid until @ref fetch_join returns. */
 } FetchRequest;
 
 #ifdef __cplusplus
