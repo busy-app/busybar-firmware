@@ -61,6 +61,7 @@ static bool audio_has_playback(const AudioPlayback* playback) {
 static void audio_close_playback(AudioPlayback* playback) {
     if(playback->file_reader) {
         audio_reader_close(playback->file_reader);
+        audio_source_free(playback->file_source);
     }
 
     if(playback->url) {
@@ -326,16 +327,39 @@ static AudioPlayResult audio_play_playback(Audio* instance, AudioPlayback playba
     return (AudioPlayResult){.error = AudioErrorNone, .playback_id = playback.id};
 }
 
+static AudioError
+    audio_open_file(Audio* instance, const char* file_name, AudioPlayback* out_playback) {
+    AudioError error = AudioErrorNone;
+
+    do {
+        AudioSource* source = audio_source_file_alloc(instance->storage, file_name);
+
+        if(!source) {
+            error = AudioErrorFile;
+            break;
+        }
+
+        AudioReader* reader = audio_reader_open(source, file_name, NULL);
+
+        if(!reader) {
+            error = AudioErrorFormat;
+            audio_source_free(source);
+            break;
+        }
+
+        out_playback->file_source = source;
+        out_playback->file_reader = reader;
+    } while(false);
+
+    return error;
+}
+
 static AudioPlayResult
     audio_play_file_internal(Audio* instance, const char* file_name, bool is_notification) {
-    AudioPlayResult result = {0};
-    AudioReader* reader = audio_reader_open_file(instance->storage, file_name, &result.error);
+    AudioPlayback playback = {.is_notification = is_notification};
+    AudioPlayResult result = {.error = audio_open_file(instance, file_name, &playback)};
 
-    if(reader) {
-        const AudioPlayback playback = {
-            .file_reader = reader,
-            .is_notification = is_notification,
-        };
+    if(result.error == AudioErrorNone) {
         result = audio_play_playback(instance, playback);
     }
 

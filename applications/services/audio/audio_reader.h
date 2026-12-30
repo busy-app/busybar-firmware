@@ -7,28 +7,13 @@
  */
 #pragma once
 
-#include "audio.h"
 #include "audio_source.h"
-
-#include <storage/storage.h>
 
 /** AudioReader opaque type declaration. */
 typedef struct AudioReader AudioReader;
 
 /**
- * @brief Open and validate an audio file.
- *
- * @param[in] storage pointer to the Storage instance
- * @param[in] path full path to the file
- * @param[out] out_error pointer to the reason of the failure, AudioErrorNone on success
- * @returns pointer to the reader, or @c NULL if the file could not be opened, is not supported,
- *          or is currently open for writing.
- *          Must be closed with audio_reader_close().
- */
-AudioReader* audio_reader_open_file(Storage* storage, const char* path, AudioError* out_error);
-
-/**
- * @brief Open and validate audio data from an arbitrary source.
+ * @brief Open and validate audio data.
  *
  * @param[in,out] source pointer to the source, still owned by the caller. Must be at the beginning
  *                       of the data and outlive the returned instance.
@@ -37,11 +22,10 @@ AudioReader* audio_reader_open_file(Storage* storage, const char* path, AudioErr
  * @returns pointer to the reader, or @c NULL if the data is invalid or not supported.
  *          Must be closed with audio_reader_close().
  */
-AudioReader*
-    audio_reader_open_source(AudioSource* source, const char* path, const char* content_type);
+AudioReader* audio_reader_open(AudioSource* source, const char* path, const char* content_type);
 
 /**
- * @brief Free the reader, and close the file if it was opened with audio_reader_open_file().
+ * @brief Free the reader. Does not free the source.
  *
  * @param[in] instance pointer to the AudioReader instance
  */

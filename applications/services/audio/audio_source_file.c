@@ -43,7 +43,7 @@ static const AudioSourceInterface audio_source_file_interface = {
     .get_size = audio_source_file_get_size,
 };
 
-AudioSource* audio_source_alloc_file(Storage* storage, const char* path) {
+AudioSource* audio_source_file_alloc(Storage* storage, const char* path) {
     furi_check(storage);
     furi_check(path);
 

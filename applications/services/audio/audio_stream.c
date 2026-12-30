@@ -106,7 +106,7 @@ static void audio_stream_decode(AudioStream* instance, AudioReader* reader) {
 static AudioStreamError audio_stream_play_connected(AudioStream* instance) {
     AudioStreamError error = AudioStreamErrorFormat;
 
-    AudioReader* reader = audio_reader_open_source(
+    AudioReader* reader = audio_reader_open(
         audio_source_network_get_source(instance->source),
         instance->url_path,
         audio_source_network_get_content_type(instance->source));

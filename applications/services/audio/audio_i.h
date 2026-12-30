@@ -88,6 +88,7 @@ typedef struct {
 
 /* Either a file or a stream. The stream is only started when it becomes the current playback. */
 typedef struct {
+    AudioSource* file_source;
     AudioReader* file_reader;
     char* url;
     AudioPlaybackId id;
