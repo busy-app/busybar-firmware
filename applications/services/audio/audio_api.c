@@ -2,8 +2,7 @@
 
 #include <toolbox/url.h>
 
-#define AUDIO_URL_PREFIX_HTTP  "http://"
-#define AUDIO_URL_PREFIX_HTTPS "https://"
+static const char* const audio_url_protocols[] = {"http:", "https:"};
 
 static void audio_send_message(Audio* instance, const AudioMessage* message) {
     furi_check(
@@ -56,9 +55,24 @@ AudioPlayResult audio_play_notification(Audio* instance, const char* file_name) 
     return result;
 }
 
-/* Returns an owned normalised URL, or NULL if it is not valid */
-static char* audio_parse_url(const char* url) {
-    char* parsed_url = NULL;
+static bool audio_is_url_protocol_supported(const Url* url) {
+    bool is_supported = false;
+
+    const StringSlice* protocol = url_get_part(url, UrlPartIdProtocol);
+
+    for(size_t i = 0; i < COUNT_OF(audio_url_protocols); ++i) {
+        const char* supported_protocol = audio_url_protocols[i];
+        if(strncmp(supported_protocol, protocol->first_char, protocol->length) == 0) {
+            is_supported = true;
+            break;
+        }
+    }
+
+    return is_supported;
+}
+
+static char* audio_validate_and_copy_url(const char* url) {
+    char* url_copy = NULL;
 
     Url* parser = url_alloc();
 
@@ -73,19 +87,17 @@ static char* audio_parse_url(const char* url) {
             break;
         }
 
-        parsed_url = string_slice_to_owned_cstr(url_get_part(parser, UrlPartIdRequest));
-
-        if(strncasecmp(parsed_url, AUDIO_URL_PREFIX_HTTP, strlen(AUDIO_URL_PREFIX_HTTP)) != 0 &&
-           strncasecmp(parsed_url, AUDIO_URL_PREFIX_HTTPS, strlen(AUDIO_URL_PREFIX_HTTPS)) != 0) {
+        if(!audio_is_url_protocol_supported(parser)) {
             FURI_LOG_E(TAG, "Unsupported URL protocol");
-            free(parsed_url);
-            parsed_url = NULL;
+            break;
         }
+
+        url_copy = string_slice_to_owned_cstr(url_get_part(parser, UrlPartIdRequest));
     } while(false);
 
     url_free(parser);
 
-    return parsed_url;
+    return url_copy;
 }
 
 AudioPlayResult audio_play_url(Audio* instance, const char* url) {
@@ -93,15 +105,15 @@ AudioPlayResult audio_play_url(Audio* instance, const char* url) {
     furi_check(url);
 
     AudioPlayResult result = {.error = AudioErrorUrl};
-    char* parsed_url = audio_parse_url(url);
+    char* url_copy = audio_validate_and_copy_url(url);
 
-    if(parsed_url) {
+    if(url_copy) {
         const AudioMessage msg = {
             .type = AudioMessageTypePlayUrl,
             .lock = api_lock_alloc_locked(),
             .play_url =
                 {
-                    .url = parsed_url,
+                    .url = url_copy,
                     .out_result = &result,
                 },
         };
