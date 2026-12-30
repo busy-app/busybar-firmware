@@ -7,6 +7,10 @@
 
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct SizedBuffer {
     void* buffer;
     size_t size;
@@ -32,3 +36,7 @@ SizedBufferConst sized_buffer_to_const(SizedBuffer src);
  * @return new buffer with a copy of the data
  */
 SizedBuffer sized_buffer_const_copy(SizedBufferConst src);
+
+#ifdef __cplusplus
+}
+#endif

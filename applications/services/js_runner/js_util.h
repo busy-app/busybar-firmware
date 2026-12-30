@@ -23,7 +23,8 @@
 
 #define JS_CHECK_CONSTRUCTOR()                                                          \
     do {                                                                                \
-        if(!jerry_value_is_object(call_info->this_value)) {                             \
+        if(jerry_value_is_undefined(call_info->new_target) ||                           \
+           !jerry_value_is_object(call_info->this_value)) {                             \
             return jerry_throw_sz(                                                      \
                 JERRY_ERROR_TYPE, "Class constructor cannot be invoked without 'new'"); \
         }                                                                               \

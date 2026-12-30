@@ -6,7 +6,7 @@ void byte_array_append_string(ByteArray_t dst, const FuriString* src) {
         return;
     }
     size_t old_size = ByteArray_size(dst);
-    ByteArray_resize(dst, old_size + src_size);
+    ByteArray_safe_get(dst, old_size + src_size - 1);
     memcpy(ByteArray_get(dst, old_size), furi_string_get_cstr(src), src_size);
 }
 
@@ -15,7 +15,7 @@ void byte_array_append_buffer(ByteArray_t dst, SizedBufferConst src) {
         return;
     }
     size_t old_size = ByteArray_size(dst);
-    ByteArray_resize(dst, old_size + src.size);
+    ByteArray_safe_get(dst, old_size + src.size - 1);
     memcpy(ByteArray_get(dst, old_size), src.buffer, src.size);
 }
 
@@ -25,7 +25,7 @@ void byte_array_append_c_str(ByteArray_t dst, const char* src) {
         return;
     }
     size_t old_size = ByteArray_size(dst);
-    ByteArray_resize(dst, old_size + src_size);
+    ByteArray_safe_get(dst, old_size + src_size - 1);
     memcpy(ByteArray_get(dst, old_size), src, src_size);
 }
 
