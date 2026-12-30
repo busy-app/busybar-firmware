@@ -2,6 +2,7 @@
 
 #include "audio.h"
 #include "audio_decoder.h"
+#include "audio_source_file.h"
 #include "audio_stream.h"
 
 #include "formats/audio_format.h"

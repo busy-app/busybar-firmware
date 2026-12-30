@@ -3,7 +3,9 @@
 #include <stdatomic.h>
 
 #include <core/check.h>
+#include <core/kernel.h>
 #include <core/log.h>
+#include <core/stream_buffer.h>
 
 #define TAG "AudioDecoder"
 

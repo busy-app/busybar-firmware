@@ -1,3 +1,4 @@
+#include "audio_source_file.h"
 #include "audio_source_i.h"
 
 #include <core/check.h>
