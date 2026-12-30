@@ -24,7 +24,7 @@ struct AudioDecoder {
     atomic_bool is_finished;
 
     /* Owned by the writer thread */
-    AudioFile* file;
+    AudioReader* reader;
     int16_t chunk[AUDIO_DECODER_CHUNK_DEPTH];
     size_t chunk_offset;
     size_t chunk_count;
@@ -44,7 +44,7 @@ bool audio_decoder_is_ready(AudioDecoder* instance) {
 
 static void audio_decoder_decode_chunk(AudioDecoder* instance) {
     const size_t samples_count =
-        audio_file_read(instance->file, instance->chunk, COUNT_OF(instance->chunk));
+        audio_reader_read(instance->reader, instance->chunk, COUNT_OF(instance->chunk));
 
     instance->chunk_offset = 0;
     instance->chunk_count = samples_count;
@@ -71,7 +71,7 @@ static void audio_decoder_stream_buffer_callback(FuriEventLoopObject* object, vo
     furi_assert(context);
     AudioDecoder* instance = context;
     furi_assert(object == instance->stream_buffer);
-    furi_assert(instance->file);
+    furi_assert(instance->reader);
 
     if(instance->chunk_offset == instance->chunk_count && !instance->is_end_of_file) {
         audio_decoder_decode_chunk(instance);
@@ -118,14 +118,14 @@ static void audio_decoder_reset(AudioDecoder* instance) {
     atomic_store_explicit(&instance->is_finished, false, memory_order_release);
 }
 
-void audio_decoder_start(AudioDecoder* instance, AudioFile* file) {
+void audio_decoder_start(AudioDecoder* instance, AudioReader* reader) {
     furi_check(instance);
-    furi_check(file);
-    furi_check(!instance->file);
+    furi_check(reader);
+    furi_check(!instance->reader);
 
     audio_decoder_reset(instance);
 
-    instance->file = file;
+    instance->reader = reader;
     instance->chunk_offset = 0;
     instance->chunk_count = 0;
     instance->is_end_of_file = false;
@@ -143,12 +143,12 @@ void audio_decoder_stop(AudioDecoder* instance) {
     furi_check(instance);
 
     furi_event_loop_maybe_unsubscribe(instance->event_loop, instance->stream_buffer);
-    instance->file = NULL;
+    instance->reader = NULL;
 }
 
 void audio_decoder_start_external(AudioDecoder* instance) {
     furi_check(instance);
-    furi_check(!instance->file);
+    furi_check(!instance->reader);
 
     audio_decoder_reset(instance);
 }

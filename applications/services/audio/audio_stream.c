@@ -1,5 +1,6 @@
 #include "audio_stream.h"
 #include "audio_source_network.h"
+#include "formats/audio_format.h"
 
 #include <stdatomic.h>
 
@@ -87,12 +88,12 @@ static void audio_stream_write_chunk(AudioStream* instance, size_t samples_count
     }
 }
 
-static void audio_stream_decode(AudioStream* instance, AudioFile* file) {
+static void audio_stream_decode(AudioStream* instance, AudioReader* reader) {
     uint64_t total_count = 0;
     size_t samples_count;
 
     do {
-        samples_count = audio_file_read(file, instance->chunk, COUNT_OF(instance->chunk));
+        samples_count = audio_reader_read(reader, instance->chunk, COUNT_OF(instance->chunk));
         audio_stream_write_chunk(instance, samples_count);
         total_count += samples_count;
     } while(samples_count == COUNT_OF(instance->chunk) && !audio_stream_is_aborted(instance));
@@ -105,21 +106,16 @@ static void audio_stream_decode(AudioStream* instance, AudioFile* file) {
 static AudioStreamError audio_stream_play_connected(AudioStream* instance) {
     AudioStreamError error = AudioStreamErrorFormat;
 
-    const char* content_type = audio_source_network_get_content_type(instance->source);
-    const AudioFormatInterface* interface = audio_format_find(instance->url_path, content_type);
+    AudioReader* reader = audio_reader_open_source(
+        audio_source_network_get_source(instance->source),
+        instance->url_path,
+        audio_source_network_get_content_type(instance->source));
 
-    if(interface) {
-        AudioFile* file =
-            audio_file_open_source(audio_source_network_get_source(instance->source), interface);
-
-        if(file) {
-            instance->is_live = audio_source_network_is_live(instance->source);
-            audio_stream_decode(instance, file);
-            audio_file_close(file);
-            error = AudioStreamErrorNone;
-        }
-    } else {
-        FURI_LOG_E(TAG, "Unsupported content type: '%s'", content_type);
+    if(reader) {
+        instance->is_live = audio_source_network_is_live(instance->source);
+        audio_stream_decode(instance, reader);
+        audio_reader_close(reader);
+        error = AudioStreamErrorNone;
     }
 
     uint64_t size;

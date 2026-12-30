@@ -1,6 +1,6 @@
 /**
  * @file audio_decoder.h
- * @brief Decodes an AudioFile ahead of playback into a buffer of samples.
+ * @brief Decodes audio ahead of playback into a buffer of samples.
  *
  * Reading and decoding an audio file blocks on the Storage service, which can be delayed for
  * more than 100 ms while other threads are busy (e.g. when an application starts). The decoder
@@ -20,7 +20,7 @@
  */
 #pragma once
 
-#include "audio_file.h"
+#include "audio_reader.h"
 
 #include <core/event_loop.h>
 
@@ -78,23 +78,24 @@ AudioDecoder* audio_decoder_alloc(
     void* context);
 
 /**
- * @brief Discard all decoded samples and start decoding a file.
+ * @brief Discard all decoded samples and start decoding new audio.
  *
  * Decoding happens later, in the event loop.
  *
- * @warning The decoder must be stopped, and the reader must not call audio_decoder_read()
- *          during this call. The file must stay open until audio_decoder_stop() returns.
+ * @warning The decoder must be stopped, and the reader thread must not call audio_decoder_read()
+ *          during this call. The AudioReader must stay open until audio_decoder_stop() returns.
  *
  * @param[in,out] instance pointer to the AudioDecoder instance
- * @param[in] file pointer to an open AudioFile, still owned by the caller
+ * @param[in] reader pointer to an open AudioReader, still owned by the caller
  */
-void audio_decoder_start(AudioDecoder* instance, AudioFile* file);
+void audio_decoder_start(AudioDecoder* instance, AudioReader* reader);
 
 /**
- * @brief Stop decoding the current file.
+ * @brief Stop decoding.
  *
- * The file is no longer used once this returns. The decoded samples that are still in the buffer
- * can be read until the next audio_decoder_start(). Does nothing if the decoder is already stopped.
+ * The AudioReader is no longer used once this returns. The decoded samples that are still in the
+ * buffer can be read until the next audio_decoder_start(). Does nothing if the decoder is already
+ * stopped.
  *
  * @param[in,out] instance pointer to the AudioDecoder instance
  */
@@ -105,7 +106,7 @@ void audio_decoder_stop(AudioDecoder* instance);
  *
  * The ready callback is not called: the writer checks audio_decoder_is_ready() instead.
  *
- * @warning The decoder must be stopped, and the reader must not call audio_decoder_read()
+ * @warning The decoder must be stopped, and the reader thread must not call audio_decoder_read()
  *          during this call. The writer must have finished before the next start.
  *
  * @param[in,out] instance pointer to the AudioDecoder instance

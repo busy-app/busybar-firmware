@@ -55,12 +55,12 @@ static void audio_on_stream_event_callback(AudioStreamEvent event, void* context
 }
 
 static bool audio_has_playback(const AudioPlayback* playback) {
-    return playback->file || playback->url;
+    return playback->file_reader || playback->url;
 }
 
 static void audio_close_playback(AudioPlayback* playback) {
-    if(playback->file) {
-        audio_file_close(playback->file);
+    if(playback->file_reader) {
+        audio_reader_close(playback->file_reader);
     }
 
     if(playback->url) {
@@ -82,7 +82,7 @@ static AudioStatus audio_calculate_status(const Audio* instance) {
         .playback_id = playback->id,
     };
 
-    if(playback->file) {
+    if(playback->file_reader) {
         status.state = AudioStatePlaying;
 
     } else if(playback->url) {
@@ -140,8 +140,8 @@ static void audio_start_queued_playback(Audio* instance) {
         instance->queued = (AudioPlayback){0};
         instance->playback_state = AudioPlaybackStatePriming;
 
-        if(instance->current.file) {
-            audio_decoder_start(instance->decoder, instance->current.file);
+        if(instance->current.file_reader) {
+            audio_decoder_start(instance->decoder, instance->current.file_reader);
         } else {
             audio_decoder_start_external(instance->decoder);
             instance->is_stream_finished = false;
@@ -329,11 +329,11 @@ static AudioPlayResult audio_play_playback(Audio* instance, AudioPlayback playba
 static AudioPlayResult
     audio_play_file_internal(Audio* instance, const char* file_name, bool is_notification) {
     AudioPlayResult result = {0};
-    AudioFile* file = audio_file_open(instance->storage, file_name, &result.error);
+    AudioReader* reader = audio_reader_open_file(instance->storage, file_name, &result.error);
 
-    if(file) {
+    if(reader) {
         const AudioPlayback playback = {
-            .file = file,
+            .file_reader = reader,
             .is_notification = is_notification,
         };
         result = audio_play_playback(instance, playback);
