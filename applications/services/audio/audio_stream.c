@@ -88,12 +88,12 @@ static void audio_stream_write_chunk(AudioStream* instance, size_t samples_count
     }
 }
 
-static void audio_stream_decode(AudioStream* instance, AudioReader* reader) {
+static void audio_stream_decode(AudioStream* instance, AudioFormat* format) {
     uint64_t total_count = 0;
     size_t samples_count;
 
     do {
-        samples_count = audio_reader_read(reader, instance->chunk, COUNT_OF(instance->chunk));
+        samples_count = audio_format_read(format, instance->chunk, COUNT_OF(instance->chunk));
         audio_stream_write_chunk(instance, samples_count);
         total_count += samples_count;
     } while(samples_count == COUNT_OF(instance->chunk) && !audio_stream_is_aborted(instance));
@@ -106,15 +106,15 @@ static void audio_stream_decode(AudioStream* instance, AudioReader* reader) {
 static AudioStreamError audio_stream_play_connected(AudioStream* instance) {
     AudioStreamError error = AudioStreamErrorFormat;
 
-    AudioReader* reader = audio_reader_open(
+    AudioFormat* format = audio_format_alloc(
         audio_source_network_get_source(instance->source),
         instance->url_path,
         audio_source_network_get_content_type(instance->source));
 
-    if(reader) {
+    if(format) {
         instance->is_live = audio_source_network_is_live(instance->source);
-        audio_stream_decode(instance, reader);
-        audio_reader_close(reader);
+        audio_stream_decode(instance, format);
+        audio_format_free(format);
         error = AudioStreamErrorNone;
     }
 

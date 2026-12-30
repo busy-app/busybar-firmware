@@ -20,7 +20,7 @@
  */
 #pragma once
 
-#include "audio_reader.h"
+#include "formats/audio_format.h"
 
 #include <core/event_loop.h>
 
@@ -83,17 +83,17 @@ AudioDecoder* audio_decoder_alloc(
  * Decoding happens later, in the event loop.
  *
  * @warning The decoder must be stopped, and the reader thread must not call audio_decoder_read()
- *          during this call. The AudioReader must stay open until audio_decoder_stop() returns.
+ *          during this call. The format must not be freed until audio_decoder_stop() returns.
  *
  * @param[in,out] instance pointer to the AudioDecoder instance
- * @param[in] reader pointer to an open AudioReader, still owned by the caller
+ * @param[in] format pointer to the AudioFormat instance, still owned by the caller
  */
-void audio_decoder_start(AudioDecoder* instance, AudioReader* reader);
+void audio_decoder_start(AudioDecoder* instance, AudioFormat* format);
 
 /**
  * @brief Stop decoding.
  *
- * The AudioReader is no longer used once this returns. The decoded samples that are still in the
+ * The format is no longer used once this returns. The decoded samples that are still in the
  * buffer can be read until the next audio_decoder_start(). Does nothing if the decoder is already
  * stopped.
  *

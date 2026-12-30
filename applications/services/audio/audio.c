@@ -55,12 +55,12 @@ static void audio_on_stream_event_callback(AudioStreamEvent event, void* context
 }
 
 static bool audio_has_playback(const AudioPlayback* playback) {
-    return playback->file_reader || playback->url;
+    return playback->file_format || playback->url;
 }
 
 static void audio_close_playback(AudioPlayback* playback) {
-    if(playback->file_reader) {
-        audio_reader_close(playback->file_reader);
+    if(playback->file_format) {
+        audio_format_free(playback->file_format);
         audio_source_free(playback->file_source);
     }
 
@@ -83,7 +83,7 @@ static AudioStatus audio_calculate_status(const Audio* instance) {
         .playback_id = playback->id,
     };
 
-    if(playback->file_reader) {
+    if(playback->file_format) {
         status.state = AudioStatePlaying;
 
     } else if(playback->url) {
@@ -141,8 +141,8 @@ static void audio_start_queued_playback(Audio* instance) {
         instance->queued = (AudioPlayback){0};
         instance->playback_state = AudioPlaybackStatePriming;
 
-        if(instance->current.file_reader) {
-            audio_decoder_start(instance->decoder, instance->current.file_reader);
+        if(instance->current.file_format) {
+            audio_decoder_start(instance->decoder, instance->current.file_format);
         } else {
             audio_decoder_start_external(instance->decoder);
             instance->is_stream_finished = false;
@@ -339,16 +339,16 @@ static AudioError
             break;
         }
 
-        AudioReader* reader = audio_reader_open(source, file_name, NULL);
+        AudioFormat* format = audio_format_alloc(source, file_name, NULL);
 
-        if(!reader) {
+        if(!format) {
             error = AudioErrorFormat;
             audio_source_free(source);
             break;
         }
 
         out_playback->file_source = source;
-        out_playback->file_reader = reader;
+        out_playback->file_format = format;
     } while(false);
 
     return error;

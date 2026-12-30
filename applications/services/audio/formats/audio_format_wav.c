@@ -62,6 +62,7 @@ static const uint8_t audio_format_wav_guid_suffix[AUDIO_FORMAT_WAV_GUID_SUFFIX_S
     {0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71};
 
 typedef struct {
+    AudioFormat base;
     AudioSource* source;
     uint32_t remaining_size;
     bool is_endless;
@@ -73,12 +74,12 @@ static AudioFormat* audio_format_wav_alloc(AudioSource* source) {
     AudioFormatWav* instance = malloc(sizeof(AudioFormatWav));
     instance->source = source;
 
-    return instance;
+    return &instance->base;
 }
 
-static void audio_format_wav_free(AudioFormat* _instance) {
-    furi_assert(_instance);
-    free(_instance);
+static void audio_format_wav_free(AudioFormat* base) {
+    furi_assert(base);
+    free(base);
 }
 
 static bool audio_format_wav_id_equal(const char* id, const char* expected_id) {
@@ -225,9 +226,9 @@ static bool audio_format_wav_set_data_size(AudioFormatWav* instance, uint64_t da
     return success;
 }
 
-static bool audio_format_wav_open(AudioFormat* _instance) {
-    furi_assert(_instance);
-    AudioFormatWav* instance = _instance;
+static bool audio_format_wav_open(AudioFormat* base) {
+    furi_assert(base);
+    AudioFormatWav* instance = (AudioFormatWav*)base;
 
     uint64_t source_size = UINT64_MAX;
     const bool is_size_known = audio_source_get_size(instance->source, &source_size);
@@ -305,10 +306,9 @@ static size_t
     return total_count;
 }
 
-static size_t
-    audio_format_wav_read(AudioFormat* _instance, int16_t* samples, size_t samples_count) {
-    furi_assert(_instance);
-    AudioFormatWav* instance = _instance;
+static size_t audio_format_wav_read(AudioFormat* base, int16_t* samples, size_t samples_count) {
+    furi_assert(base);
+    AudioFormatWav* instance = (AudioFormatWav*)base;
 
     size_t total_count;
 

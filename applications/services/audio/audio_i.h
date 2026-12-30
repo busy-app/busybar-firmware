@@ -2,9 +2,9 @@
 
 #include "audio.h"
 #include "audio_decoder.h"
-#include "audio_reader.h"
 #include "audio_stream.h"
 
+#include "formats/audio_format.h"
 #include "output/audio_output.h"
 
 #include <stdatomic.h>
@@ -89,7 +89,7 @@ typedef struct {
 /* Either a file or a stream. The stream is only started when it becomes the current playback. */
 typedef struct {
     AudioSource* file_source;
-    AudioReader* file_reader;
+    AudioFormat* file_format;
     char* url;
     AudioPlaybackId id;
     AudioError error;

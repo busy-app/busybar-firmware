@@ -57,6 +57,7 @@ typedef struct FURI_PACKED {
     (AUDIO_FORMAT_MP3_ID3V1_SIZE + sizeof(AudioFormatMp3ApeFooter))
 
 typedef struct {
+    AudioFormat base;
     AudioSource* source;
     bool is_size_known;
     uint32_t audio_size;
@@ -74,16 +75,16 @@ typedef struct {
     size_t samples_count;
 } AudioFormatMp3;
 
-static void* audio_format_mp3_alloc(AudioSource* source) {
+static AudioFormat* audio_format_mp3_alloc(AudioSource* source) {
     AudioFormatMp3* instance = malloc(sizeof(AudioFormatMp3));
     instance->source = source;
 
-    return instance;
+    return &instance->base;
 }
 
-static void audio_format_mp3_free(AudioFormat* _instance) {
-    furi_assert(_instance);
-    free(_instance);
+static void audio_format_mp3_free(AudioFormat* base) {
+    furi_assert(base);
+    free(base);
 }
 
 static uint32_t audio_format_mp3_get_id3v2_size(const AudioFormatMp3Id3v2Header* header) {
@@ -398,9 +399,9 @@ static bool audio_format_mp3_decode_frame(AudioFormatMp3* instance) {
     return success;
 }
 
-static bool audio_format_mp3_open(AudioFormat* _instance) {
-    furi_assert(_instance);
-    AudioFormatMp3* instance = _instance;
+static bool audio_format_mp3_open(AudioFormat* base) {
+    furi_assert(base);
+    AudioFormatMp3* instance = (AudioFormatMp3*)base;
 
     bool success = false;
 
@@ -436,10 +437,9 @@ static bool audio_format_mp3_open(AudioFormat* _instance) {
     return success;
 }
 
-static size_t
-    audio_format_mp3_read(AudioFormat* _instance, int16_t* samples, size_t samples_count) {
-    furi_assert(_instance);
-    AudioFormatMp3* instance = _instance;
+static size_t audio_format_mp3_read(AudioFormat* base, int16_t* samples, size_t samples_count) {
+    furi_assert(base);
+    AudioFormatMp3* instance = (AudioFormatMp3*)base;
 
     size_t total_count = 0;
 
