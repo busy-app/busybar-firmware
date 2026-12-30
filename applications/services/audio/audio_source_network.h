@@ -96,7 +96,7 @@ const char* audio_source_network_get_content_type(const AudioSourceNetwork* inst
  * Live streams can be joined at any time, and therefore reconnected after an interruption.
  *
  * @param[in] instance pointer to the AudioSourceNetwork instance
- * @returns @c true if the server reported a live stream, @c false otherwise
+ * @returns @c true if the server reported a live stream of unknown size, @c false otherwise
  */
 bool audio_source_network_is_live(const AudioSourceNetwork* instance);
 

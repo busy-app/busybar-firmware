@@ -118,17 +118,9 @@ static AudioStreamError audio_stream_play_connected(AudioStream* instance) {
         error = AudioStreamErrorNone;
     }
 
-    uint64_t size;
-
     // The format decoders cannot tell a read failure from the end of data
     if(audio_source_network_has_failed(instance->source)) {
         error = AudioStreamErrorInterrupted;
-
-    } else if(
-        error == AudioStreamErrorNone &&
-        audio_source_get_size(audio_source_network_get_source(instance->source), &size)) {
-        // Some servers send live stream headers with ordinary files
-        instance->is_live = false;
     }
 
     return error;

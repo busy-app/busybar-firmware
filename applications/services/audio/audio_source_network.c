@@ -414,7 +414,8 @@ const char* audio_source_network_get_content_type(const AudioSourceNetwork* inst
 bool audio_source_network_is_live(const AudioSourceNetwork* instance) {
     furi_check(instance);
 
-    return instance->response.is_live;
+    // Some servers send live stream headers with ordinary files
+    return instance->response.is_live && !instance->response.has_content_length;
 }
 
 bool audio_source_network_has_failed(const AudioSourceNetwork* instance) {
