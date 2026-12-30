@@ -61,20 +61,32 @@ static int16_t* audio_output_get_buffer_part(
     return part;
 }
 
-static void audio_output_check_underrun(AudioOutput* instance, AudioDecoderReadStatus status) {
-    const bool is_underrun = (status == AudioDecoderReadStatusUnderrun);
+/* Applies fade-out to the remaining samples that SAI may have not played yet */
+static void audio_output_fade_out_tail(AudioOutput* instance, size_t end_position) {
+    for(int32_t i = 0; i < AUDIO_OUTPUT_FADE_OUT_SAMPLES; i++) {
+        const size_t position =
+            (end_position + AUDIO_OUTPUT_BUFFER_DEPTH - 1 - i) % AUDIO_OUTPUT_BUFFER_DEPTH;
+        const int32_t sample = instance->buffer[position];
 
+        instance->buffer[position] = sample * i / AUDIO_OUTPUT_FADE_OUT_SAMPLES;
+    }
+}
+
+static bool audio_output_check_underrun(AudioOutput* instance, AudioDecoderReadStatus status) {
+    bool is_underrun_start = false;
+
+    const bool is_underrun = (status == AudioDecoderReadStatusUnderrun);
     if(instance->is_underrun != is_underrun) {
-        if(is_underrun) {
-            FURI_LOG_W(TAG, "Decoder underrun");
-        } else {
-            // Fades the sound in again from silence after an underrun
-            // or makes the output silent if it was already fading out
+        // Fades the sound in again from silence after an underrun
+        // or makes the output silent if it was already fading out
+        if(!is_underrun) {
             instance->fade_position = 0;
         }
 
-        instance->is_underrun = is_underrun;
+        instance->is_underrun = is_underrun_start = is_underrun;
     }
+
+    return is_underrun_start;
 }
 
 static AudioDecoderReadResult
@@ -87,7 +99,11 @@ static AudioDecoderReadResult
         memset(&destination[read_count], 0, (samples_count - read_count) * sizeof(destination[0]));
     }
 
-    audio_output_check_underrun(instance, result.status);
+    if(audio_output_check_underrun(instance, result.status)) {
+        const size_t end_pos = &destination[read_count] - instance->buffer;
+        audio_output_fade_out_tail(instance, end_pos);
+        FURI_LOG_W(TAG, "Decoder underrun");
+    }
 
     return result;
 }
